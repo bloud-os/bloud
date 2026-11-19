@@ -79,8 +79,7 @@ Hindsight memory · Navidrome
 ## The source
 
 Bloud is closed source at this time. Two promises I will assure while it's closed:
-- **It's yours.** Fully local, no cloud account required. If this company dies
-  tomorrow, your install keeps working.
+- **It's yours.** Fully local, no cloud account required.
 - **The updater is sacred.** No telemetry by default
 
 ## Feedback
