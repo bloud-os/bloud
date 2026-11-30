@@ -1,0 +1,444 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: hindsight
+displayName: Hindsight
+description: Agent memory server that lets an AI agent retain facts, recall them, and reflect on them
+category: infrastructure
+port: 9999
+# Measured by summing the amd64 manifest layer sizes of the three images after
+# pulling: Hindsight 488 MB, pgvector/pgvector:pg16 159 MB, nginx:1.29-alpine
+# 55 MB. A registry publishes no uncompressed layer sizes, so this is a sum of
+# compressed bytes, the same basis every other app's estimate uses.
+#
+# The `-slim` build, not the full one (928 MB). The full image bundles a local
+# embedding model and a local cross-encoder reranker; the slim build calls out
+# for both. Bloud ships the smaller of the two because the operator already
+# points the instance at an embedding endpoint in Settings, and 440 MB of model
+# weights downloaded onto every home server to avoid one line in Settings is the
+# worse trade. The cost is a hard dependency: see the `embeddings` integration.
+estimatedSizeMB: 702
+
+docs:
+  homepage: https://hindsight.vectorize.io/
+  source: https://github.com/vectorize-io/hindsight
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+  # Hindsight's retain, reflect, and consolidation steps are LLM calls. Bloud is
+  # the endpoint: the configurator points `HINDSIGHT_API_LLM_*` at the resolved
+  # inference binding, so the same Settings row that drives every other AI-aware
+  # app drives this one.
+  #
+  # `required: false` because the operator is the only one who can fill that row,
+  # and an install must not sit in ERROR waiting on a credential only they can
+  # supply. With no binding the configurator selects Hindsight's own `none` LLM
+  # provider, which is a supported mode rather than a broken one: the server
+  # starts, retain stores the text as a chunk, and semantic recall still works.
+  # What is lost is the LLM half (fact extraction, reflect, consolidation), and
+  # Hindsight raises a clear error on those calls instead of a connection failure.
+  # Verified against the real image; see INTEGRATION.md.
+  #
+  # `inference` and not a new contract because the app is agreeing to exactly what
+  # `inference` promises: completions from an OpenAI-compatible endpoint. It does
+  # not dial a transcription route, run an agent, or need tools.
+  inference:
+    required: false
+    multi: false
+    requires:
+      - apiKey
+    compatible:
+      - source: setting
+        default: true
+  # The slim image stores a memory by embedding it, and it ships no embedding
+  # model: the image has no `sentence-transformers` at all. So this is not an
+  # optional enhancement the way `inference` is. With no endpoint the server
+  # fails at startup rather than degrading, and the only honest answer is to
+  # require one.
+  #
+  # `required: true` is what the catalog can say, and it says it: the install is
+  # blocked with a reason until the operator fills in the Settings row, rather
+  # than installing a container that cannot come up. See INTEGRATION.md for the
+  # measurement of what an unconfigured slim boot does.
+  embeddings:
+    required: true
+    multi: false
+    requires:
+      - apiKey
+    compatible:
+      - source: setting
+        default: true
+
+# Two credentials, for two audiences.
+#
+# `memory` is the machine half: the REST API that a harness's own memory client
+# speaks. Hindsight's token is the bearer that API authenticates with, and
+# Hindsight's own API-key tenant extension checks it, so it is a credential the
+# provider validates rather than a string Bloud invented and hopes the app agrees
+# with. The gate publishes the API on the app's own address, and the consumer
+# composes its paths from there.
+#
+# The machine half is deliberately not Hindsight's MCP endpoint, which the same
+# server also serves at `/mcp`. A tool namespace makes the model remember: it
+# calls retain when it thinks to and recall when it thinks to look. A memory
+# provider makes the harness remember: it captures every turn and injects what it
+# has learned with no tool call in between, which is what the `memory` contract
+# exists for. Wiring both would give one server two memories, in two banks, with
+# the model choosing which one to write to. See apps/hermes/INTEGRATION.md.
+#
+# `clientPassword` is the human half. Hindsight cannot join the identity
+# provider: it has no OIDC client, no trusted-header mode, and no proxy-auth
+# hook, so `none` is the honest SSO strategy and the Control Plane's access key
+# is the sign-in. Bloud mints it, reveals it once, and can rotate it; rotation
+# reaches the app through the env file the configurator rewrites, which is what
+# makes `rotate: bloud` a mechanism rather than a label.
+provides:
+  # Address and bearer, plus the three facts Hermes needs to install and
+  # configure the plugin that speaks this API.
+  #
+  # `pluginName` is the plugin's own name in Hermes' plugin catalog, and the
+  # plugin's own manifest calls itself the same thing. `pluginCommit` is the pin:
+  # Hermes' catalog moves this pin when the plugin's maintainers release, and a
+  # machine that installs by name follows whatever is current, so the commit this
+  # repository verified with the pinned image is written down here beside that
+  # image tag. `pluginConfigPath` is where the plugin reads its settings, relative
+  # to Hermes' home directory.
+  #
+  # A memory client composes its own API paths from the origin it is given, so
+  # there is no path value: the routes this app publishes are `/v1/...` and
+  # `/version`, and the gate below serves exactly those. There is no `bankId`
+  # value either, because the bank a harness writes to is the harness's own
+  # setting.
+  memory:
+    secrets: [httpToken]
+    values:
+      pluginName: hindsight
+      pluginCommit: d952b6e655fccab4581ee0722b51c5f103873d12
+      pluginConfigPath: hindsight/config.json
+    # The same bearer, for a person rather than for an app. A harness that runs
+    # outside Bloud is not wired by the orchestrator: pi with the hindsight
+    # plugin, or any agent a laptop runs, needs the address and the key typed
+    # into its own configuration. So the operator copies them once.
+    #
+    # The address needs no new route. Traefik sends the app's host to the gate
+    # and the gate sends `/v1` and `/version` to the memory API, so the origin
+    # the reveal names is the app's own public one, and the client composes its
+    # paths from it. Measured through Traefik on a running install: `/version`
+    # answered 200, and `/v1/default/banks` answered 401 without the bearer and
+    # 200 with it. See INTEGRATION.md.
+    #
+    # `reveal: once` and not `always`, because this value is the whole
+    # instance's key: Hindsight's built-in tenant extension validates one key
+    # and serves every request from the `public` schema, so there is no narrower
+    # key to hand a single laptop. A leak reaches every bank, and rotate is the
+    # recovery path.
+    clientAccess:
+      secret: httpToken
+      reveal: once
+      rotate: bloud
+      label: "Memory API key"
+      reaches: "every memory bank on this server, read and write, as one shared instance-wide key"
+      snippet: url-and-key
+  clientPassword:
+    secrets:
+      - password
+    clientAccess:
+      secret: password
+      reveal: once
+      rotate: bloud
+      label: "Hindsight access key"
+      reaches: "Hindsight's web UI, and every memory bank it shows, as one shared instance-wide key"
+      snippet: url-and-key
+
+containers:
+  # Hindsight's own PostgreSQL, with pgvector pre-installed (invariant 3: an app
+  # declares the infrastructure it needs).
+  #
+  # pg16 rather than the pg18 upstream's own compose defaults to. The official
+  # PostgreSQL images made PGDATA version-specific in 18 (`/var/lib/postgresql/
+  # 18/docker`), so a host bind mount written for one major version reads as an
+  # empty directory to the next one and the server initializes a fresh cluster
+  # beside the real data. A stable path plus a pinned tag is the difference
+  # between a reviewed upgrade and silent data loss. pg16 is also the tag AFFiNE
+  # and Immich already pull, so an install of several of these apps downloads one
+  # image, not two.
+  - name: apps-hindsight-postgres
+    image: docker.io/pgvector/pgvector:pg16
+    network: hindsight-internal
+    restartPolicy: always
+    environment:
+      POSTGRES_DB: hindsight
+      POSTGRES_USER: hindsight
+      POSTGRES_PASSWORD: "{{postgresPassword}}"
+    volumes:
+      - source: "{{appDataDir}}/postgres"
+        destination: /var/lib/postgresql/data
+    healthCheck:
+      test: ["CMD-SHELL", "pg_isready -U hindsight -d hindsight"]
+      interval: 5
+      timeout: 5
+      retries: 10
+
+  # The memory server. One container runs both of the processes that matter: the
+  # image's `start-all.sh` starts the API, waits for it to answer `/health`, then
+  # starts the Control Plane, and exits the container if either process dies.
+  # There is nothing for the graph to order inside it.
+  #
+  # It publishes no port. Traefik reaches this app through the gate below, which
+  # is the only container holding the app's port, so neither the API nor the
+  # Control Plane gains a second way in that the gate did not route.
+  - name: apps-hindsight
+    # 1.0.0. The registry tag carries no `v` prefix: upstream's git tag is
+    # `v1.0.0` and the image tag is `1.0.0`.
+    image: ghcr.io/vectorize-io/hindsight:1.0.0-slim
+    # `hindsight-internal` for the database, `apps-net` so the gate can reach
+    # both of its ports by container name.
+    networks: [hindsight-internal, apps-net]
+    dependsOn: [apps-hindsight-postgres]
+    restartPolicy: always
+    environment:
+      # The one variable on this list that Bloud cannot afford to leave unset.
+      # Its default is `pg0`, an embedded PostgreSQL that runs inside this
+      # container and writes to a directory nobody mounted, so an install would
+      # come up healthy, answer every request, and lose everything on the next
+      # recreate, with the postgres container above idle and innocent. Setting
+      # it is what makes that container the database instead of decoration.
+      #
+      # It is also the reason the graph edge is not enough on its own: the server
+      # does not refuse to start when the URL is unreachable, it fails its
+      # migrations, which is a slower and less obvious signal than a refused
+      # connection.
+      HINDSIGHT_API_DATABASE_URL: postgresql://hindsight:{{postgresPassword}}@apps-hindsight-postgres:5432/hindsight
+      # Pinned to the number three other places depend on: the gate's API routes
+      # dial it, the health check below probes it, and the Control Plane's
+      # dataplane URL below names it. The default is the same value today; it is
+      # written down so a future image that moved it breaks the catalog review
+      # rather than the running app.
+      HINDSIGHT_API_PORT: "8888"
+      # The Control Plane is a Next.js server that calls the API server-side and
+      # re-exposes the result under its own `/api/*` routes, so a browser only
+      # ever needs the Control Plane origin. Same container, so loopback.
+      #
+      # This one is explicit for a different reason than the port above: it is
+      # the wire between the two processes in this container, and getting it wrong
+      # produces a UI that loads, signs in, and then 401s on every panel.
+      HINDSIGHT_CP_DATAPLANE_API_URL: http://localhost:8888
+      # The image's MCP endpoint is left at its own default and is not declared
+      # here. Bloud does not route it: the gate serves the memory API, and the
+      # harness that would consume a tool namespace consumes the `memory`
+      # contract instead. Turning it off is not Bloud's call to make, because the
+      # endpoint is a documented part of the image and nothing Bloud does depends
+      # on its state either way.
+      #
+      # The slim image has no local reranker either, and the provider default is
+      # `local`, which needs the `sentence-transformers` module the slim build
+      # does not contain. Measured: with only the embedding endpoint configured
+      # the API logs "Local ML provider configured for reranker, but
+      # 'sentence-transformers' is not installed. The API will fail at startup."
+      # and then fails at startup. Setting `HINDSIGHT_API_ENABLE_RERANKING=false`
+      # is not enough, because that flag turns the reranker off at recall time
+      # while the provider is still constructed at boot.
+      #
+      # `rrf` is the provider that answers with the fusion order it already has,
+      # and it is listed in the image's own provider set. Measured: it logs
+      # "RRF passthrough provider initialized (neural reranking disabled)" and the
+      # server reaches healthy. Recall is then ordered by reciprocal-rank fusion
+      # rather than by a cross-encoder, which is a real quality difference and the
+      # price of the slim image. The remote rerank providers (TEI, Cohere, Jina)
+      # are not OpenAI-compatible, so Bloud has nothing to point them at.
+      HINDSIGHT_API_RERANKER_PROVIDER: rrf
+      # --- Local-model concurrency -------------------------------------------
+      #
+      # This app dials the endpoint in Settings -> AI, which is usually the
+      # operator's own model server. The image's default is 32 concurrent LLM
+      # calls, a number tuned for a hosted provider that absorbs them. On a local
+      # runtime with a few slots, that default fills every slot and starves the
+      # agent that shares the same endpoint. Measured against the pinned image:
+      # `DEFAULT_LLM_MAX_CONCURRENT` is 32 in config.py, and
+      # `llm_wrapper._semaphores_for_scope` composes each per-operation cap with
+      # the global one, so the global value is the hard ceiling.
+      #
+      # The caps below keep the footprint small on a shared endpoint. The global
+      # ceiling is 2, far below the image's 32, so a 1-slot local runtime queues
+      # at most two requests. Retain, consolidation, and the mental-model refresh
+      # each cap at 1, so no single background bucket can take both slots, and
+      # two different buckets can still overlap. Reflect is deliberately not
+      # capped, because a person waits for it.
+      HINDSIGHT_API_LLM_MAX_CONCURRENT: "2"
+      HINDSIGHT_API_RETAIN_LLM_MAX_CONCURRENT: "1"
+      HINDSIGHT_API_CONSOLIDATION_LLM_MAX_CONCURRENT: "1"
+      HINDSIGHT_API_MENTAL_MODEL_REFRESH_LLM_MAX_CONCURRENT: "1"
+      # One tag group at a time. The image's default is 4, and each group
+      # multiplies the peak LLM request rate during consolidation.
+      HINDSIGHT_API_CONSOLIDATION_LLM_PARALLELISM: "1"
+      # The worker pool takes at most this many tasks at once. The image's
+      # default is 10. This value is a ceiling, and it is not the same knob as
+      # HINDSIGHT_API_WORKER_<TYPE>_RESERVED_SLOTS, which reserves a floor. The
+      # old `_MAX_SLOTS` name for that variable read as a ceiling but never was
+      # one. Consolidation reserves two slots by default, so the image rejects a
+      # value below 2 at startup.
+      HINDSIGHT_API_WORKER_MAX_SLOTS: "4"
+      # The embedding endpoint commonly shares the box with the chat endpoint.
+      # The image's default is 8 concurrent embedding requests.
+      HINDSIGHT_API_EMBEDDINGS_MAX_CONCURRENT_REQUESTS: "2"
+      # A local model loads and generates slower than a hosted one, so the
+      # request deadline grows from the image's 120s default.
+      HINDSIGHT_API_LLM_TIMEOUT: "300"
+      # Reflect answers a waiting caller, so it keeps a shorter deadline of its
+      # own rather than inheriting the 300s above.
+      HINDSIGHT_API_REFLECT_LLM_TIMEOUT: "120"
+      # The image's default fact-extraction output cap is 64000 tokens, a
+      # cloud-sized budget. 8192 covers a full chunk of facts and bounds the
+      # worst-case generation time. The image requires a value larger than
+      # HINDSIGHT_API_RETAIN_CHUNK_SIZE (3000 by default), or it refuses to
+      # start.
+      HINDSIGHT_API_RETAIN_MAX_COMPLETION_TOKENS: "8192"
+      # Extraction and consolidation are structured work, not open-ended
+      # reasoning. Extra reasoning tokens cost latency on a local model and buy
+      # nothing here. The image drops this value for OpenAI's own non-reasoning
+      # products (gpt-4o, gpt-4.1, gpt-3.5), so a cloud endpoint is unaffected.
+      HINDSIGHT_API_RETAIN_LLM_REASONING_EFFORT: "low"
+      HINDSIGHT_API_CONSOLIDATION_LLM_REASONING_EFFORT: "low"
+      # --- Fewer calls, not just fewer at once -------------------------------
+      #
+      # The caps above bound parallelism. They do not bound the number of calls.
+      # The values below remove calls. Every one is a background path, and each
+      # replaces an image default that is tuned for a hosted provider.
+      #
+      # The image runs a focused 1-by-1 LLM "merge or keep" pass for every new
+      # observation whose cosine similarity to an existing one reaches this
+      # threshold (consolidator.py: consolidation_dedup_threshold). 1.0 turns
+      # that pass off. Only automatic near-duplicate merging is lost.
+      HINDSIGHT_API_CONSOLIDATION_DEDUP_THRESHOLD: "1.0"
+      # The maintenance loop enqueues a consolidation and a mental-model refresh
+      # for every eligible bank on these timers, with no user activity
+      # (maintenance.py). Both defaults are 300s. An hour keeps the timer real
+      # and stops it from being a steady background draw.
+      HINDSIGHT_API_CONSOLIDATION_RECONCILE_INTERVAL_SECONDS: "3600"
+      HINDSIGHT_API_MENTAL_MODEL_REFRESH_TICK_SECONDS: "3600"
+      # The default of 0 refreshes a mental model on every automatic trigger.
+      # This floor covers automatic refreshes only: an explicit refresh from the
+      # API ignores it (memory_engine.py: min_refresh_interval_seconds).
+      HINDSIGHT_API_MENTAL_MODEL_MIN_REFRESH_INTERVAL_SECONDS: "3600"
+      # A small local model invents data when every fact field must be a string.
+      # The image's own comment recommends this setting for exactly that case.
+      # A valid answer means fewer JSON-repair re-prompts, which are extra calls
+      # the caller never sees.
+      HINDSIGHT_API_RETAIN_OPTIONAL_FACT_DIMENSIONS: "true"
+      # Observations and auto-consolidation stay on: they are the product, not
+      # overhead. The caps above bound them instead of removing them. The image
+      # defaults both to true, and Bloud writes the values down so a future
+      # upstream default change cannot turn them off silently.
+      HINDSIGHT_API_ENABLE_OBSERVATIONS: "true"
+      HINDSIGHT_API_ENABLE_AUTO_CONSOLIDATION: "true"
+      # The image's own supervisor kills the container when the API has not
+      # answered `/health` within this window, and it follows
+      # HINDSIGHT_API_MODEL_INIT_TIMEOUT when that is longer. First boot runs
+      # Alembic migrations against an empty database and probes the embedding
+      # endpoint once to learn its dimensions. 300s is the default, and the
+      # health-check retries below are budgeted against exactly this number.
+      HINDSIGHT_API_STARTUP_WAIT_SECONDS: "300"
+    # Written by the configurator on every pass, and never mounted: the runtime
+    # reads it on the host when it creates the container, so these values stay out
+    # of the container spec and out of `podman inspect`. It is the only way a
+    # resolved contract binding reaches this image, which takes its whole
+    # configuration through process environment and nothing else.
+    #
+    # It carries the two credentials this app mints (the memory API bearer and
+    # the Control Plane access key), the LLM endpoint the inference binding
+    # resolved to, and the embedding endpoint the embeddings binding resolved to. The
+    # database password is not here: `{{postgresPassword}}` is static metadata the
+    # renderer can substitute, so it stays in `environment:`.
+    envFile: "{{appDataDir}}/config/env"
+    healthCheck:
+      # The readiness endpoint: it takes a database connection, so a pass means
+      # the API and its database agree, which is what promotion to RUNNING should
+      # mean. `/health/live` would answer during the window where the process is
+      # up and the database is not.
+      #
+      # The image is a Python image with no curl and no wget, but it ships its own
+      # probe module for exactly this, and `start-all.sh` uses it for the same
+      # /health URL. Using the image's own probe rather than a hand-written one
+      # means the container and the supervisor agree on what "ready" means.
+      test:
+        - CMD-SHELL
+        - python3 -m hindsight_api.http_probe http://127.0.0.1:8888/health 5
+      interval: 10
+      timeout: 10
+      # 30 retries at 10s is 300s, which is HINDSIGHT_API_STARTUP_WAIT_SECONDS
+      # above and no more. Past that point the image's own supervisor has already
+      # killed the container for not coming up, so extra retries would only be
+      # polling a process that no longer exists.
+      retries: 30
+
+  # The front door, in the literal sense: this is the only container that
+  # publishes the app's port, so Traefik's generated service points here and
+  # nothing reaches the server around it.
+  #
+  # It exists because this app has two surfaces and Bloud routes an app on one
+  # port. `extraPorts` is the other answer, and it is the wrong one here: an
+  # extra port has to be reachable on the host for Traefik to dial it, and the
+  # documented rule is that an extra port is not a published port. A proxy that
+  # branches on a path prefix keeps the second surface behind the one port this
+  # app already publishes. This is the shape apps/ha-mcp already uses for the
+  # same reason.
+  #
+  # The gate does no authentication of its own. Both surfaces behind it check their
+  # own credential: the API refuses anything that does not carry the published memory
+  # bearer, and the Control Plane refuses anything that has not presented the
+  # access key. A second check here would be a copy of a credential the gate does
+  # not own. What the gate does own is the locked shape: while either credential
+  # is missing it serves neither surface. See gate.go.
+  - name: apps-hindsight-gate
+    image: docker.io/library/nginx:1.29-alpine
+    network: apps-net
+    # The server's credentials are what the route is built from, and the server
+    # node's PreStart is what mints them, so the gate is ordered after it.
+    dependsOn: [apps-hindsight]
+    restartPolicy: always
+    ports:
+      # The app's port, and the only published one.
+      - host: 9999
+        container: 9999
+    volumes:
+      - source: "{{appDataDir}}/config/nginx.conf"
+        destination: /etc/nginx/bloud.conf.template
+        options: [ro]
+    # The generated config carries one placeholder: the address of the DNS
+    # resolver nginx must use. nginx resolves a literal upstream name once, at
+    # config load, and then never again, so a static `proxy_pass` would pin the
+    # server's container IP and answer 502 forever the moment that container is
+    # recreated with a new one. A variable upstream plus a `resolver` makes nginx
+    # re-resolve every few seconds instead.
+    #
+    # The resolver address is only knowable from inside the container: podman puts
+    # its per-network DNS at that network's gateway, and the gateway address
+    # depends on how many networks already exist. Measured on one host, the host's
+    # own /etc/resolv.conf named 10.0.0.1 and the container's named 10.89.0.1,
+    # and only the second one answers. So the entrypoint reads it from the
+    # container and substitutes it, then runs nginx from the result.
+    #
+    # The result goes to /tmp, not back over the mount: the mount is read-only,
+    # and even if it were writable, a container editing a file Bloud manages would
+    # make every reconciliation pass see a diff, restart the gate, and never
+    # settle. nginxResolverScript in gate.go is this command, and a test asserts
+    # the two agree.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -e
+        resolver="$(awk '/^nameserver/{print $2; exit}' /etc/resolv.conf)"
+        test -n "$resolver"
+        sed "s|@RESOLVER@|$resolver|" /etc/nginx/bloud.conf.template > /tmp/bloud.conf
+        exec nginx -g 'daemon off;' -c /tmp/bloud.conf
+    healthCheck:
+      # Answered by nginx itself, not proxied: a server mid-restart is not a dead
+      # gate, and a probe that follows the upstream turns every reconcile of the
+      # server into a failed gate.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9999/healthz"]
+      interval: 10
+      timeout: 10
+      retries: 6

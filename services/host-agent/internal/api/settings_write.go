@@ -1,0 +1,25 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package api
+
+import (
+	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
+)
+
+// requestConvergence asks for a convergence pass after a settings write.
+//
+// The request carries nothing. The write is the change, and a pass reads current
+// settings, so there is no value to deliver and no step to lose. A handler checks
+// its orchestrator before it writes and answers 503 when none is wired: a stored
+// row that nothing will apply is not a saved setting.
+//
+// The idle timer would reach the same pass on its own within
+// BLOUD_RECONCILE_INTERVAL. This is not the correctness mechanism. It is the
+// reason a save in Settings is not followed by a minute of waiting, and the
+// reason `off` stays a supported value for that interval.
+func requestConvergence(orch orchestratorCaller) {
+	if orch == nil {
+		return
+	}
+	orch.Submit(orchestrator.NewReconcileIntent())
+}

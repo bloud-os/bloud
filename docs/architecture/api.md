@@ -1,0 +1,49 @@
+# host-agent HTTP API
+
+> Moved from [`../../AGENTS.md`](../../AGENTS.md). The handler source is [`../../services/host-agent/internal/api/`](../../services/host-agent/internal/api/).
+
+
+- Public: `GET /health`, `GET /auth/login`, `GET /auth/callback`,
+  `POST /auth/logout`, `GET /api/health`, `GET /api/setup/status`,
+  `GET /api/auth/me`, `GET /bloud-loading/{name}` (the per-app waiting page
+  Traefik's error middleware serves while an app is down), plus the public
+  system-info router.
+- Until the first convergence pass finishes, `/api/*` and the root `/health`
+  probe answer 503 `{"error":"starting"}` (`bootstrapGate`,
+  `internal/api/loading.go`); `/fonts/`, `/favicon.*`, and `/bloud-loading/`
+  pass through so the waiting pages render in the brand. A 200 from
+  `GET /api/health` means the
+  gate is open, **not** that SSO came up: `close(o.ready)` fires when the first
+  convergence pass *returns*, and `converge` reports no error. Confirm with
+  `GET /api/setup/status`, whose `authentikReady` is a live probe of the
+  identity provider.
+- Once the gate is open, health answers on its own merits. `checkSystemHealth`
+  (`internal/api/server.go`) is the single implementation behind both
+  `Server.CheckSystemHealth` and the HTTP handler: database reachable, the
+  container runtime answering a ping, and the orchestrator intent loop alive.
+  Each is a way the process can be up and unable to do its job, and the runtime
+  one is the reason a missing Podman socket no longer reads as an idle instance.
+  Failure is 503 `{"status":"unhealthy"}`, with the reason logged and never put
+  on the wire (the endpoint is public). That body is how a client tells "up and
+  broken" apart from the gate's "starting". The endpoint answers for the control
+  plane, not for every app: whether an app is up is per-app state, and the
+  window between a container dying and the next pass repairing it is bounded by
+  `BLOUD_RECONCILE_INTERVAL`.
+- Authenticated (session cookie, or loopback/`BLOUD_TRUSTED_LOCAL_NETS` bypass):
+  `GET /api/apps` (catalog), `GET /api/apps/installed`,
+  `GET /api/apps/{name}/metadata`, `POST /api/apps/{name}/install`,
+  `POST /api/apps/{name}/uninstall`, `PATCH /api/apps/{name}/rename`,
+  home router, and `GET /api/system/diagnostics` (host vs. container
+  DNS resolution of the configured public host, so a podman sandbox that
+  captured stale resolver upstreams at boot is a system warning rather than
+  only an app that cannot resolve its OIDC issuer).
+- Admin: `POST /api/apps/refresh-catalog`, `GET /api/system/rebuild/stream`,
+  settings (incl. `GET/PUT /api/settings/public-url`: the address setting, and
+  `GET/PUT /api/settings/timezone`: the instance clock every user-app container
+  gets as `TZ`), and the user-management router.
+- A settings `PUT` answers **200 with the stored value**, not 202 with an intent id
+  (invariant 1). The write is done when the response lands; applying it is the pass's
+  job, and the response echoes the canonical value so the caller can compare without
+  a second parser. A `PUT` that cannot store the value answers 400 with what is wrong
+  with it, and writes nothing.
+

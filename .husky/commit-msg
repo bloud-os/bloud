@@ -1,0 +1,8 @@
+#!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# The message being written, before it exists as a commit. The pre-push tier
+# runs the same check over the whole range, so this only saves a retry: git
+# hands the message file as $1 and `--no-verify` skips it.
+
+node scripts/no-harness-attribution.mjs --message-file "$1"

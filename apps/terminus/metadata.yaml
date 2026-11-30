@@ -1,0 +1,221 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: terminus
+displayName: Terminus
+description: Server for TRMNL e-ink desk displays, so the screens refresh from this instance
+category: productivity
+port: 2300
+# Summed from the compressed manifest of 0.78.0 (amd64): 0.65 GB across 11 layers.
+# The unpacked figure is that sum times the ~2.7 factor measured for Podly, because
+# a registry publishes no uncompressed layer sizes. The image carries Chromium,
+# ImageMagick, a Ruby and a Node runtime, and a PostgreSQL client, so it is large
+# for what it does: Terminus renders HTML into 1-bit bitmaps, and that is what
+# those packages are for. An operator's own uploads and synchronized fonts grow on
+# top of this under the app data directory.
+estimatedSizeMB: 1800
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+
+# Terminus cannot delegate authentication, and this is a gap in the app, not in
+# Bloud's configuration: its only credential path is a Rodauth session (and the
+# JWT its own Server API mints from that same session). There is no OIDC client,
+# no LDAP, and no trusted-header or proxy-auth hook, so `forward-auth` would gate
+# the browser and still leave the device API to its own devices.
+#
+# The device API is the reason to keep the app's own auth on rather than off. A
+# TRMNL display cannot follow an SSO redirect; it authenticates each poll with
+# the `ACCESS_TOKEN` header Terminus mints per device. That credential is the
+# only door on that surface, and it exists only because Terminus has its own
+# account system to mint it from.
+#
+# Bloud therefore creates the first account and hands its password over. See
+# INTEGRATION.md for why the first registrant is the only administrator and why
+# Bloud, and not the operator, has to be the one who registers.
+sso:
+  strategy: none
+
+# The credential a person types into Terminus's sign-in form. Bloud mints it,
+# stores it, and reveals it once.
+#
+# `rotate: none` is honest, not lazy: Terminus can set a password only through a
+# request that already proves the caller can sign in. The rotate endpoint needs
+# the current password and the admin user form is an htmx fragment rather than
+# JSON, so a rotated value has no path into the app once the old one is gone from
+# the store. INTEGRATION.md records the two ways to make rotation real.
+provides:
+  clientPassword:
+    secrets:
+      - password
+    clientAccess:
+      secret: password
+      # always, not once. Terminus has no password API, so rotate is none, and
+      # the panel's advice after a consumed reveal is to rotate for a value that
+      # can be shown. On a credential that cannot rotate, once is a trap: the
+      # password stops being readable in the UI and only comes back from the
+      # secret store on disk.
+      reveal: always
+      rotate: none
+      label: "Terminus sign-in password"
+      reaches: "Sign in at the Terminus tile as bloud@terminus.local. This is the only administrator account, and Terminus has no password API, so Bloud keeps the password readable."
+      snippet: url-and-password
+
+containers:
+  - name: apps-terminus-postgres
+    image: docker.io/library/postgres:18
+    network: terminus-internal
+    restartPolicy: always
+    environment:
+      POSTGRES_DB: terminus
+      POSTGRES_USER: terminus
+      POSTGRES_PASSWORD: "{{postgresPassword}}"
+    volumes:
+      # PostgreSQL 18 keeps its cluster in a versioned subdirectory of
+      # /var/lib/postgresql, which is therefore the volume path (not
+      # /var/lib/postgresql/data as in earlier images).
+      - source: "{{appDataDir}}/postgres"
+        destination: /var/lib/postgresql
+    healthCheck:
+      test: ["CMD-SHELL", "pg_isready -U terminus -d terminus"]
+      interval: 5
+      timeout: 5
+      retries: 10
+
+  # Sidekiq's broker, and the cache the scheduled jobs read. Terminus speaks the
+  # Redis protocol to a Valkey image; the two are interchangeable for this and
+  # Valkey is what upstream's own compose runs, so Bloud runs the same thing the
+  # upstream operators test.
+  #
+  # No password: the container is on terminus-internal only, so nothing outside
+  # this app can open the port, and a shared secret with no peer to share it with
+  # is one more value to rotate for no change in reach.
+  - name: apps-terminus-valkey
+    image: docker.io/valkey/valkey:9.1.3-alpine
+    network: terminus-internal
+    restartPolicy: always
+    volumes:
+      - source: "{{appDataDir}}/valkey"
+        destination: /data
+    healthCheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 5
+      timeout: 5
+      retries: 5
+
+  - name: apps-terminus
+    image: ghcr.io/usetrmnl/terminus:0.78.0
+    networks:
+      - terminus-internal
+      - apps-net
+    restartPolicy: always
+    ports:
+      - host: 2300
+        container: 2300
+    environment:
+      # puma reads HANAMI_PORT with no default (`ENV.fetch`), so an unset value
+      # is a container that exits at once rather than a misconfigured app.
+      HANAMI_PORT: "2300"
+      # The image's entrypoint runs `hanami assets compile` and `hanami db
+      # migrate` only under this flag, and it is what upstream's own compose
+      # sets on this service. The worker leaves it unset on purpose: two
+      # containers racing the same migration is a failure nobody can read.
+      APP_SETUP: "true"
+      DATABASE_URL: postgres://terminus:{{postgresPassword}}@apps-terminus-postgres:5432/terminus
+      KEYVALUE_URL: redis://apps-terminus-valkey:6379/0
+    # The two values metadata cannot state: the install's session-signing key, and
+    # the address a TRMNL display dials. The runtime reads this file on the host
+    # at create time, so the signing key stays out of the container spec and out
+    # of `podman inspect`. See INTEGRATION.md for what each one costs when it
+    # changes.
+    envFile: "{{appDataDir}}/config/terminus.env"
+    volumes:
+      # Rendered screens, uploaded images, and the cache the display API hands
+      # out. Upstream's compose names this volume `web-uploads`.
+      - source: "{{appDataDir}}/uploads"
+        destination: /app/public/uploads
+      # The font synchronizer job installs fonts here, and the TRMNL Framework
+      # stylesheets reach them through a relative path. Upstream mounts one
+      # volume at both paths, because the renderer looks in the system font
+      # directory and the browser looks in the public one.
+      - source: "{{appDataDir}}/fonts"
+        destination: /app/public/fonts
+      - source: "{{appDataDir}}/fonts"
+        destination: /usr/share/fonts/terminus
+      # The image creates both directories and writes to them at every start:
+      # Hanami logs to the first and keeps its asset and pid state in the second.
+      # Left unmounted they land in an anonymous volume, which is outside the
+      # backup and empty after every recreate.
+      - source: "{{appDataDir}}/log"
+        destination: /app/log
+      - source: "{{appDataDir}}/tmp"
+        destination: /app/tmp
+    healthCheck:
+      # The sign-in page, not /up. Terminus declares a health slice at /up, but its
+      # authentication mount answers that request with a 302 to /login, so /up
+      # proves only that a socket is open. A 200 here means Hanami booted and
+      # Rodauth can render. Migrations run in the image entrypoint before puma
+      # binds, so a process that can answer already has its schema.
+      test: ["CMD-SHELL", "curl --fail --silent http://localhost:2300/login"]
+      interval: 10
+      timeout: 10
+      # First boot compiles the asset bundle and runs the migrations before puma
+      # opens its port, and the migrations create the Rodauth tables plus the
+      # device and screen schema. Five minutes of headroom is for a cold start on
+      # slow hardware.
+      retries: 30
+    dependsOn:
+      - apps-terminus-postgres
+      - apps-terminus-valkey
+
+  # The job worker. Terminus puts every scheduled and deferred job here: firmware
+  # and model synchronization, font synchronization, extension fetches, and the
+  # screen rendering an extension asks for. Without this container the app serves
+  # and every device keeps the last screen it was given, which looks like a
+  # working install that has simply stopped refreshing.
+  #
+  # Upstream runs it as its own service, so Bloud does too: it is a second graph
+  # node, ordered after the web node because the migrations that create the tables
+  # these jobs write run in the web container's entrypoint.
+  - name: apps-terminus-worker
+    image: ghcr.io/usetrmnl/terminus:0.78.0
+    network: terminus-internal
+    restartPolicy: always
+    command: ["bundle", "exec", "sidekiq", "-r", "./config/sidekiq.rb"]
+    environment:
+      DATABASE_URL: postgres://terminus:{{postgresPassword}}@apps-terminus-postgres:5432/terminus
+      KEYVALUE_URL: redis://apps-terminus-valkey:6379/0
+    # The same file the web container is created from. The worker needs the
+    # signing key in it: Rodauth's JWT and HMAC secrets are both derived from
+    # APP_SECRET, and a worker that disagrees with the web process mints tokens
+    # the web process will not accept.
+    envFile: "{{appDataDir}}/config/terminus.env"
+    volumes:
+      # The same three trees the web container writes: a job renders a screen
+      # into the uploads the display API hands out, and reads the fonts the
+      # synchronizer job installed.
+      - source: "{{appDataDir}}/uploads"
+        destination: /app/public/uploads
+      - source: "{{appDataDir}}/fonts"
+        destination: /app/public/fonts
+      - source: "{{appDataDir}}/fonts"
+        destination: /usr/share/fonts/terminus
+      - source: "{{appDataDir}}/log"
+        destination: /app/log
+      - source: "{{appDataDir}}/tmp"
+        destination: /app/tmp
+    healthCheck:
+      # Sidekiq opens no port and answers no ping, so the only readiness a worker
+      # like this can report is that its process is alive. The image ships curl
+      # but no procps, so `pgrep` (what upstream's compose uses) is not there and
+      # the probe reads /proc instead. The entrypoint execs into sidekiq, so
+      # PID 1's own cmdline names it.
+      test: ["CMD-SHELL", "grep -q sidekiq /proc/1/cmdline"]
+      interval: 15
+      timeout: 5
+      retries: 5
+    dependsOn:
+      - apps-terminus

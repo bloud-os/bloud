@@ -1,0 +1,175 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+# Bloud override for Authentik's default authentication flow blueprint.
+# Replaces /blueprints/default/flow-default-authentication-flow.yaml inside the container
+# so username-only identification is set at the source rather than fighting ordering.
+#
+# Two deliberate deviations from the upstream default file:
+#
+#   1. user_fields: [username] instead of [email, username].
+#   2. session_duration: days=90 on the login stage, so a Bloud login outlives
+#      a browser restart by three months instead of ending when the browser
+#      closes (upstream default: seconds=0).
+#
+# Everything else is identical to the Authentik upstream file.
+#
+# The file also declares one flow upstream does not ship: bloud-ldap-bind, the
+# flow the LDAP outpost runs for a bind. It reuses this flow's stages but ends
+# in its own login stage with a one hour session, because in cached bind mode
+# the outpost keeps a successful bind until that session expires. Through the
+# 90-day stage above, a changed password or a deactivated user would keep
+# binding over LDAP for 90 days. It lives in this file so the stages it shares
+# are referenced by key and land in the same apply. See the "LDAP Bind Cache"
+# section of integration.md.
+#
+# The session duration belongs here rather than in a PostStart PATCH because the
+# login stage is what authentik's own session expiry reads
+# (UserLoginStageView.set_session_duration), and the blueprint is re-applied by
+# the worker on every file change and on the hourly discovery schedule, so the
+# value converges without the host agent having to police it.
+#
+# Flow title is intentionally left as "Welcome to authentik!"; PostStart sets it
+# to "Sign in to Bloud" via API, which serves as the smoke test synchronization signal
+# (CSS is applied before the title is set).
+version: 1
+metadata:
+  name: Default - Authentication flow
+entries:
+- model: authentik_blueprints.metaapplyblueprint
+  attrs:
+    identifiers:
+      name: Default - Password change flow
+    required: false
+- attrs:
+    designation: authentication
+    name: Welcome to authentik!
+    title: Welcome to authentik!
+    authentication: none
+  identifiers:
+    slug: default-authentication-flow
+  model: authentik_flows.flow
+  id: flow
+- attrs:
+    backends:
+    - authentik.core.auth.InbuiltBackend
+    - authentik.sources.kerberos.auth.KerberosBackend
+    - authentik.sources.ldap.auth.LDAPBackend
+    - authentik.core.auth.TokenBackend
+    configure_flow: !Find [authentik_flows.flow, [slug, default-password-change]]
+  identifiers:
+    name: default-authentication-password
+  id: default-authentication-password
+  model: authentik_stages_password.passwordstage
+- identifiers:
+    name: default-authentication-mfa-validation
+  id: default-authentication-mfa-validation
+  model: authentik_stages_authenticator_validate.authenticatorvalidatestage
+- attrs:
+    user_fields:
+    - username
+  identifiers:
+    name: default-authentication-identification
+  id: default-authentication-identification
+  model: authentik_stages_identification.identificationstage
+- attrs:
+    session_duration: days=90
+  identifiers:
+    name: default-authentication-login
+  id: default-authentication-login
+  model: authentik_stages_user_login.userloginstage
+- identifiers:
+    order: 10
+    stage: !KeyOf default-authentication-identification
+    target: !KeyOf flow
+  model: authentik_flows.flowstagebinding
+- identifiers:
+    order: 20
+    stage: !KeyOf default-authentication-password
+    target: !KeyOf flow
+  attrs:
+    re_evaluate_policies: true
+  id: default-authentication-flow-password-binding
+  model: authentik_flows.flowstagebinding
+- identifiers:
+    order: 30
+    stage: !KeyOf default-authentication-mfa-validation
+    target: !KeyOf flow
+  id: default-authentication-flow-authenticator-validation-binding
+  model: authentik_flows.flowstagebinding
+- identifiers:
+    order: 100
+    stage: !KeyOf default-authentication-login
+    target: !KeyOf flow
+  model: authentik_flows.flowstagebinding
+- model: authentik_policies_expression.expressionpolicy
+  id: default-authentication-flow-password-optional
+  identifiers:
+    name: default-authentication-flow-password-stage
+  attrs:
+    expression: |
+      flow_plan = request.context.get("flow_plan")
+      if not flow_plan:
+          return True
+      # If the user does not have a backend attached to it, they haven't
+      # been authenticated yet and we need the password stage
+      return not hasattr(flow_plan.context.get("pending_user"), "backend")
+- model: authentik_policies_expression.expressionpolicy
+  id: default-authentication-flow-authenticator-validate-optional
+  identifiers:
+    name: default-authentication-flow-authenticator-validate-stage
+  attrs:
+    expression: |
+      flow_plan = request.context.get("flow_plan")
+      if not flow_plan:
+          return True
+      # if the authentication method is webauthn (passwordless), then we skip the authenticator
+      # validation stage by returning false (true will execute the stage)
+      return not (flow_plan.context.get("auth_method") == "auth_webauthn_pwl")
+- model: authentik_policies.policybinding
+  identifiers:
+    order: 10
+    target: !KeyOf default-authentication-flow-password-binding
+    policy: !KeyOf default-authentication-flow-password-optional
+  attrs:
+    failure_result: true
+- model: authentik_policies.policybinding
+  identifiers:
+    order: 10
+    target: !KeyOf default-authentication-flow-authenticator-validation-binding
+    policy: !KeyOf default-authentication-flow-authenticator-validate-optional
+  attrs:
+    failure_result: true
+- attrs:
+    designation: authentication
+    name: Bloud LDAP bind
+    title: Bloud LDAP bind
+    authentication: none
+  identifiers:
+    slug: bloud-ldap-bind
+  model: authentik_flows.flow
+  id: ldap-bind-flow
+- attrs:
+    session_duration: hours=1
+  identifiers:
+    name: bloud-ldap-bind-login
+  id: bloud-ldap-bind-login
+  model: authentik_stages_user_login.userloginstage
+- identifiers:
+    order: 10
+    stage: !KeyOf default-authentication-identification
+    target: !KeyOf ldap-bind-flow
+  model: authentik_flows.flowstagebinding
+- identifiers:
+    order: 20
+    stage: !KeyOf default-authentication-password
+    target: !KeyOf ldap-bind-flow
+  model: authentik_flows.flowstagebinding
+- identifiers:
+    order: 30
+    stage: !KeyOf default-authentication-mfa-validation
+    target: !KeyOf ldap-bind-flow
+  model: authentik_flows.flowstagebinding
+- identifiers:
+    order: 100
+    stage: !KeyOf bloud-ldap-bind-login
+    target: !KeyOf ldap-bind-flow
+  model: authentik_flows.flowstagebinding

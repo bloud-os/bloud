@@ -1,0 +1,43 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+// Package radarr wires the Radarr movie manager into Bloud.
+//
+// The lifecycle itself is shared: Radarr and Sonarr are the same program with
+// a different library, so pre-seeding config.xml, verifying external auth
+// through the app's own API, registering the root folder, and wiring the
+// qBittorrent download client all live in pkg/servarr. What is left here is
+// only what makes Radarr Radarr: its port, its library mount, and the
+// category its download client stores.
+package radarr
+
+import (
+	"github.com/bloud-os/bloud/pkg/configurator"
+	"github.com/bloud-os/bloud/pkg/servarr"
+)
+
+// appName is the catalog id and the identity the API client logs under.
+const appName = "radarr"
+
+// app is the whole of Radarr's difference from the shared Servarr lifecycle.
+// Radarr and Sonarr share API v3; Prowlarr still answers on v1.
+var app = servarr.PVRApp{
+	Name:                  appName,
+	APIPath:               "api/v3",
+	DefaultPort:           7878,
+	ConfigFileName:        "config.xml",
+	MediaSubdir:           "movies",
+	RootFolderMount:       "/movies",
+	DownloadCategoryField: "movieCategory",
+	DownloadCategory:      "movie-radarr",
+}
+
+// nodeName is this app's graph node and container name; see NodeLifecycle.Name.
+// Derived rather than written out, so the registration key and Name() match.
+var nodeName = app.NodeName()
+
+type Configurator = servarr.PVRConfigurator
+
+// NewConfigurator creates a new Radarr configurator from the host Deps.
+func NewConfigurator(port int, deps configurator.Deps) *Configurator {
+	return servarr.NewPVRConfigurator(app, port, deps)
+}

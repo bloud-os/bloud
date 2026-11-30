@@ -1,0 +1,360 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: hermes
+displayName: Hermes
+description: Self-improving AI agent with persistent memory, scheduled automations, and a web dashboard
+category: productivity
+port: 9119
+estimatedSizeMB: 5000
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+  sso:
+    required: false
+    multi: false
+    compatible:
+      - app: authentik
+        default: true
+  # Hermes is an inference consumer, and the provider is the instance itself.
+  # `source: setting` is not an app: the resolver reads Bloud's own AI
+  # settings (Settings -> AI), so there is nothing to install or uninstall and
+  # no container to order on the graph. The graph still shows the wiring, as an
+  # edge to the AI Model node.
+  inference:
+    required: false
+    multi: false
+    requires:
+      - apiKey
+    compatible:
+      - source: setting
+        default: true
+  # The other two halves of a voice conversation. Hermes runs voice chat as a
+  # chain: an STT endpoint turns the inbound clip into text, the inference model
+  # answers it, and a TTS endpoint speaks the reply. Bloud already supplies the
+  # middle one; these are the ends.
+  #
+  # Declared separately from `inference` because each names a different route on
+  # an OpenAI-compatible server (`/v1/audio/transcriptions`, `/v1/audio/speech`),
+  # and one server can answer a route and 404 the others. The operator says which
+  # endpoint does each job; nothing here guesses. Optional because installing
+  # Hermes must not force an operator to configure an audio endpoint.
+  transcription:
+    required: false
+    multi: false
+    requires:
+      - apiKey
+    compatible:
+      - source: setting
+  tts:
+    required: false
+    multi: false
+    requires:
+      - apiKey
+    compatible:
+      - source: setting
+  # MCP servers Bloud wires into the agent. `multi: true` because the whole
+  # point is that a harness takes as many tool namespaces as the instance
+  # provides, and which ones exist changes as apps are installed. Optional
+  # because Hermes is a working agent with no MCP servers at all.
+  #
+  # `requires: [httpToken]` is the whole consumer surface: the provider's
+  # scoped bearer and nothing else. Each entry lands in Hermes' own
+  # `mcp_servers` map under the provider's serverName, so installing an
+  # MCP-capable app gives the agent a new namespace without any Hermes change.
+  #
+  # Hindsight is deliberately not on this list. It served a tool namespace here
+  # until it gained the `memory` contract below, and one server with two memories
+  # is worse than either one alone: the model chooses which surface to write to,
+  # and the two banks drift apart. See apps/hermes/INTEGRATION.md.
+  mcp:
+    required: false
+    multi: true
+    requires:
+      - httpToken
+    compatible:
+      # The wrapper is the only AFFiNE MCP provider. AFFiNE's own server is not
+      # exposed: it is read-only and workspace-scoped, and `apps/affine-mcp`
+      # offers a far wider read-write surface over the same workspace. Listing
+      # it here is what lets Hermes register the namespace; `mcp` is optional
+      # and multi, so neither app is required.
+      - app: affine-mcp
+      # The request and arr stack. Seerr holds the requests and `apps/arr-mcp`
+      # exposes them together with whichever Servarrs are installed, so "what
+      # was requested and what is stuck" reaches the apps the household already
+      # uses. Same shape as the wrappers around it: Hermes changes nothing when
+      # another MCP app appears.
+      - app: arr-mcp
+      # The calendar. Radicale holds the family calendar and the synced
+      # Radarr/Sonarr feeds, and `apps/dav-mcp` exposes them as a tool
+      # namespace, which is what turns "what's on the shared calendar this
+      # week?" into something the agent can actually answer. Declared rather
+      # than hardwired: install the MCP app and the agent gains the namespace,
+      # uninstall it and the entry is removed on the next pass.
+      - app: dav-mcp
+      # The house itself. Home Assistant holds the entities, devices, and
+      # automations, and `apps/ha-mcp` exposes them as a tool namespace over a
+      # long-lived token Bloud minted for the owner account. Same shape as the
+      # other wrappers: Hermes changes nothing when the app appears.
+      - app: ha-mcp
+      # The music library. Navidrome holds the collection and `apps/navidrome-mcp`
+      # exposes it as a tool namespace over one Navidrome account, which is what
+      # answers "what have I actually been listening to" and builds the playlist
+      # the answer suggests. It reaches whichever Navidrome the instance has: the
+      # container Bloud runs, or one the operator registered from elsewhere.
+      - app: navidrome-mcp
+      # The design file. Penpot is the one provider that is the app rather than a
+      # wrapper: its own MCP server runs as a container in the install, and Bloud
+      # publishes the key Penpot minted for the operator. This is also the one
+      # namespace where the model matters most: Penpot's tools execute arbitrary
+      # Plugin API code against the focused page, and the model doing that is
+      # whatever Bloud's AI settings point Hermes at.
+      - app: penpot
+  # The agent's long-term memory. This is not an MCP tool namespace, and the
+  # difference is the reason it is a separate contract: a namespace makes the
+  # model remember by calling a tool, and this makes the harness remember by
+  # capturing each turn and injecting what it learned. Install the provider and the
+  # agent keeps facts across sessions; uninstall it and the plugin stops being
+  # configured on the next pass.
+  #
+  # `multi: false` because Hermes activates exactly one memory provider (its
+  # plugin manifest marks a provider `kind: exclusive`). Two bindings would not
+  # mean "keep both": the harness picks one, and the other's memory sits in a
+  # server nothing reads. There is one compatible provider today, so the set has
+  # one entry either way; the flag states the rule rather than describing the
+  # current catalog.
+  #
+  # `requires: [httpToken]` is the whole consumer surface: the bearer the
+  # provider's own API checks, which the plugin's config file carries and nothing
+  # else does. The address arrives unasked, from the provider's published port.
+  memory:
+    required: false
+    multi: false
+    requires:
+      - httpToken
+    compatible:
+      # The memory server. Hindsight is not a wrapper around another app: it is a
+      # store the agent keeps facts in and reads back, so its API answers the
+      # question the tool namespaces cannot, which is what the agent knew last
+      # week.
+      - app: hindsight
+  # The chat bot the agent speaks as. Hermes ships a Matrix gateway and the
+  # container already runs `gateway run`, so this is the wiring that makes the
+  # agent able to reach a person, not a feature to build.
+  #
+  # The provider is the app that runs the homeserver, because only it can register
+  # the bot and mint the token. Not `required`, so installing the agent never
+  # installs a chat server nobody asked for.
+  #
+  # `requires: [accessToken]` is the credential half only. The bot's own user ID
+  # and the allowlist arrive unasked as declared values, because a value is not a
+  # secret and the least-privilege rule governs credentials.
+  matrixBot:
+    required: false
+    multi: false
+    requires:
+      - accessToken
+    compatible:
+      - app: tuwunel
+
+# SSO joins Authentik through the Hermes dashboard's bundled self-hosted
+# OIDC provider (public authorization-code + PKCE client). That provider
+# accepts an https issuer anywhere, but a plain http issuer only on a literal
+# loopback hostname (localhost / 127.0.0.1 / ::1): Bloud's shared issuer host
+# (sso.localhost) is rejected, and the dashboard then fails closed at startup
+# with no provider registered. Hermes therefore takes the loopback issuer
+# (loopbackIssuer: http://localhost:8080, reached because the container shares
+# the host network namespace). The provider's issuer and client_id and the
+# dashboard public URL are per-install values written into Hermes' config.yaml
+# by the configurator (the container spec cannot render them), so none are
+# declared here.
+sso:
+  strategy: native-oidc
+  clientType: public
+  loopbackIssuer: true
+  callbackPath: /auth/callback
+  providerName: Bloud SSO
+  userCreation: true
+  # offline_access is what makes Authentik issue a refresh token, so the
+  # dashboard session can be rotated instead of re-authenticated. The
+  # matching request side is managedScopes in configurator.go; the two are
+  # pinned together by a test, and the failure mode without this line is
+  # documented in INTEGRATION.md.
+  scopes:
+    - offline_access
+  # 90 days (129600 minutes). The dashboard session lifetime tracks the
+  # access token's exp, so this is how long a sign-in lasts before anything
+  # has to be rotated. Bloud's native-oidc default is 5 minutes, which is
+  # what made the Desktop app re-authenticate constantly.
+  accessTokenMinutes: 129600
+
+# What this app hands other apps: the agent's OpenAI-compatible API, served on
+# the gateway's own port rather than on the dashboard port the UI lives on.
+# `port: gateway` names the extraPorts entry below, so the number lives in one
+# place; the address a consumer dials is composed from it and its pathPrefix by
+# the resolver, and Traefik routes that prefix here.
+#
+# `apiKey` is the bearer the agent listener authenticates with. Hermes mints
+# it on first boot into $HERMES_HOME/.env (the image generates one when none
+# is present), and the configurator reads it back out and publishes it here,
+# so the credential stays Hermes-owned and Bloud only relays it. See
+# INTEGRATION.md for why Bloud does not write that file.
+provides:
+  agentApi:
+    port: gateway
+    secrets:
+      - apiKey
+    runtimeValues:
+      # The default model Hermes is actually running, so a consumer front end
+      # can preset its own model picker to the same model rather than
+      # defaulting to whatever a discovered list happens to order first. It is
+      # a runtime value because it comes from the Bloud inference binding, not
+      # from static catalog metadata.
+      - modelName
+
+# The agent API is a second surface on the same container, on a port that is
+# not the dashboard's. It is declared here rather than as a container `ports:`
+# entry on purpose: a `ports:` entry would publish 8642 to the host, putting
+# an agent with terminal access directly on the LAN behind one bearer token.
+# An extraPort is published to Bloud's consumers instead: Traefik reaches it
+# on the loopback Hermes already binds, and consumers dial it through the
+# app's routed origin.
+extraPorts:
+  - name: gateway
+    port: 8642
+    pathPrefix: /v1
+
+containers:
+  - name: apps-hermes
+    image: docker.io/nousresearch/hermes-agent:v2026.9.24
+    # Host networking is load-bearing: the dashboard's OIDC issuer is the
+    # host loopback (http://localhost:8080), and only inside the host network
+    # namespace does localhost reach Traefik. Traefik routes to this app at
+    # http://localhost:9119, which the loopback bind below satisfies. Host
+    # networking cannot publish ports, so none are declared.
+    network: host
+    restartPolicy: always
+    # The image is an s6-overlay stack: the web dashboard runs as a
+    # supervised service when HERMES_DASHBOARD=1 (per-profile messaging
+    # gateways register dynamically under it). The container's main
+    # program is a parked sleep: the interactive `hermes` TUI the
+    # empty CMD would start needs a TTY and would exit immediately
+    # headless. Dashboard chat runs in-process; no gateway required.
+    # The gateway is the container's main program. The API server is a
+    # gateway platform adapter, so nothing answers on 8642 until the
+    # gateway runs: the dashboard alone does not start it. `gateway run`
+    # is the foreground form the image documents for containers, and the
+    # entrypoint dispatch passes `command:` through as `hermes <args>`.
+    #
+    # This replaces the parked `sleep infinity` that ran when the dashboard
+    # was the only surface Bloud needed. It also brings the messaging
+    # gateways with it: any platform the operator configures now actually
+    # connects, which is the point of the app rather than a side effect.
+    command: ["gateway", "run"]
+    environment:
+      HERMES_DASHBOARD: "1"
+      HERMES_DASHBOARD_PORT: "9119"
+      # Loopback bind: the dashboard is reachable only through Traefik (which
+      # shares the host network namespace), never directly from the network.
+      # The auth gate still engages because the configurator sets
+      # dashboard.public_url, and the self-hosted OIDC provider it writes into
+      # config.yaml satisfies it.
+      HERMES_DASHBOARD_HOST: "127.0.0.1"
+      # Element encrypts a DM by default. The adapter reads the E2EE mode from
+      # the environment alone, because its config.yaml bridge carries no
+      # `e2ee_mode` row, so without this the bot joins a DM, reads
+      # `m.room.encrypted`, and stays silent.
+      MATRIX_E2EE_MODE: "optional"
+      # The agent API's own port. Left at the image default of 8642 and
+      # bound to loopback, which is what keeps it reachable by Traefik (in
+      # the same host namespace) and unreachable by anything else. Not
+      # published, so no `ports:` entry exists for it and the LAN never
+      # sees it; consumers arrive through the routed /v1 prefix instead.
+      API_SERVER_PORT: "8642"
+      # The agent's working directory, pinned to the tree shared with hermes-webui.
+      # Left unset the agent's cwd is its own HERMES_HOME (/opt/data), a private
+      # tree the web UI must not mount, and every artifact it writes lands where
+      # the web UI cannot reach it. The pin lives here rather than in config.yaml
+      # because Hermes' file-tools base is read from TERMINAL_CWD at gateway start,
+      # and a terminal.cwd an operator sets still wins: the config bridge runs last.
+      TERMINAL_CWD: /workspace
+      # The image's own value is /opt/data alone, so the agent's file tools would
+      # refuse to write the shared workspace at /workspace. Widening the list (the
+      # separator is os.pathsep) lets the agent write its own workspace. A tool write
+      # there is allowed. The agent's protected state stays out of reach.
+      HERMES_WRITE_SAFE_ROOT: /opt/data:/workspace
+      # Where the browser tools write a screenshot by default. The harness
+      # (browser-use / browser-harness) defaults to $HOME/.config/browser-harness/tmp,
+      # which is outside every tree the web UI may serve, so the screenshot the agent
+      # takes and puts in its reply answers 403. Pointing the tmp directory into the
+      # shared cache makes that default land in a tree the web UI already serves; the
+      # configurator creates it at 0777, because the harness narrows a directory it
+      # creates itself to 0700 and the web UI could not read it.
+      BH_TMP_DIR: /opt/data/cache/browser-harness
+      # The directory is shared by concurrent browser sessions, so the harness must
+      # put the session name in a filename to keep two screenshots apart.
+      BH_TMP_DIR_SHARED: "1"
+      # The bundled agent-browser skill takes its screenshots through its own
+      # variable. It points at the same shared directory for the same reason.
+      AGENT_BROWSER_SCREENSHOT_DIR: /opt/data/cache/browser-harness
+      # The data-directory permission contract. Hermes secures $HERMES_HOME to
+      # 0700 for a bare-metal install, and the host agent cannot undo that from
+      # outside: the directory belongs to the container's uid mapped into the
+      # rootless podman subuid range, so chmod against it is EPERM. Both vars
+      # are upstream's own opt-outs; see INTEGRATION.md.
+      #
+      # Hermes' container probe reads /.dockerenv and the cgroup markers
+      # "docker", "lxc", "kubepods". Podman matches none of them, so under
+      # podman Hermes treats the install as bare-metal. This says otherwise.
+      HERMES_CONTAINER: "1"
+      # The mode Hermes re-applies to $HERMES_HOME on every start. 0777
+      # because the host agent is neither owner nor group member of the
+      # container's mapped subuid, so only the world-write bit lets it create
+      # the temp file that managedfile.Write renames into place. Applied on
+      # every boot, which is what makes it hold: a one-shot chmod from the
+      # host is re-tightened by the next container start.
+      HERMES_HOME_MODE: "0777"
+    volumes:
+      - source: "{{appDataDir}}/data"
+        destination: /opt/data
+      # The attachment inbox. hermes-webui writes an upload here and puts the
+      # literal absolute path of the file into the message it hands the agent,
+      # so that path has to resolve to the same bytes on both sides: same host
+      # directory, same destination path. Mounted anywhere else, the agent gets
+      # a path that only ever existed inside the web UI's mount namespace and
+      # every file tool call on it is ENOENT.
+      #
+      # This is a Bloud-owned shared tree, a sibling of media/ and downloads/,
+      # not either app's private state. That is what keeps invariant 15 intact:
+      # neither container mounts the other's data directory.
+      #
+      # The mode is set by the configurators rather than here. ensureMountDirs
+      # creates mount sources 0755 owned by the host agent, and the web UI's
+      # runtime uid is not that owner, so it could not write an upload.
+      - source: "{{dataDir}}/shared-trees/hermes/inbox"
+        destination: /bloud-hermes/inbox
+      # The agent's working directory, shared with hermes-webui at this same path.
+      # Without the pin the agent's cwd is its own HERMES_HOME (/opt/data), which
+      # the web UI must not mount, while the web UI browses /workspace: a path this
+      # container has never had. The shared tree makes the two agree, and /workspace
+      # is the web UI's own convention, so its stored workspace stays valid on an
+      # existing install.
+      - source: "{{dataDir}}/shared-trees/hermes/workspace"
+        destination: /workspace
+      # The agent's media cache, shared with hermes-webui. Tool-generated media
+      # (screenshots, MCP image blocks, TTS) lands under $HERMES_HOME/cache and is
+      # delivered as a MEDIA: tag naming that absolute path, so the web UI can serve
+      # it only when the bytes exist at the same path in its own container. Hermes
+      # mounts it read-write; the web UI mounts it read-only.
+      - source: "{{dataDir}}/shared-trees/hermes/cache"
+        destination: /opt/data/cache
+    healthCheck:
+      # /api/health is the upstream public liveness path, exempt from the
+      # dashboard auth gate (safe for external probes by design).
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:9119/api/health || exit 1"]
+      interval: 5
+      timeout: 10
+      retries: 90

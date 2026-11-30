@@ -1,0 +1,71 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: cinny
+displayName: Cinny
+description: Matrix web client, so a person can read the chats from a browser
+category: communication
+port: 8282
+estimatedSizeMB: 50
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+
+  # The address this client points at. Required, because a Matrix client with no
+  # homeserver is a login form with nothing to log into, and installing the client
+  # should bring the server with it.
+  #
+  # The binding carries the address and no credential. The other Matrix contract,
+  # `matrixBot`, also names the homeserver, and its payload is a bot's own bearer:
+  # a client that declared it to learn an address could speak as the bot.
+  matrixHomeserver:
+    required: true
+    multi: false
+    compatible:
+      - app: tuwunel
+        default: true
+
+# Cinny signs people in through the homeserver, and the homeserver signs them in
+# through Bloud, so the person meets one identity provider and one password. The
+# strategy is native-oidc rather than a gate at the ingress because the app holds
+# its own session: a forward-auth wall in front of this origin would ask for the
+# same identity twice and still could not carry it into the client, which holds a
+# Matrix access token and not a session with Bloud.
+#
+# The callback path is the app's own root. That is where the browser arrives when
+# the homeserver finishes the sign-in and hands the client its token, so the
+# redirect the provider registers is the trip the browser actually takes.
+sso:
+  strategy: native-oidc
+  callbackPath: /
+
+containers:
+  - name: apps-cinny
+    image: ghcr.io/cinnyapp/cinny:v4.12.8
+    network: apps-net
+    restartPolicy: always
+    ports:
+      # The image is nginx on 80 with its config baked in, and 80 is Traefik's
+      # own port here. The host side carries the Bloud port, because Traefik
+      # dials `http://localhost:<port>`; the container keeps the port its image
+      # was built with.
+      - host: 8282
+        container: 80
+    volumes:
+      # The configurator writes this file and it replaces the copy baked into the
+      # image, which lists public homeservers and opens on one of them. Read-only:
+      # the client reads it over HTTP and never writes it.
+      - source: "{{appDataDir}}/config.json"
+        destination: /app/config.json
+        options: [ro]
+    healthCheck:
+      # The image is nginx:alpine, so busybox wget is present and no shell
+      # script ships with the app. wget -q fails on any 4xx/5xx, so this goes
+      # green only when the SPA shell is actually being served.
+      test: ["CMD-SHELL", "wget -qO- http://localhost/ > /dev/null"]
+      interval: 15
+      timeout: 5
+      retries: 6

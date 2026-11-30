@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: immich
+displayName: Immich
+description: Self-hosted photo and video management
+category: media
+isSystem: false
+port: 2283
+estimatedSizeMB: 1800
+
+sso:
+  strategy: native-oidc
+  callbackPath: /auth/login
+  userCreation: true
+  # Two URIs beyond /auth/login must be on the provider. Immich states both are
+  # required: https://docs.immich.app/administration/oauth
+  # /user-settings is where the web client starts a sign-in that links an
+  # existing local account to the provider.
+  # app.immich:///oauth-callback is where the mobile app receives its code. It
+  # is a custom scheme, not a URL of this server, and iOS and Android both need
+  # it.
+  extraCallbackPaths:
+    - /user-settings
+  extraRedirectURIs:
+    - app.immich:///oauth-callback
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+  sso:
+    required: false
+    multi: false
+    compatible:
+      - app: authentik
+        default: true
+
+containers:
+  - name: apps-immich-postgres
+    image: docker.io/pgvector/pgvector:pg16
+    network: immich-internal
+    restartPolicy: always
+    environment:
+      POSTGRES_PASSWORD: "{{postgresPassword}}"
+      POSTGRES_DB: immich
+      POSTGRES_USER: immich
+    volumes:
+      - source: "{{appDataDir}}/postgres"
+        destination: /var/lib/postgresql/data
+    healthCheck:
+      test: ["CMD-SHELL", "pg_isready -U immich"]
+      interval: 5
+      timeout: 5
+      retries: 10
+
+  - name: apps-immich-redis
+    image: docker.io/redis:7-alpine
+    network: immich-internal
+    restartPolicy: always
+    healthCheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5
+      timeout: 5
+      retries: 5
+
+  - name: apps-immich-ml
+    image: ghcr.io/immich-app/immich-machine-learning:v3.3.3
+    network: immich-internal
+    restartPolicy: always
+    environment:
+      IMMICH_LOG_LEVEL: log
+    volumes:
+      - source: "{{appDataDir}}/model-cache"
+        destination: /cache
+    # The image ships no curl, so the probe uses the python the image does ship.
+    # Without this check the node promotes unverified and an install reports
+    # success over an ML server that never came up.
+    healthCheck:
+      test: ["CMD-SHELL", "python3 -c \"import urllib.request;urllib.request.urlopen('http://127.0.0.1:3003/ping', timeout=5)\""]
+      interval: 10
+      timeout: 10
+      retries: 12
+
+  - name: apps-immich-server
+    image: ghcr.io/immich-app/immich-server:v3.3.3
+    networks:
+      - immich-internal
+      - apps-net
+    restartPolicy: always
+    ports:
+      - host: 2283
+        container: 2283
+    environment:
+      DB_URL: "postgres://immich:{{postgresPassword}}@apps-immich-postgres:5432/immich"
+      REDIS_HOSTNAME: apps-immich-redis
+      IMMICH_LOG_LEVEL: log
+      IMMICH_CONFIG_FILE: /config/immich/immich-config.yaml
+    # sso.localhost resolves to the host gateway inside the VM, letting the
+    # server reach the OIDC provider (traefik) by the same name browsers use
+    # (any *.localhost resolves to 127.0.0.1 on the host, port-forwarded).
+    extraHosts:
+      - sso.localhost:host-gateway
+    volumes:
+      - source: "{{appDataDir}}/upload"
+        destination: /usr/src/app/upload
+      - source: "{{appDataDir}}/external"
+        destination: /usr/src/app/external
+        options: [ro]
+      - source: "{{appDataDir}}/config"
+        destination: /config/immich
+        options: [ro]
+    healthCheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:2283/api/server/ping"]
+      interval: 5
+      timeout: 5
+      retries: 60
+    dependsOn:
+      - apps-immich-postgres
+      - apps-immich-redis
+      # The server dials the ML node on every smart search and face detection
+      # job, so the graph orders it first. Immich retries an unreachable ML
+      # server on its own, so this is ordering for a clean first boot, not a
+      # hard requirement for steady state.
+      - apps-immich-ml

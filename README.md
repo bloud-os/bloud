@@ -1,96 +1,452 @@
-# Bloud
+# bloud
+[![License: AGPL v3](https://img.shields.io/badge/License-AGPL_v3-blue.svg)](LICENSE)
+[![Status: Alpha](https://img.shields.io/badge/Status-Alpha-orange.svg)]()
 
-your friendly personal cloud
+An open-source home server inspired by kubernetes. Self-hosting is kind of unreasonably hard. Not the installing part, but everything after.
 
-[![Status: Alpha](https://img.shields.io/badge/Status-Alpha-orange.svg)](https://github.com/bloud-os/bloud/releases)
+In bloud, you install an app and the reverse proxy, unified login, and all inter-app integrations happen for you.
 
-**Your apps know about each other.**
-
-Bloud is a self-hosting OS for your home. You install an app, and the reverse
-proxy, the shared login, the database wiring, and the integrations between apps
-all happen for you — and they stay correct over time through updates and
-reboots.
-
-Self-hosting is kind of unreasonably hard. Not the installing part, everything
-after. Bloud is the everything-after part.
-
-## How it works
-
-Every app in bloud declares what it provides and what it needs — a login, a
-database, a route, a port. That declaration graph is the product. The engine
-reads it and resolves:
-
-- **One login.** One account for your whole stack. Apps that speak their own
-  protocol (a Subsonic player, a TV app talking to Jellyfin) keep working the
-  way their protocol defines; bloud fronts the web UIs and stays out of the way.
-- **Integrations that just exist.** Your media stack knows where your indexer is.
-  Your agent can see your calendar. Nobody copy-pasted a password.
-- **Whole-system backup.** One action backs up every app *and* the wiring
-  between them, so restoring onto a new machine is a migration, not a weekend.
-
-And bloud keeps checking its own work — the configs aren't one time artifacts,
-they kept up to date on every install, update, settings change, and reboot.
-
-## Agents, first-class
-
-Most of the catalog ships with an MCP server: your agent can read your calendar,
-search your music, answer what was requested and what's stuck in the media
-stack, and author documents. These installed MCP apps automatically get wired
-into apps that can utilize them, like hermes.
-
-## Try it
-
-Free. Single host. No account, no phone-home — bloud runs fully local.
+## try it
 
 Debian 13, x86_64.
 
 The script is short, and you should read it before piping it to a shell:
-[install.sh](https://github.com/bloud-os/bloud/blob/main/install.sh).
-To do it by hand instead, grab the `.deb` from the
-[releases page](https://github.com/bloud-os/bloud/releases) and run
+[install.sh](install.sh). To do it by hand instead, grab the `.deb` from
+[the releases page](https://github.com/bloud-os/bloud/releases) and run
 `sudo apt install ./bloud_*.deb`.
 
 ```bash
 curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh
 ```
 
-Open the dashboard at `http://localhost`, set your host under Settings,
-and that's it.
+Open the dashboard at http://localhost:8080. Set your host under Settings and that's it.
 
-**Please don't expose bloud to the public internet yet.** It's alpha, and there
-is no mechanism yet for getting security updates to apps in a time-sensitive
-manner. Keep it on your LAN for now, and keep your own backups of anything you
-cannot lose.
+**Please don't expose bloud to the public internet yet.** It's alpha, it serves plain HTTP,
+and there is no mechanism yet for getting security updates to apps or to Bloud itself. Keep it
+on your LAN for now.
 
-## Catalog
+## why an engine
 
-The catalog is small on purpose. A half-supported app is worse than no app at
-all, because it looks like an answer right up until the first time you depend
-on it. Every entry gets the same treatment, and each one is verified: install,
-shared login, persistence, reboot, removal.
+Getting a container running isn't the hard part, `podman run` will do that. The hard part is
+everything the container needs from the rest of the system: a route in Traefik, an OIDC client
+or an LDAP binding in Authentik, a database with a password nobody has to copy by hand, and all of it still correct a year later.
 
-**Apps:** AFFiNE · Calino · Hermes · Hermes WebUI · Home Assistant · Immich · Jellyfin · Navidrome ·
-Paperless-ngx · Penpot · Podly · Prowlarr · qBittorrent · Radarr · Radicale ·
-Seerr · Sonarr · Terminus · Vaultwarden
+Bloud handles that with a **reconciliation loop**, the same shape as a Kubernetes controller.
+Each app declares what it provides and what it consumes, the engine resolves those declarations
+into a graph, works out the wiring, and then keeps checking its work.
 
-**MCP servers:** AFFiNE · Arr stack · DAV (CalDAV/CardDAV) · Home Assistant ·
-Hindsight memory · Navidrome
+Two rules hold that together:
 
-## The source
+- **Single writer.** Only the orchestrator writes lifecycle state or performs side effects. HTTP
+  handlers submit intents and never mutate anything themselves.
+- **Idempotent configurators.** `PreStart` and `PostStart` run on every cycle, not just on
+  install. `PreStart` brings the config on disk in line with what the app should have, and does
+  nothing when it already matches.
 
-Bloud is closed source at this time. Two promises I will assure while it's closed:
-- **It's yours.** Fully local, no cloud account required.
-- **The updater is sacred.** No telemetry by default
+A template can write one config file once. Nothing but a loop keeps every config file in
+someone's homelab correct through upgrades, crashes, and reboots.
 
-## Feedback
+## the full graph
 
-Bugs and requests: [issues](https://github.com/bloud-os/bloud/issues).
+Every app, the containers each one declares, and the edges that connect them.
 
-## Feedback
+<!-- BEGIN GENERATED DEPENDENCY GRAPH -->
+<!-- Generated by `./bloud depgraph --write` from `apps/*/metadata.yaml`. Do not edit by hand. -->
 
-Bugs and requests: [issues](https://github.com/bloud-os/bloud/issues).
+```mermaid
+flowchart TD
 
-## License
+    subgraph app_authentik["Authentik (system)"]
+        c_authentik_postgres["postgres"]
+        c_authentik_redis["redis"]
+        c_authentik_server["server"]
+        c_authentik_worker["worker"]
+        c_authentik_ldap["ldap"]
+        c_authentik_server --> c_authentik_postgres
+        c_authentik_server --> c_authentik_redis
+        c_authentik_worker --> c_authentik_postgres
+        c_authentik_worker --> c_authentik_redis
+        c_authentik_ldap --> c_authentik_server
+    end
 
-Bloud is closed source at this time. See [LICENSE](LICENSE) for the terms that apply to the
-package and to the files in this repository.
+    subgraph app_traefik["Traefik (system)"]
+        c_traefik["traefik"]
+    end
+
+    subgraph app_affine["AFFiNE"]
+        c_affine_postgres["postgres"]
+        c_affine_redis["redis"]
+        c_affine["affine"]
+        c_affine --> c_affine_postgres
+        c_affine --> c_affine_redis
+    end
+
+    subgraph app_affine_mcp["AFFiNE MCP"]
+        c_affine_mcp["affine-mcp"]
+    end
+
+    subgraph app_arr_mcp["Arr MCP"]
+        c_arr_mcp["arr-mcp"]
+    end
+
+    subgraph app_calino["Calino"]
+        c_calino["calino"]
+    end
+
+    subgraph app_cinny["Cinny"]
+        c_cinny["cinny"]
+    end
+
+    subgraph app_dav_mcp["DAV MCP"]
+        c_dav_mcp["dav-mcp"]
+    end
+
+    subgraph app_forgejo["Forgejo"]
+        c_forgejo["forgejo"]
+    end
+
+    subgraph app_ha_mcp["Home Assistant MCP"]
+        c_ha_mcp["ha-mcp"]
+        c_ha_mcp_gate["gate"]
+        c_ha_mcp_gate --> c_ha_mcp
+    end
+
+    subgraph app_hermes["Hermes"]
+        c_hermes["hermes"]
+    end
+
+    subgraph app_hermes_webui["Hermes Web UI"]
+        c_hermes_webui["hermes-webui"]
+    end
+
+    subgraph app_hindsight["Hindsight"]
+        c_hindsight_postgres["postgres"]
+        c_hindsight["hindsight"]
+        c_hindsight_gate["gate"]
+        c_hindsight --> c_hindsight_postgres
+        c_hindsight_gate --> c_hindsight
+    end
+
+    subgraph app_homeassistant["Home Assistant"]
+        c_homeassistant["homeassistant"]
+    end
+
+    subgraph app_immich["Immich"]
+        c_immich_postgres["postgres"]
+        c_immich_redis["redis"]
+        c_immich_ml["ml"]
+        c_immich_server["server"]
+        c_immich_server --> c_immich_postgres
+        c_immich_server --> c_immich_redis
+        c_immich_server --> c_immich_ml
+    end
+
+    subgraph app_jellyfin["Jellyfin"]
+        c_jellyfin["jellyfin"]
+    end
+
+    subgraph app_lidarr["Lidarr"]
+        c_lidarr["lidarr"]
+    end
+
+    subgraph app_navidrome["Navidrome"]
+        c_navidrome["navidrome"]
+    end
+
+    subgraph app_navidrome_mcp["Navidrome MCP"]
+        c_navidrome_mcp["navidrome-mcp"]
+    end
+
+    subgraph app_paperless_ngx["Paperless-ngx"]
+        c_paperless_ngx_postgres["postgres"]
+        c_paperless_ngx_redis["redis"]
+        c_paperless_ngx_gotenberg["gotenberg"]
+        c_paperless_ngx_tika["tika"]
+        c_paperless_ngx["paperless-ngx"]
+        c_paperless_ngx --> c_paperless_ngx_postgres
+        c_paperless_ngx --> c_paperless_ngx_redis
+    end
+
+    subgraph app_penpot["Penpot"]
+        c_penpot_postgres["postgres"]
+        c_penpot_valkey["valkey"]
+        c_penpot_exporter["exporter"]
+        c_penpot_mcp["mcp"]
+        c_penpot_admin_console["admin-console"]
+        c_penpot_frontend["frontend"]
+        c_penpot_backend["backend"]
+        c_penpot_exporter --> c_penpot_backend
+        c_penpot_exporter --> c_penpot_valkey
+        c_penpot_mcp --> c_penpot_backend
+        c_penpot_admin_console --> c_penpot_backend
+        c_penpot_admin_console --> c_penpot_postgres
+        c_penpot_frontend --> c_penpot_backend
+        c_penpot_frontend --> c_penpot_exporter
+        c_penpot_frontend --> c_penpot_mcp
+        c_penpot_frontend --> c_penpot_admin_console
+        c_penpot_backend --> c_penpot_postgres
+        c_penpot_backend --> c_penpot_valkey
+    end
+
+    subgraph app_podly["Podly"]
+        c_podly["podly"]
+    end
+
+    subgraph app_prowlarr["Prowlarr"]
+        c_prowlarr["prowlarr"]
+    end
+
+    subgraph app_qbittorrent["qBittorrent"]
+        c_qbittorrent["qbittorrent"]
+    end
+
+    subgraph app_radarr["Radarr"]
+        c_radarr["radarr"]
+    end
+
+    subgraph app_radicale["Radicale"]
+        c_radicale_pimsync["pimsync"]
+        c_radicale["radicale"]
+        c_radicale_pimsync --> c_radicale
+    end
+
+    subgraph app_seerr["Seerr"]
+        c_seerr["seerr"]
+    end
+
+    subgraph app_sonarr["Sonarr"]
+        c_sonarr["sonarr"]
+    end
+
+    subgraph app_terminus["Terminus"]
+        c_terminus_postgres["postgres"]
+        c_terminus_valkey["valkey"]
+        c_terminus["terminus"]
+        c_terminus_worker["worker"]
+        c_terminus --> c_terminus_postgres
+        c_terminus --> c_terminus_valkey
+        c_terminus_worker --> c_terminus
+    end
+
+    subgraph app_tuwunel["Matrix (Tuwunel)"]
+        c_tuwunel["tuwunel"]
+    end
+
+    subgraph app_vaultwarden["Vaultwarden"]
+        c_vaultwarden["vaultwarden"]
+    end
+
+    ai_model["AI Model"]
+
+    %% Cross-app integration edges
+    app_affine -->|native-oidc| app_authentik
+    app_affine -->|caldav| app_radicale
+    app_affine -->|inference| ai_model
+    app_affine_mcp -->|appApi| app_affine
+    app_arr_mcp -->|mediaServer| app_jellyfin
+    app_arr_mcp -->|pvr| app_lidarr
+    app_arr_mcp -->|prowlarr| app_prowlarr
+    app_arr_mcp -->|pvr| app_radarr
+    app_arr_mcp -->|requestManager| app_seerr
+    app_arr_mcp -->|pvr| app_sonarr
+    app_calino -->|forward-auth| app_authentik
+    app_calino -->|caldav| app_radicale
+    app_cinny -->|matrixHomeserver| app_tuwunel
+    app_dav_mcp -->|appApi| app_radicale
+    app_dav_mcp -->|caldav| app_radicale
+    app_forgejo -->|native-oidc| app_authentik
+    app_ha_mcp -->|appApi| app_homeassistant
+    app_hermes -->|mcp| app_affine_mcp
+    app_hermes -->|mcp| app_arr_mcp
+    app_hermes -->|native-oidc| app_authentik
+    app_hermes -->|mcp| app_dav_mcp
+    app_hermes -->|mcp| app_ha_mcp
+    app_hermes -->|memory| app_hindsight
+    app_hermes -->|mcp| app_navidrome_mcp
+    app_hermes -->|mcp| app_penpot
+    app_hermes -->|inference| ai_model
+    app_hermes -->|transcription| ai_model
+    app_hermes -->|tts| ai_model
+    app_hermes -->|matrixBot| app_tuwunel
+    app_hermes_webui -->|agentApi| app_hermes
+    app_hindsight -->|embeddings| ai_model
+    app_hindsight -->|inference| ai_model
+    app_homeassistant -->|native-oidc| app_authentik
+    app_immich -->|native-oidc| app_authentik
+    app_jellyfin -->|ldap| app_authentik
+    app_lidarr -->|forward-auth| app_authentik
+    app_lidarr -->|downloadClient| app_qbittorrent
+    app_navidrome -->|forward-auth| app_authentik
+    app_navidrome_mcp -->|mediaServer| app_navidrome
+    app_paperless_ngx -->|native-oidc| app_authentik
+    app_penpot -->|native-oidc| app_authentik
+    app_podly -->|inference| ai_model
+    app_podly -->|transcription| ai_model
+    app_prowlarr -->|forward-auth| app_authentik
+    app_prowlarr -->|pvr| app_lidarr
+    app_prowlarr -->|pvr| app_radarr
+    app_prowlarr -->|pvr| app_sonarr
+    app_qbittorrent -->|forward-auth| app_authentik
+    app_radarr -->|forward-auth| app_authentik
+    app_radarr -->|downloadClient| app_qbittorrent
+    app_radicale -->|ldap| app_authentik
+    app_radicale -->|icsFeed| app_lidarr
+    app_radicale -->|icsFeed| app_radarr
+    app_radicale -->|icsFeed| app_sonarr
+    app_seerr -->|mediaServer| app_jellyfin
+    app_seerr -->|pvr| app_radarr
+    app_seerr -->|pvr| app_sonarr
+    app_sonarr -->|forward-auth| app_authentik
+    app_sonarr -->|downloadClient| app_qbittorrent
+    app_traefik -->|proxy| app_affine
+    app_traefik -->|proxy| app_affine_mcp
+    app_traefik -->|proxy| app_arr_mcp
+    app_traefik -->|proxy| app_authentik
+    app_traefik -->|proxy| app_calino
+    app_traefik -->|proxy| app_cinny
+    app_traefik -->|proxy| app_dav_mcp
+    app_traefik -->|proxy| app_forgejo
+    app_traefik -->|proxy| app_ha_mcp
+    app_traefik -->|proxy| app_hermes
+    app_traefik -->|proxy| app_hermes_webui
+    app_traefik -->|proxy| app_hindsight
+    app_traefik -->|proxy| app_homeassistant
+    app_traefik -->|proxy| app_immich
+    app_traefik -->|proxy| app_jellyfin
+    app_traefik -->|proxy| app_lidarr
+    app_traefik -->|proxy| app_navidrome
+    app_traefik -->|proxy| app_navidrome_mcp
+    app_traefik -->|proxy| app_paperless_ngx
+    app_traefik -->|proxy| app_penpot
+    app_traefik -->|proxy| app_podly
+    app_traefik -->|proxy| app_prowlarr
+    app_traefik -->|proxy| app_qbittorrent
+    app_traefik -->|proxy| app_radarr
+    app_traefik -->|proxy| app_radicale
+    app_traefik -->|proxy| app_seerr
+    app_traefik -->|proxy| app_sonarr
+    app_traefik -->|proxy| app_terminus
+    app_traefik -->|proxy| app_tuwunel
+    app_traefik -->|proxy| app_vaultwarden
+    app_tuwunel -->|native-oidc| app_authentik
+    app_vaultwarden -->|native-oidc| app_authentik
+```
+<!-- END GENERATED DEPENDENCY GRAPH -->
+
+## catalog
+
+The catalog is small on purpose. A half-supported app is worse than no app at all, because it
+looks like an answer right up until the first time you depend on it. Every entry here carries
+the same contract and we verify each one of them: install, shared login, persistence, reboot,
+removal.
+
+<!-- BEGIN GENERATED CATALOG LIST -->
+<!-- Generated by `./bloud catalogdoc --write` from `apps/*/metadata.yaml`. Do not edit by hand. -->
+- **AFFiNE**: AI-native knowledge base that unifies docs, databases, and whiteboards
+- **AFFiNE MCP**: Full read-write MCP tool server for AFFiNE, for agents that author documents, databases, and canvases
+- **Arr MCP**: MCP tool server over the request and arr stack, so an agent can answer what was requested and what is stuck
+- **Calino**: Browser calendar for the CalDAV calendars Bloud already serves
+- **Cinny**: Matrix web client, so a person can read the chats from a browser
+- **DAV MCP**: MCP tool server for the calendars and contacts Bloud already serves, so agents read and write events, to-dos, and address books
+- **Forgejo**: Git forge with issues, pull requests, package registries, and CI actions
+- **Hermes**: Self-improving AI agent with persistent memory, scheduled automations, and a web dashboard
+- **Hermes Web UI**: Browser and mobile front end for the Hermes agent, with SSO sign-in and a dedicated client password
+- **Hindsight**: Agent memory server that lets an AI agent retain facts, recall them, and reflect on them
+- **Home Assistant**: Open-source home automation platform
+- **Home Assistant MCP**: MCP tool server for Home Assistant, so an agent can search entities and design automations against the instance Bloud already runs
+- **Immich**: Self-hosted photo and video management
+- **Jellyfin**: Free software media system for streaming movies, TV, and music
+- **Lidarr**: Music collection manager for Usenet and BitTorrent users
+- **Matrix (Tuwunel)**: Matrix homeserver, so your agent has a chat server it can be reached on
+- **Navidrome**: Modern music server and streamer compatible with Subsonic/Airsonic clients
+- **Navidrome MCP**: MCP tool server over a Navidrome library, so an agent can search music, build playlists, and report what you actually listen to
+- **Paperless-ngx**: Document management system that turns scans and PDFs into a searchable archive
+- **Penpot**: Open-source design platform for interfaces, design systems, and prototypes
+- **Podly**: Removes ads from podcasts and serves the ad-free versions as RSS feeds
+- **Prowlarr**: Indexer manager that syncs indexers to Sonarr, Radarr, and other PVRs
+- **qBittorrent**: BitTorrent client with a web interface
+- **Radarr**: Movie collection manager for Usenet and BitTorrent users
+- **Radicale**: CalDAV and CardDAV server for calendars, contacts, and to-do lists
+- **Seerr**: Request and discovery manager for your media server
+- **Sonarr**: PVR for TV series that monitors, grabs, and organises episodes
+- **Terminus**: Server for TRMNL e-ink desk displays, so the screens refresh from this instance
+- **Vaultwarden**: Lightweight, Bitwarden-compatible password manager
+
+Plus the system apps: **Authentik** (security) and **Traefik** (network).
+<!-- END GENERATED CATALOG LIST -->
+
+The media stack is where this shows up most. Sonarr, Radarr, Lidarr, Prowlarr, qBittorrent, and
+Seerr are six separate projects that only become a pipeline once they're wired to each other, and
+that wiring is the tedious part by hand: add qBittorrent as a download client in each PVR with
+its own category and folder, get the indexers from Prowlarr into all three, then connect Seerr to
+Jellyfin and to the movie and series PVRs so a request actually lands somewhere. Bloud does all
+of it from the declarations, so six apps is six clicks rather than an afternoon of copy-paste.
+
+We ship no media, no indexers, and no trackers, and Bloud has no view on what you point it at.
+It's built for things you have the right to use.
+
+## one login
+
+<!-- BEGIN GENERATED LOGIN TABLE -->
+<!-- Generated by `./bloud catalogdoc --write` from `apps/*/metadata.yaml`. Do not edit by hand. -->
+| Strategy | Apps |
+|---|---|
+| **LDAP** | Jellyfin, Radicale, Seerr |
+| **Forward auth** | Calino, Lidarr, Navidrome, Prowlarr, qBittorrent, Radarr, Sonarr |
+| **Native OIDC** | AFFiNE, Cinny, Forgejo, Hermes, Hermes Web UI, Home Assistant, Immich, Matrix (Tuwunel), Paperless-ngx, Penpot, Vaultwarden |
+| **App-local accounts** | AFFiNE MCP, Arr MCP, DAV MCP, Hindsight, Home Assistant MCP, Navidrome MCP, Podly, Terminus |
+<!-- END GENERATED LOGIN TABLE -->
+
+Clients that speak a native protocol, a Subsonic player or a TV app talking to Jellyfin, keep
+the login path their protocol defines. Bloud fronts the web UIs and stays out of the way of
+those.
+
+The last row is the honest exception: those apps keep an account of their own. The MCP servers
+are machine endpoints guarded by a token Bloud mints, and Podly is a person-facing app that
+cannot join a provider at all, so its sign-in password is one Bloud generates and shows you
+once, from the app's menu on the dashboard.
+
+## developing it
+
+```bash
+npm run setup            # pick backend, check prereqs, build ./bloud
+./bloud dev              # build + deploy + run (Ctrl-C to stop)
+./bloud install jellyfin # through the real API
+./bloud validate --tier fast
+```
+
+Backends: Lima on macOS (automatic), QEMU on Linux (default), native on Linux CI
+(`BLOUD_BACKEND=native`). On the native backend `./bloud dev` hot-reloads: save a
+Go file and the host-agent rebuilds and restarts in about 3s with the app containers
+left running, and the dashboard hot-reloads through vite. Use `--no-watch` for the
+one-shot build-deploy-run. Add `--reset` to wipe the runtime first (the same wipe as
+`./bloud reset -y`, no prompt) and come up from empty data. Apps land at
+`http://<app>.localhost:8080`.
+
+The integration tier runs the real graph path rather than a shortcut: host-agent deployed as a
+systemd user service, Jellyfin installed through `POST /api/apps/jellyfin/install`, the
+orchestrator converged, behavioral tests run inside the VM. Tests assert what the app's own API
+reports, not what our config values happen to be.
+
+```bash
+./bloud validate --tier integration   # real install/reconcile flow
+./bloud e2e lifecycle                 # install -> restart -> uninstall -> cleanup
+```
+
+## ai disclosure
+
+While the high level technical design and architecture are done by me personally, much of the
+low level implementation is done by LLM. For me, this is done with local models hosted on my
+own hardware (qwen3.8-flash-next at the time of writing). If this does not align with the values you want your software to have, I understand and this project may not be for you.
+
+## further reading
+
+- [docs/README.md](docs/README.md): index of all documentation
+- [docs/specs/spec.md](docs/specs/spec.md): authoritative first-release plan
+- [docs/specs/reconciler-spec.md](docs/specs/reconciler-spec.md): reconciler subsystem design
+- [docs/architecture/overview.md](docs/architecture/overview.md): component overview
+- [docs/guides/contributing-apps.md](docs/guides/contributing-apps.md): how to add an app
+
+## license
+
+AGPL v3. See [LICENSE](LICENSE).

@@ -1,0 +1,240 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package store
+
+import (
+	"io"
+	"log/slog"
+	"testing"
+	"time"
+
+	"github.com/bloud-os/bloud/services/host-agent/internal/testdb"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// These are the writes the API and the orchestrator delegate to the store and
+// that no test reached: the rename, the recorded SSO strategy, the dashboard
+// layout, the user delete and its cascade, and the runs of old sessions. Every
+// one of them is a single SQL statement, and a wrong column name in one ships
+// as a feature that answers 200 and changes nothing.
+
+func TestAppStore_UpdateDisplayName(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	apps := NewAppStore(db)
+	require.NoError(t, apps.Install("jellyfin", "Jellyfin", "1", nil, nil))
+
+	notified := 0
+	apps.SetOnChange(func() { notified++ })
+
+	require.NoError(t, apps.UpdateDisplayName("jellyfin", "My Media"))
+	app, err := apps.GetByCatalogID("jellyfin")
+	require.NoError(t, err)
+	require.NotNil(t, app)
+	assert.Equal(t, "My Media", app.DisplayName)
+	assert.Equal(t, 1, notified, "the SSE stream reads app state through this callback")
+
+	err = apps.UpdateDisplayName("gone", "x")
+	assert.ErrorContains(t, err, "app not found", "a rename of a missing app must not report success")
+}
+
+func TestAppStore_SSOStrategyRoundTrip(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	apps := NewAppStore(db)
+	require.NoError(t, apps.Install("radicale", "Radicale", "1", nil, nil))
+
+	got, err := apps.GetSSOStrategy("radicale")
+	require.NoError(t, err)
+	assert.Empty(t, got, "no recorded strategy is empty, not an error")
+
+	require.NoError(t, apps.SetSSOStrategy("radicale", "ldap"))
+	got, err = apps.GetSSOStrategy("radicale")
+	require.NoError(t, err)
+	assert.Equal(t, "ldap", got)
+
+	// The orchestrator compares this value with the catalog's strategy to decide
+	// whether the app has to be reset, so clearing it has to read back empty.
+	require.NoError(t, apps.SetSSOStrategy("radicale", ""))
+	got, err = apps.GetSSOStrategy("radicale")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+
+	got, err = apps.GetSSOStrategy("not-installed")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
+func TestPositionStore_SetForUserReplacesTheLayout(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	require.NoError(t, NewPreferencesStore(db).EnsureUser("alice"))
+	positions := NewPositionStore(db)
+
+	x, y := 1, 2
+	require.NoError(t, positions.SetForUser("alice", []Position{
+		{ElementID: "jellyfin", ElementType: "app", X: &x, Y: &y, W: 2, H: 2},
+		{ElementID: "clock", ElementType: "widget", W: 1, H: 1},
+	}))
+
+	byID := storedPositions(t, positions, "alice")
+	require.Len(t, byID, 2)
+	assert.Equal(t, 1, *byID["jellyfin"].X)
+	assert.Nil(t, byID["clock"].X, "a position with no coordinates stays NULL through the round trip")
+	assert.Equal(t, 2, byID["jellyfin"].W)
+
+	// A save is the whole layout, not a patch: a tile the operator removed must
+	// not survive because the write only upserted the ones it still had.
+	require.NoError(t, positions.SetForUser("alice", []Position{
+		{ElementID: "bandcamp", ElementType: "launcher", W: 1, H: 1},
+	}))
+	byID = storedPositions(t, positions, "alice")
+	require.Len(t, byID, 1)
+	assert.Contains(t, byID, "bandcamp")
+
+	require.NoError(t, positions.SetForUser("alice", nil))
+	assert.Empty(t, storedPositions(t, positions, "alice"))
+}
+
+func TestPositionStore_UsersDoNotShareALayout(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	prefs := NewPreferencesStore(db)
+	require.NoError(t, prefs.EnsureUser("alice"))
+	require.NoError(t, prefs.EnsureUser("bob"))
+	positions := NewPositionStore(db)
+
+	require.NoError(t, positions.SetForUser("alice", []Position{{ElementID: "alice-tile", ElementType: "app", W: 1, H: 1}}))
+	require.NoError(t, positions.SetForUser("bob", []Position{{ElementID: "bob-tile", ElementType: "app", W: 1, H: 1}}))
+
+	assert.Contains(t, storedPositions(t, positions, "alice"), "alice-tile")
+	assert.Contains(t, storedPositions(t, positions, "bob"), "bob-tile")
+}
+
+// Deleting a user removes the layout with them. The cascade is the only thing
+// that keeps a deleted account's rows out of the next user's home payload.
+func TestPreferencesStore_DeleteUserCascadesToPositions(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	prefs := NewPreferencesStore(db)
+	positions := NewPositionStore(db)
+	require.NoError(t, prefs.EnsureUser("alice"))
+	require.NoError(t, prefs.EnsureUser("bob"))
+	require.NoError(t, positions.SetForUser("alice", []Position{{ElementID: "a", ElementType: "app", W: 1, H: 1}}))
+	require.NoError(t, positions.SetForUser("bob", []Position{{ElementID: "b", ElementType: "app", W: 1, H: 1}}))
+
+	require.NoError(t, prefs.DeleteUser("alice"))
+	hasUsers, err := prefs.HasUsers()
+	require.NoError(t, err)
+	assert.True(t, hasUsers)
+	assert.Empty(t, storedPositions(t, positions, "alice"))
+	assert.Contains(t, storedPositions(t, positions, "bob"), "b")
+
+	require.NoError(t, prefs.DeleteUser("bob"))
+	hasUsers, err = prefs.HasUsers()
+	require.NoError(t, err)
+	assert.False(t, hasUsers, "the setup wizard keys off this answer")
+}
+
+// The purge runs at startup and then on a ticker. Only rows whose expiry has
+// passed are removed.
+func TestPurgeExpiredSessionsRemovesOnlyExpiredRows(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	sessions := NewSessionStore(db)
+
+	live, err := sessions.Create("1", "alice", RoleMember)
+	require.NoError(t, err)
+	expired, err := sessions.Create("2", "bob", RoleMember)
+	require.NoError(t, err)
+	_, err = db.Exec("UPDATE sessions SET expires_at = ? WHERE id = ?",
+		formatSessionTime(time.Now().Add(-time.Hour)), expired.ID)
+	require.NoError(t, err)
+
+	purgeExpiredSessions(sessions, slog.New(slog.NewTextHandler(io.Discard, nil)))
+
+	got, err := sessions.Get(live.ID)
+	require.NoError(t, err)
+	assert.NotNil(t, got, "a live session must survive the purge")
+	got, err = sessions.Get(expired.ID)
+	require.NoError(t, err)
+	assert.Nil(t, got)
+}
+
+// The source string is the only thing that ties a record to the contract or
+// app it satisfies, and both halves have one writer.
+func TestParseExternalAppSource(t *testing.T) {
+	assert.Equal(t, "app:radarr", ExternalAppSourceForApp("radarr"))
+	assert.Equal(t, "contract:inference", ExternalAppSourceForContract("inference"))
+	assert.Equal(t, "external/remote-radarr", ExternalSecretScope("remote-radarr"))
+
+	cases := []struct {
+		source string
+		kind   ExternalAppSourceKind
+		ref    string
+		ok     bool
+	}{
+		{"app:radarr", ExternalAppSourceKindApp, "radarr", true},
+		{"contract:inference", ExternalAppSourceKindContract, "inference", true},
+		{" contract:inference ", ExternalAppSourceKindContract, "inference", true},
+		{"", "", "", false},
+		{"radarr", "", "", false},
+		{"app:", "", "", false},
+		{"service:radarr", "", "", false},
+	}
+	for _, tc := range cases {
+		kind, ref, ok := ParseExternalAppSource(tc.source)
+		assert.Equal(t, tc.ok, ok, "source %q", tc.source)
+		assert.Equal(t, tc.kind, kind, "source %q", tc.source)
+		assert.Equal(t, tc.ref, ref, "source %q", tc.source)
+	}
+}
+
+func TestExternalApp_Value(t *testing.T) {
+	app := &ExternalApp{Values: `{"inference":{"model":"gpt-4"},"chat":{"model":"other"}}`}
+	assert.Equal(t, "gpt-4", app.Value("inference", "model"))
+	assert.Empty(t, app.Value("missing", "model"))
+	assert.Empty(t, app.Value("inference", "missing"))
+
+	assert.Empty(t, (&ExternalApp{Values: "not json"}).Value("inference", "model"))
+	var nilApp *ExternalApp
+	assert.Empty(t, nilApp.Value("inference", "model"))
+}
+
+// The remote-provider lookup is how a consumer finds an operator-registered
+// provider, and the API keeps one record per source.
+func TestExternalAppStore_FindBySource(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	apps := NewExternalAppStore(db)
+	notified := 0
+	apps.SetOnChange(func() { notified++ })
+
+	require.NoError(t, apps.Upsert(&ExternalApp{
+		ID: "remote-radarr", Kind: string(ExternalAppKindProvider),
+		Source: ExternalAppSourceForApp("radarr"), Name: "Radarr", URL: "https://radarr.example.com",
+	}))
+
+	got, err := apps.FindBySource(ExternalAppSourceForApp("radarr"))
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	assert.Equal(t, "remote-radarr", got.ID)
+	assert.Equal(t, 1, notified, "the home payload is re-snapshotted from this callback")
+
+	got, err = apps.FindBySource(ExternalAppSourceForApp("sonarr"))
+	require.NoError(t, err)
+	assert.Nil(t, got, "a missing provider is nil, not an error")
+
+	got, err = apps.FindBySource("")
+	require.NoError(t, err)
+	assert.Nil(t, got)
+
+	all, err := apps.FindAllBySource(ExternalAppSourceForApp("radarr"))
+	require.NoError(t, err)
+	assert.Len(t, all, 1)
+}
+
+func storedPositions(t *testing.T, positions *PositionStore, username string) map[string]Position {
+	t.Helper()
+	got, err := positions.GetForUser(username)
+	require.NoError(t, err)
+	byID := make(map[string]Position, len(got))
+	for _, p := range got {
+		byID[p.ElementID] = p
+	}
+	return byID
+}

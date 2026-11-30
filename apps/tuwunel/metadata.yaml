@@ -1,0 +1,88 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: tuwunel
+displayName: Matrix (Tuwunel)
+description: Matrix homeserver, so your agent has a chat server it can be reached on
+category: communication
+port: 8008
+estimatedSizeMB: 300
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+  sso:
+    required: false
+    multi: false
+    # The Authentik API token. The allowlist this app publishes is the list of
+    # Bloud admins, and that list is read here rather than guessed from a
+    # username pattern. Declaring the contract alone does not hand out a token.
+    requires: [apiToken]
+    compatible:
+      - app: authentik
+        default: true
+
+# The bot identity a consumer such as Hermes signs in with. Bloud registers the
+# account because Bloud administers this server, and it publishes what it
+# registered rather than asking anyone to type it.
+#
+# No room is offered, and none is created. A room is permanent and federated, and
+# the strongest thing a homeserver can do with an unwanted one is tombstone it,
+# which still burns the ID. The operator makes rooms; the consumer decides where
+# it sends.
+#
+# allowedUsers is the accounts allowed to drive the consumer's agent, and it is
+# never empty: an empty allowlist means open access on the far side, and an
+# authorized sender holds the agent's full tool access.
+provides:
+  matrixBot:
+    secrets: [accessToken]
+    runtimeValues: [bot, allowedUsers]
+  # The address alone, for a Matrix client that must name a server before its user
+  # exists. Declared here rather than letting a client read `matrixBot`, because
+  # that contract's payload is a bot bearer and a client has no business holding it.
+  matrixHomeserver: {}
+
+# Tuwunel signs its own OIDC callback path with the client id, so the path is
+# /_matrix/client/unstable/login/sso/callback/<client_id> and Bloud's generated
+# client id is the app name plus -client: tuwunel-client. The callback cannot be
+# moved, and the configurator builds it from the live client id rather than here.
+sso:
+  strategy: native-oidc
+  callbackPath: /_matrix/client/unstable/login/sso/callback/tuwunel-client
+  userCreation: true
+
+containers:
+  - name: apps-tuwunel
+    image: ghcr.io/matrix-construct/tuwunel:v1.9.4
+    network: apps-net
+    restartPolicy: always
+    # Tuwunel keeps its store in RocksDB in this container. A SIGKILL during a
+    # compaction or a migration is a corruption risk, not just a slow boot, and
+    # the image's own default is 10 seconds.
+    stopTimeout: 120
+    # The binary does not look in /etc/tuwunel on its own. The path is passed
+    # explicitly so the health check and the server cannot disagree about which
+    # configuration they are reading, which --health-check requires.
+    command: ["-c", "/etc/tuwunel/tuwunel.toml"]
+    # The configurator registers the bot and checks the allowlist over this port, and
+    # it is the same number the debug forward uses: the catalog is the only place a
+    # port is written down. 8448 stays unpublished, for the reason in INTEGRATION.md.
+    ports:
+      - host: 8008
+        container: 8008
+    volumes:
+      - source: "{{appDataDir}}/config"
+        destination: /etc/tuwunel
+      - source: "{{appDataDir}}/data"
+        destination: /var/lib/tuwunel
+    # The image ships no HEALTHCHECK and carries no shell, curl, or wget to
+    # borrow. The binary probes a live server that shares its configuration and
+    # exits non-zero when it does not, which is exactly a health check.
+    healthCheck:
+      test: ["tuwunel", "-c", "/etc/tuwunel/tuwunel.toml", "--health-check"]
+      interval: 15
+      timeout: 10
+      retries: 6

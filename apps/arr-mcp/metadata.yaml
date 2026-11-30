@@ -1,0 +1,118 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: arr-mcp
+displayName: Arr MCP
+description: MCP tool server over the request and arr stack, so an agent can answer what was requested and what is stuck
+category: productivity
+port: 6060
+estimatedSizeMB: 800
+
+# No browser UI of its own: the wrapper serves an MCP endpoint and nothing to
+# click, so the dashboard draws no tile for it. The image does ship a config UI
+# on /ui, but Bloud claims and manages it rather than treating it as the app's
+# page; the only consumer-facing surface is the MCP endpoint.
+headless: true
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+  # Seerr is the request manager this app exists to serve. Optional, like the
+  # Servarrs and the media server: install it to answer requests, or leave it
+  # out and wire only what is installed. Seerr publishes the Jellyfin login its
+  # admin was created from; this app logs into Seerr with it and derives
+  # Seerr's own API key.
+  requestManager:
+    required: false
+    multi: false
+    requires:
+      - password
+    compatible:
+      - app: seerr
+        default: true
+  # The Servarrs a request is handed to. Optional and multi: whichever are
+  # installed are wired, and installing one later re-runs this node through the
+  # integration staleness path. Lidarr is one of them, and its library is
+  # artists rather than films and episodes.
+  pvr:
+    required: false
+    multi: true
+    requires:
+      - apiKey
+    compatible:
+      - app: sonarr
+      - app: radarr
+      - app: lidarr
+  # The indexer manager. Its own contract, not another `pvr` provider, because
+  # Prowlarr holds no library. Without it the agent cannot answer what indexers
+  # exist or change them, and `get_indexers` reports an empty set as fact.
+  prowlarr:
+    required: false
+    multi: false
+    requires:
+      - apiKey
+    compatible:
+      - app: prowlarr
+        default: true
+  # The media server a request is ultimately watched on. Optional: the agent
+  # can answer requests without knowing the library. The key this app calls
+  # Jellyfin with is minted on its behalf through the bootstrap admin login the
+  # `mediaServer` contract publishes.
+  mediaServer:
+    required: false
+    multi: false
+    requires:
+      - adminPassword
+    compatible:
+      - app: jellyfin
+        default: true
+
+# The `mcp` contract a harness (Hermes) consumes, under an `arr-mcp` namespace.
+# `httpToken` is the bearer this app's own listener requires: the listener
+# rejects both a missing and an incorrect one, so the credential a harness
+# presents is checked by the thing it was given.
+#
+# The config UI password is deliberately absent from `provides`. Bloud mints it
+# and writes only its hash, so the UI is locked, and it stays an internal secret
+# like the Jellyfin API key: the operator installs an MCP server, not a page to
+# log in to.
+provides:
+  mcp:
+    secrets: [httpToken]
+    values:
+      serverName: arr-mcp
+      path: /mcp
+
+containers:
+  - name: apps-arr-mcp
+    # Pinned by digest as well as by tag: the tag carries the intent and the
+    # digest carries the evidence. Multi-arch (amd64 and arm64). Upstream ships
+    # several releases a day, so a bump is a review of the tool surface rather
+    # than a dependency refresh.
+    image: ghcr.io/bardesss/arr-mcp:1.77.0@sha256:7ef6ac5457af92b960a6ff381cae14ebe508d461e3a0cf8091e3a784edc8f8e1
+    network: apps-net
+    restartPolicy: always
+    environment:
+      ARR_MCP_PORT: "6060"
+    ports:
+      - host: 6060
+        container: 6060
+    # The image reads /config/config.yaml and writes it back when its config UI
+    # saves. Bloud writes the file in PreStart; the directory is world-writable
+    # for the same reason apps/seerr's config dir is: the image runs as a uid
+    # Bloud cannot set, and the UI's save needs to replace the file.
+    volumes:
+      - source: "{{appDataDir}}/config"
+        destination: /config
+    healthCheck:
+      # /healthz is liveness only: it answers 200 as long as the process is up,
+      # even when the config failed validation. The functional gate is PostStart,
+      # where the MCP handshake against a broken config fails (the server serves
+      # 503 on /mcp in repair mode).
+      test:
+        ["CMD-SHELL", "wget -qO- http://127.0.0.1:6060/healthz >/dev/null || exit 1"]
+      interval: 5
+      timeout: 10
+      retries: 30
