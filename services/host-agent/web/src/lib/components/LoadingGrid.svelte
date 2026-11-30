@@ -23,7 +23,7 @@
 	<div class="loading-grid">
 		{#each Array(count) as _, i (i)}
 			<div class="skeleton-item">
-				<Skeleton width="48px" height="48px" radius="12px" />
+				<Skeleton width="56px" height="56px" radius="14px" />
 				<Skeleton width="56px" height="9px" radius="4px" />
 			</div>
 		{/each}
@@ -52,14 +52,11 @@
 		flex-direction: column;
 		align-items: center;
 		justify-content: center;
-		gap: 6px;
+		gap: 8px;
 		/* One cell, less the gutter: the same arithmetic that gives a real tile
-		   its height. */
+		   its height. No surface, because the tile it stands in for has none. */
 		height: calc(var(--grid-cell-height) - var(--grid-gutter));
 		padding: var(--space-sm);
-		background: var(--color-bg-elevated);
-		border: 1px solid var(--color-border);
-		border-radius: var(--radius-lg);
 	}
 
 	/* The column counts come from `$lib/gridGeometry`, largest width first, and

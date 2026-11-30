@@ -152,6 +152,15 @@ limactl start bloud-dev
 BLOUD_BACKEND=native ./bloud dev
 ```
 
+On Lima the Podman socket is a systemd user unit, so the containers it creates live in
+the `user@<uid>.service` cgroup tree. `./bloud dev` starts host-agent as a plain SSH
+process in a session scope, and a `podman exec` from that scope cannot write the
+container's `cgroup.procs`. Every app health check then fails with `crun: ... cgroup.procs:
+Permission denied`, the stack never converges, and the console only says `Authentik not
+available`. Confirm it with `limactl shell bloud-dev -- podman exec apps-traefik true`.
+When it happens, start host-agent from `/var/tmp/bloud-dev-runtime/host-agent` under a
+systemd user unit instead of the foreground loop.
+
 `./bloud dev` is the hot-reload loop on the native backend: it builds host-agent,
 starts a vite dev server for the dashboard, and restarts only the host-agent process
 when a watched file changes. A warm reload is about 3s, and a reload never touches a

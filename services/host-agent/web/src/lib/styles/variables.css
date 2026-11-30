@@ -112,15 +112,16 @@
 	   `--color-icon-tile` sits behind a third-party PNG. Four of the ones in the
 	   catalog are solid black, and a black glyph on a dark card is 1.20:1, so the
 	   dark theme must keep a light plate or those icons vanish. The light theme
-	   has nothing to correct; it gets a whisper of a well so the icon reads as a
-	   tile rather than a loose glyph.
+	   has nothing to correct, so its plate is none: an icon sits on the surface it
+	   is on, and the home screen's hover wash is the only thing behind it. The
+	   well it used to draw is what made a card-less tile look like a card.
 
 	   `--color-icon-tile-letter` sits behind the letter avatar an app gets when it
 	   has no icon. It must NOT be light in the dark theme: the glyph is
 	   --color-text-secondary, and #C6C1BB on the old #EDEBE6 plate measured
 	   1.50:1, so every letter avatar was invisible on exactly the theme that had
 	   a plate. The avatar draws its own dark well instead. */
-	--color-icon-tile: #F5F4F1;
+	--color-icon-tile: transparent;
 	--color-icon-tile-letter: #F5F4F1;
 
 	/* Layout */
