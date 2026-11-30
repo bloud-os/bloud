@@ -9,6 +9,14 @@ drag-and-drop grid.
   default size from `src/lib/widgets/registry.ts` (`size` is the default *and*
   the minimum, `maxSize` the ceiling). Both live in one GridStack grid, six
   columns wide at desktop.
+- **A tile stays where it is dropped.** `float` is on, so releasing a drag
+  leaves the hole it came from instead of packing everything upward. A drop
+  used to move every tile on the screen, so the tile you aimed at was not the
+  tile you got. Use **Add** to fill a hole; nothing moves on its own.
+  Free mode also makes GridStack shove any tile the pointer crosses on the way
+  down, and never put it back, so a drop on a **free** cell restores those
+  tiles (`restorationsForFreeDrop` in `src/lib/utils/gridDrop.ts`). A drop on a
+  held cell keeps the shove, because one of the two has to give way.
 - **Positions are server-owned.** `GET /api/user/home` returns apps and widgets
   with `x/y/w/h`; `PUT /api/user/layout` replaces the user's whole position set
   (`store.SetForUser` deletes then inserts). The frontend never invents
@@ -24,12 +32,43 @@ drag-and-drop grid.
   exactly, because the store, not the compressed view, stays authoritative.
 - **New widgets open a block below the app tiles** rather than filling the first
   gap among them (`firstFreeSlot` in `src/lib/utils/gridPlacement.ts`), so apps
-  and widgets do not interleave into a staircase. GridStack may still pack the
-  block upward into a gap left in the app rows.
-- **Structural changes persist explicitly.** GridStack swallows its `change`
-  event while a `batchUpdate` is open, so install/uninstall/widget-toggle save
-  the layout directly instead of waiting for an event that never fires. Only
-  user drags and resizes rely on `change`.
+  and widgets do not interleave into a staircase.
+- **A finished drag or resize saves the layout itself.** GridStack dispatches
+  its `change` event only for nodes its engine still reports as dirty, and by
+  the time a drop ends the node's recorded origin has already moved with it.
+  A drag therefore reported no change at all, and every user drag was discarded
+  on the next read. The grid listens for `dragstop`/`resizestop`, which run
+  after GridStack has written the new position, and sends the layout from
+  there. Install, uninstall, and a widget toggle save directly for the reason
+  already in the code: `batchUpdate` swallows `change`.
+- **A drop never opens the app.** The click that follows a drag is swallowed in
+  the capture phase, before the tile's own handler runs.
+
+## The tiles
+
+An app on the grid is its icon and its name, on the canvas. There is no card,
+no border, and no well behind the icon: those were three frames around one
+glyph, and at six columns they were most of what the eye landed on. The cell
+takes a wash of one tone step while the pointer is on it or the keyboard is
+inside it, and that wash is the drag affordance as well.
+
+`TileShell.svelte` is the one shape an app and a launcher share. What differs
+arrives as a snippet (`icon`, `menu`) or a callback: `AppTile.svelte` draws the
+icon, a state word, and the actions control; `LauncherTile.svelte` draws an
+external icon and opens the operator's URL.
+
+## Adding to the home screen
+
+One **Add** button in the page header, one menu, three kinds:
+
+- **App** installs one from the catalog.
+- **Widget** opens the widget picker.
+- **External app** adds a launcher or a remote install.
+
+Before this, the header carried **Browse catalog** as a button of its own beside
+an **Add** menu holding the other two, so one job was split across two controls
+of different shapes and neither said what the other did. Arrow keys move
+between the rows, Escape closes the menu and returns focus to the button.
 
 ## Status on a tile
 
@@ -41,7 +80,8 @@ detail lives in the modal.
 ## The catalog
 
 The catalog is a modal over the dashboard, not a route with a layout of its
-own. It opens from **Browse catalog** in the Home header. `/catalog` still
+own. It opens from **Add → App** in the Home header, and from the empty
+state's **Browse catalog** button, which runs the same action. `/catalog` still
 exists: it renders the dashboard with the modal open, so the address is
 shareable and the browser Back button closes the modal. Closing returns to
 `/`.
@@ -98,6 +138,7 @@ right-click.
 |`src/lib/components/AppDetail.svelte`|One app's page, shared by the catalog dialog|
 |`src/lib/components/GridStackGrid.svelte`|GridStack instance, mounting, sync, persistence|
 |`src/lib/components/AppTile.svelte`|App tile (`app-slot`, `install-spinner`, `phase-label` are e2e contracts)|
+|`src/lib/components/TileShell.svelte`|The shape an app tile and a launcher tile share: cell, icon plane, name, state word, actions control|
 |`src/lib/components/LauncherTile.svelte`|Tile for a launcher or a remote install|
 |`src/lib/components/ExternalAppContextMenu.svelte`|Right-click menu for an external tile|
 |`src/lib/components/ExternalAppConfigModal.svelte`|Edit one external record: endpoint, values, credentials|

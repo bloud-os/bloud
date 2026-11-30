@@ -276,6 +276,7 @@ e2e:
     - a11y.spec.ts
     - app-loading.spec.ts
     - launcher.spec.ts
+    - layout.spec.ts
     - settings-address.spec.ts
     - settings-ai.spec.ts
     - settings-tabs.spec.ts

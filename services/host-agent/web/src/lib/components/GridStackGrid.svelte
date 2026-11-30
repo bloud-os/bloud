@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { onMount, onDestroy, mount, unmount } from 'svelte';
 	import { SvelteMap } from 'svelte/reactivity';
-	import { GridStack } from 'gridstack';
+	import { GridStack, type GridItemHTMLElement } from 'gridstack';
 	import { select, useGridActions } from '$lib/store';
 	import type { GridElement } from '$lib/types';
 
@@ -14,6 +14,7 @@
 	import LauncherTile from './LauncherTile.svelte';
 	import WidgetWrapper from './WidgetWrapper.svelte';
 	import { diffGrid, type GridDiff, type GridNodeState } from '$lib/utils/gridDiff';
+	import { restorationsForFreeDrop } from '$lib/utils/gridDrop';
 	import { firstFreeSlot } from '$lib/utils/gridPlacement';
 	import { GRID_BREAKPOINTS, GRID_CELL_HEIGHT, GRID_COLUMNS, GRID_GUTTER } from '$lib/gridGeometry';
 
@@ -42,9 +43,16 @@
 	const CELL_MARGIN = GRID_GUTTER;
 	/**
 	 * GridStack moves the dragged element under the cursor, so releasing a
-	 * drag still delivers a click on it. Swallow that one click.
+	 * drag still delivers a click on it. That click must not open the app.
+	 *
+	 * A timer alone was the old answer, and it swallowed whatever click came
+	 * next rather than the one the drag left behind. Instead the drop arms a
+	 * flag, and a capturing listener on the grid eats exactly the next click
+	 * and stops it before the tile sees it. The timer stays only as the
+	 * backstop for a drop that produced no click at all (released outside the
+	 * window), so a stale flag cannot eat a real one.
 	 */
-	const CLICK_GUARD_MS = 250;
+	const CLICK_GUARD_MS = 400;
 
 	let gridEl: HTMLElement;
 	let grid: GridStack;
@@ -60,16 +68,20 @@
 	// Prevent syncGridFromStore from interrupting an active user drag.
 	let isDragging = false;
 
-	let clickGuardUntil = 0;
+	let swallowNextClick = false;
+	let clickGuardTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** Watches the container so a viewport change is reconciled promptly. */
 	let resizeObserver: ResizeObserver | undefined;
 	let reconcileTimer: ReturnType<typeof setTimeout> | undefined;
 
 	/** Drop the click that immediately follows a drag of the same element. */
-	function handleAppClick(app: App) {
-		if (Date.now() < clickGuardUntil) return;
-		onAppClick?.(app);
+	function swallowDragClick(event: MouseEvent) {
+		if (!swallowNextClick) return;
+		swallowNextClick = false;
+		clearTimeout(clickGuardTimer);
+		event.preventDefault();
+		event.stopPropagation();
 	}
 
 	/**
@@ -84,7 +96,7 @@
 		if (element.type === 'app') {
 			return mount(AppTile, {
 				target,
-				props: { itemId: element.id, onAppClick: handleAppClick, onAppContextMenu },
+				props: { itemId: element.id, onAppClick, onAppContextMenu },
 			});
 		}
 		if (element.type === 'launcher') {
@@ -354,15 +366,80 @@
 		}, 0);
 	}
 
-	/** Called by GridStack on any drag/resize change event. */
+	/**
+	 * Where everything sat when a drag began. A free drop needs no other tile to
+	 * move, but the pointer shoved its way across the row; `restorationsForFreeDrop`
+	 * decides what to put back, so the rule is unit-tested away from the browser.
+	 */
+	let layoutAtDragStart: GridNodeState[] = [];
+
+	/** Put back the tiles a free drop did not need to move, if any. */
+	function undoPassThroughShove(dropped: GridNodeState) {
+		const restorations = restorationsForFreeDrop(layoutAtDragStart, dropped);
+		if (restorations.size === 0) return;
+
+		suppressLayoutSave = true;
+		grid.batchUpdate(true);
+		for (const [id, position] of restorations) {
+			const el = findNodeById(id);
+			const now = el?.gridstackNode;
+			if (!el || !now) continue;
+			if (now.x === position.x && now.y === position.y) continue;
+			grid.update(el, position);
+		}
+		grid.batchUpdate(false);
+		suppressLayoutSave = false;
+	}
+
+	/** Save the grid as it stands, unless this is the narrow read-only preview. */
+	function saveIfEditable() {
+		if (!grid || grid.getColumn() !== DESKTOP_COLUMNS) return;
+		persistLayout();
+	}
+
+	/**
+	 * What a finished drag settled on: undo a pass-through shove, then save.
+	 *
+	 * This event has to do the saving. GridStack dispatches its `change` event
+	 * only for nodes its engine still reports as dirty, and a dragged node's
+	 * recorded origin has already moved with it, so a drop reports no change at
+	 * all and every user drag was discarded on the next read. This callback runs
+	 * after GridStack has written the new position.
+	 */
+	function finishDrag(_event: Event, el: GridItemHTMLElement) {
+		isDragging = false;
+		armClickGuard();
+		const node = el?.gridstackNode;
+		if (node?.id) {
+			undoPassThroughShove({
+				id: node.id,
+				x: node.x ?? 0,
+				y: node.y ?? 0,
+				w: node.w ?? 1,
+				h: node.h ?? 1
+			});
+		}
+		saveIfEditable();
+	}
+
+	/** A resize moves no other tile, so it only has to be saved. */
+	function finishResize() {
+		isDragging = false;
+		armClickGuard();
+		saveIfEditable();
+	}
+
+	/** Swallow exactly the click a drop leaves behind; see CLICK_GUARD_MS. */
+	function armClickGuard() {
+		swallowNextClick = true;
+		clearTimeout(clickGuardTimer);
+		clickGuardTimer = setTimeout(() => (swallowNextClick = false), CLICK_GUARD_MS);
+	}
+
+	/** A column-count change is a re-layout, not a drag: reconcile it. */
 	function handleGridChange() {
 		if (!grid) return;
-		if (grid.getColumn() !== columns) {
-			scheduleReconcile();
-			return;
-		}
-		if (columns !== DESKTOP_COLUMNS) return;
-		persistLayout();
+		if (grid.getColumn() !== columns) scheduleReconcile();
 	}
 
 	onMount(() => {
@@ -371,9 +448,16 @@
 				column: DESKTOP_COLUMNS,
 				cellHeight: CELL_HEIGHT,
 				margin: CELL_MARGIN,
-				float: false,
+				// Free placement: a tile lands where it is released and the hole it
+				// came from stays. Packing every drop upward made the result of a
+				// drag depend on everything else on the screen, so the tile you
+				// aimed at was not the tile you got. See docs/features/dashboard.md.
+				float: true,
 				animate: true,
 				handleClass: 'grid-drag-handle',
+				// Buttons are the default cancel list. The tile's actions control
+				// is one, which is what keeps a click on it from starting a drag.
+				draggable: { cancel: 'button,input,textarea,select,option,.no-drag' },
 				columnOpts: {
 					// Without this the responsive fallback column count is 12,
 					// not the configured `column`.
@@ -386,14 +470,21 @@
 		);
 
 		// Track drag state so syncGridFromStore doesn't interrupt the user,
-		// and so the click GridStack leaves behind doesn't open the app.
-		grid.on('dragstart resizestart', () => {
+		// so the drop is saved, and so the click GridStack leaves behind does
+		// not open the app.
+		grid.on('dragstart', () => {
+			isDragging = true;
+			layoutAtDragStart = currentGridState();
+		});
+		grid.on('resizestart', () => {
 			isDragging = true;
 		});
-		grid.on('dragstop resizestop', () => {
-			isDragging = false;
-			clickGuardUntil = Date.now() + CLICK_GUARD_MS;
-		});
+		grid.on('dragstop', finishDrag);
+		grid.on('resizestop', finishResize);
+
+		// Capture, because the tile's own handler is a bubble listener further
+		// down: by the time the click reaches it, the app would already be open.
+		gridEl.addEventListener('click', swallowDragClick, true);
 
 		grid.on('change', handleGridChange);
 
@@ -417,7 +508,9 @@
 		mountedComponents.clear();
 
 		clearTimeout(reconcileTimer);
+		clearTimeout(clickGuardTimer);
 		resizeObserver?.disconnect();
+		gridEl?.removeEventListener('click', swallowDragClick, true);
 
 		if (grid) {
 			grid.off('change');
@@ -463,18 +556,26 @@
 		z-index: 10;
 	}
 
-	/* The dragged tile floats above its slot */
-	.gridstack-container :global(.grid-stack-item.ui-draggable-dragging .app-tile),
+	/* The dragged tile lifts off the canvas: the wash it takes under the pointer
+	   stays, and a shadow replaces the outline it does not have. */
+	.gridstack-container :global(.grid-stack-item.ui-draggable-dragging .app-tile) {
+		background: var(--color-bg-elevated);
+		border-radius: var(--radius-lg);
+		box-shadow: var(--shadow-md), 0 12px 28px color-mix(in srgb, var(--color-text) 22%, transparent);
+	}
+
 	.gridstack-container :global(.grid-stack-item.ui-draggable-dragging .widget) {
 		box-shadow: var(--shadow-md), 0 12px 28px color-mix(in srgb, var(--color-text) 22%, transparent);
 		border-color: var(--color-text-muted);
 	}
 
-	/* Drop target */
+	/* The slot the tile will occupy, drawn as the plate it will land as rather
+	   than as a dashed box: the outline says "something goes here" and says
+	   nothing about what. */
 	.gridstack-container :global(.grid-stack-placeholder > .placeholder-content) {
 		background: var(--color-bg-subtle);
-		border: 1px dashed var(--color-text-muted);
 		border-radius: var(--radius-lg);
+		opacity: 0.7;
 	}
 
 	/* Resize grip: hidden until the widget is hovered (gridstack autohide) */

@@ -1,6 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import { browser } from '$app/environment';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
@@ -45,15 +45,74 @@
 	const launchers = select((s) => s.launchers.items);
 	const widgets = select(enabledWidgetIds);
 
-	// The Add menu. One control for the two things a home screen can gain, rather
-	// than two buttons whose labels both start with "Add".
+	// The Add menu. One control, one verb, three kinds of thing a home screen
+	// can gain. Before this the header carried "Browse catalog" (a button of its
+	// own) beside an "Add" menu holding the other two, so the same job was split
+	// across two controls with different shapes and neither said what the other
+	// did.
 	let addMenuOpen = $state(false);
 	let addMenuEl = $state<HTMLDivElement | null>(null);
+	let addMenuListEl = $state<HTMLDivElement | null>(null);
 
 	function closeAddMenu(event: MouseEvent) {
 		if (addMenuEl && event.target instanceof Node && addMenuEl.contains(event.target)) return;
 		addMenuOpen = false;
 	}
+
+	/**
+	 * Open the menu and put focus on its first item, so the menu is reachable and
+	 * usable from the keyboard alone. Without the focus move a keyboard user
+	 * presses Add and lands back on Add with nothing to tab into until the next
+	 * tab stop past it.
+	 */
+	function openAddMenu() {
+		addMenuOpen = true;
+		void tick().then(() => addMenuListEl?.querySelector<HTMLElement>('.add-menu-item')?.focus());
+	}
+
+	function closeAddMenuAndFocus() {
+		addMenuOpen = false;
+		addMenuEl?.querySelector<HTMLElement>('button')?.focus();
+	}
+
+	/** Arrow keys move between menu items; Escape closes and returns the trigger. */
+	function handleAddMenuKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			closeAddMenuAndFocus();
+			return;
+		}
+		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+		event.preventDefault();
+		const items = [...(addMenuListEl?.querySelectorAll<HTMLElement>('.add-menu-item') ?? [])];
+		if (items.length === 0) return;
+		const current = items.indexOf(document.activeElement as HTMLElement);
+		const step = event.key === 'ArrowDown' ? 1 : -1;
+		items[(current + step + items.length) % items.length]?.focus();
+	}
+
+	// The kinds a home screen can gain. One row of data, not three copies of the
+	// same button: a fourth kind is one entry here and nothing else.
+	const addKinds = [
+		{
+			icon: 'store',
+			name: 'App',
+			note: 'Install one from the catalog',
+			run: () => openCatalog()
+		},
+		{
+			icon: 'grid',
+			name: 'Widget',
+			note: 'A live panel on this screen',
+			run: () => (showWidgetPicker = true)
+		},
+		{
+			icon: 'external-link',
+			name: 'External app',
+			note: 'A link to something you run',
+			run: () => (showExternalAppModal = true)
+		}
+	];
 
 	// Context menu state
 	let contextMenuApp = $state<App | null>(null);
@@ -242,58 +301,48 @@
 			<h1>Home</h1>
 			<p class="subtitle">{subtitle}</p>
 		</div>
-		<!-- One Add control with a menu, not two buttons whose labels both start
-		     with "Add". Each item puts something new on the grid, and an external
-		     app is as much an addition as a widget is, so the menu names the kind
-		     and the button names the action. -->
-		<div class="header-actions">
-			<Button variant="secondary" size="sm" onclick={openCatalog}>
-				<Icon name="store" size={15} />
-				Browse catalog
+		<!-- One Add control. Every item in its menu puts something new on the grid,
+		     and the menu names the kind of thing rather than repeating the verb:
+		     three rows, each an icon, a name, and what it gets you. -->
+		<div class="add-menu" bind:this={addMenuEl}>
+			<Button
+				variant="primary"
+				size="sm"
+				aria-haspopup="menu"
+				aria-expanded={addMenuOpen}
+				onclick={() => (addMenuOpen ? closeAddMenuAndFocus() : openAddMenu())}
+			>
+				<Icon name="plus" size={15} />
+				Add
 			</Button>
-			<div class="add-menu" bind:this={addMenuEl}>
-				<Button
-					variant="secondary"
-					size="sm"
-					aria-haspopup="menu"
-					aria-expanded={addMenuOpen}
-					onclick={() => (addMenuOpen = !addMenuOpen)}
-					onkeydown={(event) => {
-						if (event.key === 'Escape') addMenuOpen = false;
-					}}
+			{#if addMenuOpen}
+				<div
+					class="add-menu-list"
+					role="menu"
+					aria-label="Add to home"
+					tabindex="-1"
+					bind:this={addMenuListEl}
+					onkeydown={handleAddMenuKeydown}
 				>
-					<Icon name="plus" size={15} />
-					Add
-				</Button>
-				{#if addMenuOpen}
-					<div class="add-menu-list" role="menu" aria-label="Add to home">
+					{#each addKinds as kind (kind.name)}
 						<button
 							class="add-menu-item"
 							type="button"
 							role="menuitem"
 							onclick={() => {
 								addMenuOpen = false;
-								showWidgetPicker = true;
+								kind.run();
 							}}
 						>
-							<Icon name="grid" size={16} />
-							Widget
+							<span class="add-menu-icon"><Icon name={kind.icon} size={17} /></span>
+							<span class="add-menu-text">
+								<span class="add-menu-name">{kind.name}</span>
+								<span class="add-menu-note">{kind.note}</span>
+							</span>
 						</button>
-						<button
-							class="add-menu-item"
-							type="button"
-							role="menuitem"
-							onclick={() => {
-								addMenuOpen = false;
-								showExternalAppModal = true;
-							}}
-						>
-							<Icon name="external-link" size={16} />
-							External app
-						</button>
-					</div>
-				{/if}
-			</div>
+					{/each}
+				</div>
+			{/if}
 		</div>
 	</header>
 
@@ -302,7 +351,7 @@
 	{:else if readError.current}
 		<ErrorState message={readError.current} />
 	{:else if isEmpty}
-		<EmptyState />
+		<EmptyState onaction={openCatalog} />
 	{:else}
 		<GridStackGrid
 			onAppClick={handleAppClick}
@@ -381,31 +430,23 @@
 />
 
 <style>
-	/* The two add actions travel together. Without this wrapper the header has
-	   three flex children under `justify-content: space-between`, which puts
-	   one of them in the middle of the row: a button floating out over the
-	   subtitle, unattached to either the title it does not belong to or the
-	   sibling it does. Grouping them is what makes the pair read as one
-	   cluster on the right instead of two strays. */
-	.header-actions {
-		display: flex;
-		align-items: center;
-		gap: var(--space-sm);
-		flex-wrap: wrap;
-	}
-
+	/* One control, so nothing needs grouping: the header has a title block and
+	   one action, and the action sits at the end of the row on its own. */
 	.add-menu {
 		position: relative;
 	}
 
+	/* A menu of kinds, not of verbs: the icon and the plain name say what you
+	   get, and the line under it says where it comes from. */
 	.add-menu-list {
 		position: absolute;
-		top: calc(100% + 4px);
+		top: calc(100% + 6px);
 		right: 0;
 		z-index: 30;
 		display: flex;
 		flex-direction: column;
-		min-width: 190px;
+		gap: 2px;
+		width: 300px;
 		padding: var(--space-xs);
 		background: var(--color-bg-elevated);
 		border: 1px solid var(--color-border);
@@ -415,20 +456,54 @@
 
 	.add-menu-item {
 		display: flex;
-		align-items: center;
+		align-items: flex-start;
 		gap: var(--space-sm);
 		padding: var(--space-sm) var(--space-md);
 		background: none;
 		border: none;
 		border-radius: var(--radius-sm);
-		font-family: var(--font-serif);
-		font-size: 0.875rem;
 		color: var(--color-text);
 		text-align: left;
 		cursor: pointer;
 	}
 
-	.add-menu-item:hover {
+	.add-menu-item:hover,
+	.add-menu-item:focus-visible {
 		background: var(--color-bg-subtle);
+		outline: none;
+	}
+
+	.add-menu-item:focus-visible {
+		box-shadow: inset 0 0 0 2px var(--color-focus);
+	}
+
+	.add-menu-icon {
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		width: 30px;
+		height: 30px;
+		flex-shrink: 0;
+		color: var(--color-text-secondary);
+	}
+
+	.add-menu-text {
+		display: flex;
+		flex-direction: column;
+		gap: 1px;
+		min-width: 0;
+	}
+
+	.add-menu-name {
+		font-family: var(--font-serif);
+		font-size: 0.9375rem;
+		line-height: 1.3;
+	}
+
+	.add-menu-note {
+		font-family: var(--font-sans);
+		font-size: 0.75rem;
+		line-height: 1.3;
+		color: var(--color-text-muted);
 	}
 </style>
