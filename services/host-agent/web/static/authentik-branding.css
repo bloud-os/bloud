@@ -1,0 +1,335 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Bloud Design System for Authentik
+ * Served by the Bloud frontend at /authentik-branding.css
+ * Pushed to the brand's branding_custom_css by the Authentik configurator.
+ *
+ * Authentik adopts this sheet into each component's shadow root, after its own
+ * dark sheet, and `:root` matches nothing inside a shadow tree. So every color
+ * goes through a `--bloud-*` token below: a custom property set on the document
+ * crosses the boundary, a theme branch there does not.
+ *
+ * Authentik writes the theme it resolved onto the document element as
+ * `data-theme`. Bloud never sets the brand's `ui_theme`, so it stays `automatic`
+ * and follows the browser.
+ */
+
+/* Self-hosted Newsreader font */
+@font-face {
+  font-family: 'Newsreader';
+  font-style: normal;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url('/fonts/newsreader-latin.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+@font-face {
+  font-family: 'Newsreader';
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/fonts/newsreader-latin-italic.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
+}
+
+/* The dashboard's own palette, from lib/styles/variables.css. The sign-in page
+   and the page it signs you into must not disagree. */
+:root {
+  --bloud-canvas: #FAF9F6;
+  --bloud-surface: #FFFFFF;
+  --bloud-well: #F5F4F1;
+  --bloud-ink: #1C1917;
+  --bloud-ink-soft: #57534E;
+  --bloud-hairline: #E7E5E4;
+  --bloud-hairline-soft: #F0EFED;
+  --bloud-fill: #1C1917;
+  --bloud-fill-hover: #292524;
+  --bloud-on-fill: #FFFFFF;
+  --bloud-success: #166534;
+  --bloud-danger: #991B1B;
+  --bloud-warning: #92400E;
+  --bloud-info: #0C4A6E;
+  --bloud-shadow-card: 0 4px 24px rgba(0, 0, 0, 0.07);
+  --bloud-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+}
+
+:root[data-theme='dark'] {
+  --bloud-canvas: #1C1917;
+  --bloud-surface: #262321;
+  --bloud-well: #141210;
+  --bloud-ink: #F5F4F1;
+  --bloud-ink-soft: #C6C1BB;
+  --bloud-hairline: #3D3934;
+  --bloud-hairline-soft: #2C2926;
+  /* The primary fill inverts, and --bloud-on-fill carries the label across. */
+  --bloud-fill: #E7E5E4;
+  --bloud-fill-hover: #FFFFFF;
+  --bloud-on-fill: #1C1917;
+  --bloud-success: #4ADE80;
+  --bloud-danger: #F87171;
+  --bloud-warning: #FBBF24;
+  --bloud-info: #7DD3FC;
+  --bloud-shadow-card: 0 4px 24px rgba(0, 0, 0, 0.5);
+  --bloud-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+}
+
+:root {
+  --ak-accent: var(--bloud-fill) !important;
+  --ak-dark-foreground: var(--bloud-ink) !important;
+  /* Authentik's own dark sheet reads these. They are the only lever on the
+     palette that reaches inside a shadow root. */
+  --ak-dark-background: var(--bloud-canvas) !important;
+  --ak-dark-background-light: var(--bloud-surface) !important;
+  --ak-dark-background-lighter: var(--bloud-hairline) !important;
+  --ak-dark-background-darker: var(--bloud-well) !important;
+  --ak-dark-foreground-darker: var(--bloud-ink-soft) !important;
+
+  /* Remove the default aerial photo background */
+  --ak-flow-background: none !important;
+
+  /* Collapse the logo header area (logo is hidden) */
+  --pf-c-login__main-header--PaddingTop: 0 !important;
+  --pf-c-login__main-header--PaddingBottom: 0 !important;
+  --pf-c-login__main-header--last-child--PaddingBottom: 0 !important;
+
+  /* PatternFly v4 variables (used by Authentik flow/login pages) */
+  --pf-global--BackgroundColor--100: var(--bloud-canvas) !important;
+  --pf-global--BackgroundColor--200: var(--bloud-well) !important;
+  --pf-global--Color--100: var(--bloud-ink) !important;
+  --pf-global--Color--200: var(--bloud-ink-soft) !important;
+  --pf-global--BorderColor--100: var(--bloud-hairline) !important;
+  --pf-global--BorderColor--200: var(--bloud-hairline-soft) !important;
+  --pf-global--primary-color--100: var(--bloud-fill) !important;
+  --pf-global--primary-color--200: var(--bloud-fill-hover) !important;
+  --pf-global--link--Color: var(--bloud-ink) !important;
+  --pf-global--link--Color--hover: var(--bloud-fill-hover) !important;
+  /* The label of a filled button. The flow's submit button sits in a deeper
+     shadow root than the login card, so no selector here reaches it; this
+     variable does, because the button's own rule reads it. The fill flips
+     between palettes, so the label must flip with it or the dark palette paints
+     a light button with a white label. */
+  --pf-global--Color--light-100: var(--bloud-on-fill) !important;
+  --pf-global--success-color--100: var(--bloud-success) !important;
+  --pf-global--danger-color--100: var(--bloud-danger) !important;
+  --pf-global--warning-color--100: var(--bloud-warning) !important;
+  --pf-global--info-color--100: var(--bloud-info) !important;
+
+  /* PatternFly v5 variables (used by Authentik admin pages) */
+  --pf-v5-global--BackgroundColor--100: var(--bloud-canvas) !important;
+  --pf-v5-global--BackgroundColor--200: var(--bloud-well) !important;
+  --pf-v5-global--Color--100: var(--bloud-ink) !important;
+  --pf-v5-global--Color--200: var(--bloud-ink-soft) !important;
+  --pf-v5-global--BorderColor--100: var(--bloud-hairline) !important;
+  --pf-v5-global--BorderColor--200: var(--bloud-hairline-soft) !important;
+  --pf-v5-global--primary-color--100: var(--bloud-fill) !important;
+  --pf-v5-global--primary-color--200: var(--bloud-fill-hover) !important;
+  --pf-v5-global--link--Color: var(--bloud-ink) !important;
+  --pf-v5-global--link--Color--hover: var(--bloud-fill-hover) !important;
+  --pf-v5-global--success-color--100: var(--bloud-success) !important;
+  --pf-v5-global--danger-color--100: var(--bloud-danger) !important;
+  --pf-v5-global--warning-color--100: var(--bloud-warning) !important;
+  --pf-v5-global--info-color--100: var(--bloud-info) !important;
+}
+
+h1, h2, h3, .pf-c-title, .pf-v5-c-title {
+  font-family: 'Newsreader', Georgia, 'Times New Roman', serif !important;
+  letter-spacing: -0.02em;
+}
+
+/* Hide the brand area entirely: title comes from flow title "Sign in to Bloud" */
+.ak-brand {
+  display: none !important;
+}
+
+/* Hide required field asterisk (generated via ::after on data-required-label) */
+.pf-c-form__label-text[data-required-label]::after,
+.pf-c-form__label[aria-required] .pf-c-form__label-text::after,
+.pf-c-form__label-required,
+.pf-v5-c-form__label-required {
+  display: none !important;
+}
+
+.ak-login-container {
+  height: unset !important;
+}
+
+/* Tighten gap between last field and submit button */
+.pf-c-form__group.pf-m-action {
+  margin-top: 1rem !important;
+}
+
+.pf-c-login__main-header {
+  text-align: center !important;
+  margin-bottom: 1.5rem !important;
+}
+
+/* Hide "Login to continue to [app]." sub-heading shown during OAuth redirects */
+.pf-c-login__main-header-desc,
+.pf-v5-c-login__main-header-desc,
+form.pf-c-form > p {
+  display: none !important;
+}
+
+.pf-c-login__main-header h1,
+.pf-c-login__main-header .pf-c-title {
+  font-size: 2.25rem !important;
+}
+
+.pf-c-login {
+  align-items: center !important;
+  background: var(--bloud-canvas) !important;
+}
+
+.pf-c-login__main {
+  background: var(--bloud-surface) !important;
+  border: none !important;
+  border-radius: 12px !important;
+  box-shadow: var(--bloud-shadow-card) !important;
+  max-width: 420px !important;
+  width: 100% !important;
+  align-self: center;
+}
+
+.pf-c-login__footer {
+  display: none !important;
+}
+
+.pf-c-avatar {
+  display: none !important;
+}
+
+/* Login-card submit button only. Authentik's flow chrome also uses
+ * `.pf-c-button.pf-m-primary` (the `.inspector-toggle` button in the flow
+ * drawer), and the blanket selector turned that icon button into a
+ * full-height "Sign in" slab pinned to the right edge: `position: relative`
+ * overrode the toggle's own `position: absolute`. */
+.pf-c-login__main .pf-c-button.pf-m-primary {
+  background-color: var(--bloud-fill) !important;
+  border-color: var(--bloud-fill) !important;
+  border-radius: 8px !important;
+  color: transparent !important;
+  position: relative !important;
+}
+
+.pf-c-login__main .pf-c-button.pf-m-primary::after {
+  content: 'Sign in';
+  color: var(--bloud-on-fill);
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 1rem;
+}
+
+.pf-c-login__main .pf-c-button.pf-m-primary:hover {
+  background-color: var(--bloud-fill-hover) !important;
+  border-color: var(--bloud-fill-hover) !important;
+}
+
+.pf-c-form-control,
+input {
+  border-radius: 6px !important;
+  border-color: var(--bloud-hairline) !important;
+  background-color: var(--bloud-well) !important;
+  color: var(--bloud-ink) !important;
+}
+
+.pf-c-form-control:focus,
+input:focus {
+  outline: none !important;
+  border-color: var(--bloud-fill) !important;
+  box-shadow: 0 0 0 1px var(--bloud-fill) !important;
+}
+
+.pf-c-form__label,
+.pf-c-form__label-text {
+  color: var(--bloud-ink-soft) !important;
+}
+
+.pf-c-card {
+  border-radius: 8px !important;
+  border: 1px solid var(--bloud-hairline) !important;
+  box-shadow: var(--bloud-shadow-sm) !important;
+}
+
+.pf-c-page__sidebar {
+  background: var(--bloud-surface) !important;
+  border-right: 1px solid var(--bloud-hairline) !important;
+}
+
+.pf-c-nav__link:hover {
+  background: var(--bloud-well) !important;
+}
+
+.pf-c-nav__link.pf-m-current {
+  background: var(--bloud-well) !important;
+  border-left-color: var(--bloud-fill) !important;
+}
+
+/* PatternFly v5 (admin interface pages) */
+.pf-v5-c-login {
+  background: var(--bloud-canvas) !important;
+}
+
+.pf-v5-c-login__main {
+  background: var(--bloud-surface) !important;
+  border: none !important;
+  border-radius: 12px !important;
+  box-shadow: var(--bloud-shadow-card) !important;
+  max-width: 420px !important;
+  width: 100% !important;
+}
+
+.pf-v5-c-login__footer {
+  display: none !important;
+}
+
+.pf-v5-c-avatar {
+  display: none !important;
+}
+
+.pf-v5-c-button.pf-m-primary {
+  background-color: var(--bloud-fill) !important;
+  border-color: var(--bloud-fill) !important;
+  border-radius: 8px !important;
+}
+
+.pf-v5-c-button.pf-m-primary:hover {
+  background-color: var(--bloud-fill-hover) !important;
+  border-color: var(--bloud-fill-hover) !important;
+}
+
+.pf-v5-c-form-control {
+  border-radius: 6px !important;
+  border-color: var(--bloud-hairline) !important;
+}
+
+.pf-v5-c-form-control:focus {
+  border-color: var(--bloud-fill) !important;
+  box-shadow: 0 0 0 1px var(--bloud-fill) !important;
+}
+
+.pf-v5-c-card {
+  border-radius: 8px !important;
+  border: 1px solid var(--bloud-hairline) !important;
+  box-shadow: var(--bloud-shadow-sm) !important;
+}
+
+.pf-v5-c-page__sidebar {
+  background: var(--bloud-surface) !important;
+  border-right: 1px solid var(--bloud-hairline) !important;
+}
+
+.pf-v5-c-nav__link:hover {
+  background: var(--bloud-well) !important;
+}
+
+.pf-v5-c-nav__link.pf-m-current {
+  background: var(--bloud-well) !important;
+  border-left-color: var(--bloud-fill) !important;
+}

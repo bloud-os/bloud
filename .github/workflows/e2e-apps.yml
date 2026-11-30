@@ -1,0 +1,192 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: E2E
+
+on:
+  workflow_dispatch:
+  push:
+
+# One self-contained Bloud runtime per app, running in parallel.
+#
+# Each matrix leg provisions its own host on the runner (the native
+# backend), boots the full system stack (Traefik + Authentik), installs the
+# app through the real host-agent API (plus any prerequisite its spec declares:
+# seerr's spec installs jellyfin, since Seerr's onboarding needs a media
+# server), and runs that app's Playwright spec. Image pulls happen concurrently across runners
+# instead of sequentially on one, so total wall time is the slowest
+# single app rather than the sum of all apps.
+#
+# The `framework` entry is the one leg that installs no app. It runs the specs
+# listed under e2e.framework in validation.yaml, which cover the framework
+# rather than one app, and it selects them by file because a title grep would
+# find none of them.
+#
+# Leg 0 was the install-streaming UI contract (jellyfin install flow),
+# but it is too sensitive to CI timing (the full install lifecycle
+# exceeds the Playwright timeout on slow runners). The underlying
+# functionality is covered by the jellyfin-lifecycle E2E and the
+# e2e (jellyfin) matrix leg. The debug-status-labels spec is excluded:
+# it is a manual debugging tool, not a regression gate.
+jobs:
+  affected:
+    uses: ./.github/workflows/e2e-affected.yml
+
+  e2e:
+    needs: affected
+    # An empty list means a markdown-only push: no leg to run.
+    if: needs.affected.outputs.apps != '[]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(needs.affected.outputs.apps) }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.25'
+          cache-dependency-path: services/host-agent/go.sum
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # e2e/ is a standalone package, not an npm workspace, so the root
+      # install above does not install it. Playwright runs with cwd=e2e
+      # (cli/e2e.go) and its config imports @playwright/test, so that import
+      # needs e2e's own node_modules; without it it falls through to whatever
+      # the root happens to hoist, which is a dependency on a package the
+      # suite does not declare here. Installing locally also pins the browser
+      # step below to e2e's own playwright rather than one npx fetches.
+      - name: Install e2e dependencies
+        working-directory: e2e
+        run: npm ci
+
+      - name: Cache Playwright browsers
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('e2e/package-lock.json') }}
+          restore-keys: |
+            playwright-${{ runner.os }}-
+
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+        working-directory: e2e
+
+      - name: Enable user-level systemd (linger)
+        run: |
+          sudo loginctl enable-linger "$USER"
+          sleep 2
+          test -S "$XDG_RUNTIME_DIR/systemd/private"
+
+      - name: Purge stale Go build cache
+        if: env.CI == 'true'
+        run: |
+          # setup-go caches keyed on go.sum, which does NOT change when only
+          # .go source changes (e.g. the 503-retry fix in apps/jellyfin/
+          # configurator.go). The Go build cache then reuses pre-fix object
+          # files for the apps module, linking a stale binary. The journal
+          # proves it: "PostStart: checking setup wizard status" followed
+          # immediately by "PostStart failed ... 503" with NO "waiting for
+          # Jellyfin API" retry lines: the fix's log string is absent from
+          # the running binary. Purge the build cache BEFORE any go build
+          # (CLI or host-agent) so both compile from clean source.
+          go clean -cache
+
+      - name: Build CLI
+        working-directory: cli
+        run: go build -o ../bloud .
+
+      - name: Wipe stale E2E runtime
+        if: env.CI == 'true'
+        run: |
+          # --keep (BLOUD_E2E_KEEP=1) suppresses the post-run cleanup so the
+          # failure-debug step can inspect the deployment. If the runner's
+          # /var/tmp is reused across jobs, a previous run's app data dir would
+          # survive into this run's "fresh install", exercising the post-init
+          # path instead of first-run init. Wipe first.
+          sudo rm -rf /var/tmp/bloud-e2e-runtime
+          sudo chown -R "$USER" /var/tmp
+
+      - name: Run E2E for ${{ matrix.app }} (native backend)
+        id: e2e
+        env:
+          BLOUD_BACKEND: native
+          BLOUD_E2E_KEEP: "1"
+          BLOUD_E2E_APP: ${{ matrix.app }}
+          BLOUD_URL: http://localhost:8080
+          BLOUD_API_URL: http://localhost:3000
+          # One automatic re-run of a test that failed. The flakes in this
+          # suite are convergence timing, not assertions, so a real
+          # regression still fails on both attempts. Reported rather than
+          # absorbed: see the next step and guardrail 2 of
+          # docs/plans/ci-flakiness-reduction.md.
+          BLOUD_E2E_RETRIES: "1"
+        run: |
+          # A catalog app maps 1:1 to <app>.spec.ts. The `framework` entry runs
+          # the specs listed under e2e.framework in validation.yaml, which
+          # belong to no app and are therefore selected by file, not by title.
+          ./bloud e2e app
+
+      - name: Report retried tests
+        if: always()
+        # Names every spec that only passed on its second attempt, as a
+        # warning annotation on the PR. A retry that nobody sees becomes
+        # the norm, which is the failure mode the plan called out.
+        run: node e2e/report-retries.mjs e2e/test-results/e2e-report.json
+
+      - name: Upload test results
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: e2e-${{ matrix.app }}-results
+          path: e2e/test-results
+          retention-days: 7
+
+      - name: Debug on failure
+        if: failure()
+        run: |
+          echo "=== Host-agent lifecycle (phases / errors) ==="
+          echo "=== Deployed host-agent binary (cache check) ==="
+          ls -la /var/tmp/bloud-e2e-runtime/host-agent/host-agent 2>&1 || true
+          stat -c 'modified: %y  size: %s bytes' /var/tmp/bloud-e2e-runtime/host-agent/host-agent 2>&1 || true
+          systemctl --user show -p ExecMainStartTimestamp bloud-e2e-host-agent.service 2>&1 || true
+          journalctl --user -u bloud-e2e-host-agent.service --no-pager 2>&1 \
+            | grep -iE '${{ matrix.app }}|lifecycle phase|healthcheck|poststart|prestart|ensurecontainer|convergence|intent|route|waiting for|wizard|system info|503|loading|"level":"(error|warn)"' \
+            | tail -150 || true
+          echo "=== App container logs ==="
+          # Every container the app declares, not one named after it: an app
+          # with its own database and sidecars has no apps-<app> container at
+          # all, and the failure is usually in one of the others.
+          for c in $(podman ps -a --format '{{.Names}}' | grep -E "^apps-${{ matrix.app }}(-|\$)"); do
+            echo "--- $c (tail) ---"
+            podman logs --tail 80 "$c" 2>&1 || true
+            echo "--- $c (errors) ---"
+            podman logs "$c" 2>&1 | grep -iE "error|warn|unable|refused|denied|exception" | tail -30 || true
+          done
+          echo "=== Identity provider's view of the token exchanges ==="
+          # The app's server-side half of a login is a request to Authentik that no
+          # browser can see, and Authentik logs one named warning per reason it
+          # refused: unknown client_id, wrong client secret, unknown or expired
+          # code. The single generic invalid_client that reaches the app does not
+          # say which of them it was.
+          podman logs --since 40m apps-authentik-server 2>&1 \
+            | grep -aE "OAuth2Provider does not exist|Invalid client secret|Code does not exist|is expired|Invalid HTTP|/application/o/" \
+            | tail -40 || true
+          echo "=== Podman containers ==="
+          podman ps -a 2>&1 || true
+          echo "=== Podman socket ==="
+          systemctl --user status podman.socket --no-pager 2>&1 || true
+          echo "=== Runtime dir ==="
+          ls -la /var/tmp/bloud-e2e-runtime/ 2>&1 || true
+          echo "=== Ports ==="
+          ss -tlnp 2>&1 || true

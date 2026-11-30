@@ -1,0 +1,96 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: forgejo
+displayName: Forgejo
+description: Git forge with issues, pull requests, package registries, and CI actions
+category: productivity
+port: 9418
+estimatedSizeMB: 200
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+  sso:
+    required: false
+    multi: false
+    compatible:
+      - app: authentik
+        default: true
+
+# SSO through Forgejo's own OpenID Connect client. The client itself cannot be
+# declared here: Forgejo keeps an OAuth2 authentication source in its database
+# and has no app.ini or environment form for one (forgejo/forgejo#8770 stays
+# open), so the configurator creates it with `forgejo admin auth add-oauth`.
+# What is declared below is the half the host reads: the callback path Forgejo
+# builds from its ROOT_URL, and the fact that accounts arrive on first sign-in.
+#
+# The path segment `bloud` is the authentication source name the configurator
+# creates, and Forgejo derives the callback path from it. The two must stay in
+# step; see apps/forgejo/configurator.go.
+sso:
+  strategy: native-oidc
+  callbackPath: /user/oauth2/bloud/callback
+  userCreation: true
+
+containers:
+  - name: apps-forgejo
+    # The rootless image: it runs as uid 1000 and keeps its whole state under
+    # /var/lib/gitea, which is what Bloud mounts. The rootful variant runs as
+    # root, starts its own sshd, and wants a different data path.
+    image: codeberg.org/forgejo/forgejo:17.0.1-rootless
+    network: apps-net
+    restartPolicy: always
+    # SQLite is compiled into the image and is its default, so Forgejo brings no
+    # database container. One container, one port, one file to back up.
+    #
+    # A kill during a write is the one way this store loses data, and Bloud
+    # recreates containers on a spec change, so the grace period is declared
+    # rather than left at the runtime default.
+    stopTimeout: 60
+    # The one setting that is not the same on every install: Forgejo builds its
+    # own OIDC callback URL from ROOT_URL, and a URI it never registered is a
+    # sign-in that cannot start. The configurator writes this file; the runtime
+    # reads it on the host and passes the values in at create time.
+    envFile: "{{appDataDir}}/config/env"
+    environment:
+      # No install wizard. Bloud supplies every setting the wizard would ask
+      # for, and there is no operator in front of the browser during an install.
+      FORGEJO__security__INSTALL_LOCK: "true"
+      # A home forge is not a public one. Without this, an unauthenticated
+      # visitor reads every repository on the explore pages.
+      FORGEJO__service__REQUIRE_SIGNIN_VIEW: "true"
+      # Accounts come from the identity provider. Auto-registration is a
+      # separate switch from DISABLE_REGISTRATION: the first Bloud sign-in
+      # creates the Forgejo account, and nothing creates one by password.
+      FORGEJO__service__DISABLE_REGISTRATION: "true"
+      # With the password form left on, the sign-in page offers a login that no
+      # account can satisfy: nothing creates a local one. Turning it off is what
+      # makes the page say what the install does.
+      FORGEJO__service__ENABLE_INTERNAL_SIGNIN: "false"
+      FORGEJO__oauth2_client__ENABLE_AUTO_REGISTRATION: "true"
+      # The Forgejo username is the Bloud username. Authentik's `profile` scope
+      # mapping always publishes preferred_username, and Bloud owns the
+      # provider, so the claim set is not a third party's.
+      FORGEJO__oauth2_client__USERNAME: preferred_username
+      # Git over SSH is off: it needs a second published port that Traefik
+      # cannot route, and its clone URL would not follow the public address.
+      # See apps/forgejo/INTEGRATION.md.
+      FORGEJO__server__DISABLE_SSH: "true"
+    ports:
+      # The container listens on 3000 and the host publishes 9418, because 3000
+      # is the host-agent API. Traefik dials the published port on the host.
+      - host: 9418
+        container: 3000
+    volumes:
+      - source: "{{appDataDir}}/data"
+        destination: /var/lib/gitea
+    healthCheck:
+      # /api/healthz is Forgejo's own unauthenticated readiness route and needs
+      # no credentials to answer.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/healthz >/dev/null || exit 1"]
+      interval: 5
+      timeout: 10
+      retries: 20

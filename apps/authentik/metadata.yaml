@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: authentik
+displayName: Authentik
+description: Open-source identity provider for SSO, user management, and authentication
+category: security
+port: 9001
+estimatedSizeMB: 1600
+isSystem: true
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+
+# Authentik's API token, offered to the apps that integrate with it as their
+# identity provider: Navidrome receives it in its `sso` binding to mirror
+# Authentik's users, so it never opens <dataDir>/authentik/api-token (the file
+# stays for the host's own tooling: config.getAuthentikToken and the CLI/e2e
+# helpers read it there).
+provides:
+  sso:
+    secrets: [apiToken]
+
+containers:
+  - name: apps-authentik-postgres
+    image: docker.io/postgres:16-alpine
+    network: authentik-internal
+    restartPolicy: always
+    environment:
+      POSTGRES_PASSWORD: "{{postgresPassword}}"
+      POSTGRES_DB: authentik
+      POSTGRES_USER: authentik
+    volumes:
+      - source: "{{appDataDir}}/postgres"
+        destination: /var/lib/postgresql/data
+    healthCheck:
+      test: ["CMD-SHELL", "pg_isready -U authentik"]
+      interval: 5
+      timeout: 5
+      retries: 10
+
+  - name: apps-authentik-redis
+    image: docker.io/redis:7-alpine
+    network: authentik-internal
+    restartPolicy: always
+    healthCheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5
+      timeout: 5
+      retries: 5
+
+  - name: apps-authentik-server
+    image: ghcr.io/goauthentik/server:2025.10.4
+    command: [server]
+    # Authentik's workers mmap /dev/shm. At podman's 64MB default a full tmpfs
+    # sends a gunicorn worker SIGBUS on its next write to a mapped page: the
+    # worker dies, the master boots a replacement, the replacement dies the same
+    # way, and the container never exits. `restartPolicy: always` therefore
+    # never fires, and the ready healthcheck fails while the container reports
+    # Up, which is SSO down for every app on the install. 256m is an order of
+    # magnitude of headroom over the default. See issue #267.
+    shmSize: 256m
+    networks:
+      - authentik-internal
+      - apps-net
+    restartPolicy: always
+    ports:
+      - host: 9001
+        container: 9000
+    environment:
+      AUTHENTIK_POSTGRESQL__HOST: apps-authentik-postgres
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: "{{postgresPassword}}"
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_REDIS__HOST: apps-authentik-redis
+      AUTHENTIK_SECRET_KEY: "{{authentikSecretKey}}"
+      AUTHENTIK_BOOTSTRAP_PASSWORD: "{{authentikAdminPassword}}"
+      AUTHENTIK_BOOTSTRAP_EMAIL: "{{authentikAdminEmail}}"
+      AUTHENTIK_BOOTSTRAP_TOKEN: "{{authentikBootstrapToken}}"
+    volumes:
+      - source: "{{appDataDir}}/media"
+        destination: /media
+      - source: "{{appDataDir}}/templates"
+        destination: /templates
+      - source: "{{appDataDir}}/authentik-auth-flow.yaml"
+        destination: /blueprints/default/flow-default-authentication-flow.yaml
+        options: [ro]
+    healthCheck:
+      test: ["CMD-SHELL", "curl -sf http://localhost:9000/-/health/ready/ >/dev/null"]
+      interval: 10
+      timeout: 10
+      retries: 60
+    dependsOn:
+      - apps-authentik-postgres
+      - apps-authentik-redis
+
+  - name: apps-authentik-worker
+    image: ghcr.io/goauthentik/server:2025.10.4
+    command: [worker]
+    # Same shared-memory story as apps-authentik-server: the worker process is
+    # the one doing the mmap work that fills /dev/shm in the first place.
+    shmSize: 256m
+    network: authentik-internal
+    restartPolicy: always
+    environment:
+      AUTHENTIK_POSTGRESQL__HOST: apps-authentik-postgres
+      AUTHENTIK_POSTGRESQL__USER: authentik
+      AUTHENTIK_POSTGRESQL__PASSWORD: "{{postgresPassword}}"
+      AUTHENTIK_POSTGRESQL__NAME: authentik
+      AUTHENTIK_REDIS__HOST: apps-authentik-redis
+      AUTHENTIK_SECRET_KEY: "{{authentikSecretKey}}"
+    volumes:
+      - source: "{{appDataDir}}/media"
+        destination: /media
+      - source: "{{appDataDir}}/templates"
+        destination: /templates
+      - source: "{{appDataDir}}/authentik-auth-flow.yaml"
+        destination: /blueprints/default/flow-default-authentication-flow.yaml
+        options: [ro]
+    dependsOn:
+      - apps-authentik-postgres
+      - apps-authentik-redis
+
+  - name: apps-authentik-ldap
+    image: ghcr.io/goauthentik/ldap:2025.10.4
+    networks:
+      - authentik-internal
+      - apps-net
+    restartPolicy: always
+    ports:
+      - host: 3389
+        container: 3389
+      - host: 6636
+        container: 6636
+    environment:
+      AUTHENTIK_HOST: "http://apps-authentik-server:9000"
+      AUTHENTIK_INSECURE: "true"
+      AUTHENTIK_TOKEN: "{{authentikLdapToken}}"
+    # The outpost container is up long before it serves. It fetches its
+    # configuration from Authentik with the token above, then opens a websocket
+    # to the server, and only then can it answer a bind. A wrong or
+    # not-yet-issued token leaves it retrying forever while the container stays
+    # Up.
+    #
+    # The probe is the outpost's own report of that connection, not the LDAP
+    # socket. The port is bound before the connection exists, so a TCP probe
+    # promotes the node, and every app that depends on it, while a bind in that
+    # window fails: Radicale turns the failed bind into a 500, so a correct
+    # credential reads as a broken app. `authentik_outpost_connection` is set to
+    # 1 when the outpost is connected and 0 when it is not, and it belongs to the
+    # outpost process, so a restarted outpost starts at 0 and cannot be promoted
+    # on a connection it no longer has.
+    #
+    # 9300 is the outpost's own metrics listener. curl and grep are part of the
+    # image; a missing one fails the check loudly rather than promoting early.
+    healthCheck:
+      test: ["CMD-SHELL", 'curl -sf http://127.0.0.1:9300/metrics | grep -qE "^authentik_outpost_connection.* 1(\.0+)?$"']
+      interval: 5
+      timeout: 5
+      retries: 30
+    dependsOn:
+      - apps-authentik-server

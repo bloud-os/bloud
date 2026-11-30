@@ -1,0 +1,70 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { describe, expect, it } from 'vitest';
+import { MOBILE_VIEWPORT, UI_ROUTES, screenshotFileName, targetUrl } from '../src/session';
+import { appOrigin } from '../src/origin';
+
+/**
+ * A target is the one word an agent has to get right, so all three shapes are
+ * pinned here: a Bloud screen name, an app id, and a full URL.
+ */
+
+describe('targetUrl', () => {
+  it("opens Bloud's own screens by name", () => {
+    expect(targetUrl('bloud')).toBe('/');
+    expect(targetUrl('dashboard')).toBe('/');
+    expect(targetUrl('catalog')).toBe('/catalog');
+    expect(targetUrl('settings')).toBe('/settings');
+    expect(targetUrl('developer')).toBe('/developer');
+  });
+
+  it('does not care how a screen name is typed', () => {
+    expect(targetUrl('Settings')).toBe(UI_ROUTES.settings);
+  });
+
+  it('turns anything else into the app subdomain origin', () => {
+    expect(targetUrl('jellyfin')).toBe(appOrigin('jellyfin'));
+    expect(targetUrl('paperless-ngx')).toBe(appOrigin('paperless-ngx'));
+  });
+
+  it('uses a full url exactly as given', () => {
+    expect(targetUrl('https://example.test/a/b?c=1')).toBe('https://example.test/a/b?c=1');
+  });
+});
+
+describe('the screen names', () => {
+  it('are the routes the dashboard serves, so a name cannot drift from the app', () => {
+    // Every value is a path on the dashboard origin, and `bloud` and
+    // `dashboard` are the same screen spelled two ways.
+    for (const route of Object.values(UI_ROUTES)) {
+      expect(route.startsWith('/')).toBe(true);
+    }
+    expect(UI_ROUTES.bloud).toBe(UI_ROUTES.dashboard);
+  });
+});
+
+describe('MOBILE_VIEWPORT', () => {
+  it('is the width the responsive layouts break at', () => {
+    expect(MOBILE_VIEWPORT.width).toBe(390);
+  });
+});
+
+describe('screenshotFileName', () => {
+  const at = new Date('2026-10-19T10:11:12.345Z');
+
+  it('stamps the name by default, so no capture is ever lost', () => {
+    expect(screenshotFileName('settings', { at })).toBe('2026-10-19T10-11-12-345Z-settings.png');
+  });
+
+  it('uses one stable name when the run keeps a directory current', () => {
+    // The breakpoint set depends on this: a second run replaces the image for
+    // that screen and width, so a diff shows what moved instead of what is new.
+    expect(screenshotFileName('settings-1440', { stamp: false })).toBe('settings-1440.png');
+    expect(screenshotFileName('settings-1440', { stamp: false, at })).toBe('settings-1440.png');
+  });
+
+  it('makes a url safe to use as a name', () => {
+    expect(screenshotFileName('https://immich.localhost:8080/x', { stamp: false })).toBe(
+      'immich.localhost-8080-x.png',
+    );
+  });
+});

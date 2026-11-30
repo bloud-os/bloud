@@ -1,0 +1,200 @@
+# Changelog
+
+## [v0.2.10] - 2026-11-10
+
+### Added
+
+- Settings is split into General, Users, and AI pages, each with its own address you can open or share directly. (#23)
+- You add each AI server once and then choose which one fills each job: chat, speech to text, text to speech, and embeddings. (#23)
+- Bloud reads the model list from an AI server by itself when you save it and when you open the page, so you pick a model from a list instead of typing its name. (#23)
+- Hermes can transcribe a spoken message and speak its reply. Point the Speech to text and Text to speech rows in Settings → AI at a server, then turn voice replies on in the chat. (#24)
+
+### Fixed
+
+- An AI server that cannot be reached is still saved, and the page now tells you it could not reach it instead of discarding what you typed. (#23)
+- An AI server that does not publish a model list now lets you type the model name. (#23)
+- The developer graph no longer shows an AI server that no job uses. (#23)
+
+## [v0.2.9] - 2026-11-09
+
+### Added
+
+- The agent can say what is in your music library, and can monitor an artist or an album for you. (#36)
+
+### Fixed
+
+- An app you stopped now reads Stopped on its tile. It only looked dimmer before, which said nothing. (#38)
+- The dashboard stops animating when your device asks for reduced motion. (#38)
+- The app catalog is in alphabetical order by the name you read, so Home Assistant and Home Assistant MCP now sit together. (#38)
+- The developer graph opens at a readable zoom on every screen width, and you pan it to see the rest. (#38)
+
+## [v0.2.8] - 2026-10-30
+
+### Added
+
+- Forgejo, a self-hosted Git forge, installs from the catalog and signs in with your Bloud account. It needs no separate database. (#35)
+- A Bloud administrator is a Forgejo administrator too. You grant admin once, in Bloud. (#35)
+
+### Fixed
+
+- The sign-in page now follows your dark or light setting, and the sign-in button text stays readable in dark mode. (#33)
+- The dashboard loads faster and no longer shows a blank page before it appears. (#33)
+- The loading placeholder no longer promises the app grid on pages that are not the home page. (#33)
+- The page no longer paints the wrong background color for a moment when it opens. (#33)
+
+## [v0.2.7] - 2026-10-28
+
+### Added
+
+- Matrix (Tuwunel) is in the catalog. Bloud runs the chat server, signs it in
+  through Bloud's single sign-on, and registers the account its agent speaks
+  as. (#30)
+- Cinny is in the catalog. It is the chat client you read these rooms in, and it
+  opens on the chat server Bloud runs, so you sign in with your Bloud account.
+  Installing it brings the chat server with it. (#31)
+- The agent answers a private chat message even when the chat app encrypts it.
+  It used to join the room and stay silent. (#31)
+- The agent's chat account is named `bloud bot`, so it does not carry the name
+  the chat server gives every new account. (#31)
+- Only the accounts with the Bloud admin grant can give the agent orders in
+  chat. Bloud reads that grant from the identity provider, and a message from
+  anyone else gets no answer. (#30)
+
+### Fixed
+
+- The download installs on the x86_64 machines a home server usually is. The
+  previous build was the wrong architecture, so `apt` refused it.
+- The agent can list and change the download indexers through Prowlarr. It
+  reported none, and it could not reach the service. (#29)
+- Bloud no longer removes a chat connection you set up by hand when the chat
+  server app is not installed. It deleted the password you typed. (#29)
+
+### Security
+
+- A tool server with no page of its own no longer publishes a sign-in password
+  that nothing can show or use. (#29)
+
+## [v0.2.6] - 2026-10-28
+
+### Added
+
+- Matrix (Tuwunel) is in the catalog. Bloud runs the chat server, signs it in
+  through Bloud's single sign-on, and registers the account its agent speaks
+  as. (#30)
+- Cinny is in the catalog. It is the chat client you read these rooms in, and it
+  opens on the chat server Bloud runs, so you sign in with your Bloud account.
+  Installing it brings the chat server with it. (#31)
+- The agent answers a private chat message even when the chat app encrypts it.
+  It used to join the room and stay silent. (#31)
+- The agent's chat account is named `bloud bot`, so it does not carry the name
+  the chat server gives every new account. (#31)
+- Only the accounts with the Bloud admin grant can give the agent orders in
+  chat. Bloud reads that grant from the identity provider, and a message from
+  anyone else gets no answer. (#30)
+
+### Fixed
+
+- The agent can list and change the download indexers through Prowlarr. It
+  reported none, and it could not reach the service. (#29)
+- Bloud no longer removes a chat connection you set up by hand when the chat
+  server app is not installed. It deleted the password you typed. (#29)
+
+### Security
+
+- A tool server with no page of its own no longer publishes a sign-in password
+  that nothing can show or use. (#29)
+
+## [v0.2.5] - 2026-10-27
+
+### Added
+
+- Terminus is in the catalog. Bloud creates its first sign-in account and shows you the password. (#28)
+
+### Changed
+
+- The arr MCP tool server is the earlier provider again, so it answers what a household asked for in Seerr and what the Jellyfin library holds, beside Sonarr and Radarr. It no longer reaches Lidarr. (#27)
+
+### Fixed
+
+- A sign-in password that an app says can be shown at any time can now be shown again. It used to disappear after the first time, with no way to get it back for apps that cannot change the password. (#28)
+- Terminus now starts instead of restarting in a loop on a rootless container host. (#28)
+
+## [v0.2.4] - 2026-10-23
+
+### Added
+
+- Lidarr joins the catalog. It signs in through Bloud's single sign-on, syncs its indexers through Prowlarr, and shares the downloads and music libraries with the rest of the media stack. (#25)
+- Hermes can work with a music library through Lidarr: search for artists and albums, read the release calendar, and add an artist. (#25)
+- Each app tile has a menu button for renaming, client access, and removal. (#23)
+- A filter button with a category menu in the app catalog, in place of the row of category buttons. (#24)
+- `npm run screenshots` refreshes a screenshot of every Bloud screen at every breakpoint into `screenshots/`. (#22)
+
+### Changed
+
+- The tools for the arr stack now come from a different upstream server, so they reach Lidarr. They no longer reach Seerr, Jellyfin, Plex, qBittorrent, Transmission, Bazarr, Whisparr, or Profilarr. (#25)
+- The app catalog keeps its search box and filters on screen while you scroll. (#23)
+- The app catalog keeps one size while you search, so it no longer jumps around as you type. (#24)
+- App cards are wide and short, so the catalog shows about twice as many apps at once. (#24)
+- An app's own page opens at the size of its content instead of the full catalog window. (#24)
+- A search that matches nothing now names what you searched for and offers a way back. (#24)
+
+### Fixed
+
+- Removing an app now asks for confirmation before it deletes anything. (#23)
+- The developer graph is readable on a phone and follows the dark theme. (#23)
+- App names in the developer graph are no longer crossed by connection lines. (#23)
+- App icons and letter placeholders are readable in dark mode. (#24)
+- The search icon sits in the middle of the search box. (#24)
+
+## [v0.2.3] - 2026-10-22
+
+### Fixed
+
+- Immich's machine learning features work. The server now dials the machine learning container Bloud creates, so smart search, facial recognition, and People can load their models. (#17)
+
+## [v0.2.2] - 2026-10-22
+
+### Added
+
+- `./bloud validate --tier pr` runs the whole gate before a pull request: the fast tier, the integration tier, and the e2e legs the change selects.
+- `./bloud release check` and `./bloud release publish` build and publish a release from the machine that ran the gate. No pipeline ships a package.
+- Every native-oidc app receives the `bloud_role` claim, so an app's own admin flag follows the Bloud account.
+
+### Changed
+
+- A settings save writes the row and asks for a convergence pass. The pass applies the change, so one path runs from a saved setting to a running container.
+- Authentik's config resync costs about 2.2s instead of 6s.
+
+### Fixed
+
+- `GET /api/health` fails when the container runtime does not answer, so a missing podman socket is an unhealthy instance rather than an idle one.
+- The orchestrator repairs a system container that died, and leaves the others alone.
+
+## [v0.2.1] - 2026-10-18
+
+### Added
+
+- Hindsight's memory API key is revealable from the dashboard, so a client outside Bloud, such as pi with `@luxusai/pi-hindsight`, can use the hosted memory server. (#377)
+- An app declares the redirect URIs its own clients use beyond `sso.callbackPath` with `sso.extraCallbackPaths` and `sso.extraRedirectURIs`. (#375)
+- A targeted validation is one small file. `node harness/bin/browser.mjs run ./my-check.mjs` signs in, opens the target, prints one line per assertion, and exits nonzero when one failed. (#371)
+- The browser harness answers what is installed, how the instance is, and any host-agent API call from the command line: `apps`, `status`, and `api`. (#371)
+- Four checks ship with the harness: `app-health`, `dashboard`, `settings-roundtrip`, and `api-smoke`. (#371)
+
+### Changed
+
+- The fast validation tier runs the browser harness typecheck and unit tests, so a broken check contract fails CI instead of the next hand probe. (#371)
+
+### Fixed
+
+- A client credential no longer claims to log every device out when the app cannot end its sessions. (#377)
+- The Immich mobile app can sign in with single sign-on. Its redirect URI was never registered with the identity provider, so every mobile sign-in stopped with a redirect URI error. (#375)
+
+## [v0.0.0] - 2026-10-17
+
+### Added
+
+- Add an app from the dashboard, and Bloud sets up its reverse proxy route, single sign-on, and database for it.
+- Apps declare what they provide and what they consume in `metadata.yaml`, and Bloud wires the two together: API keys, OIDC clients, and LDAP accounts reach the apps that need them.
+- One login covers the catalog through Authentik. An app joins with one of four strategies: `native-oidc`, `ldap`, `forward-auth`, or `none`.
+- The instance ships as a Debian package. `./bloud package` builds it, and `install.sh` installs the newest published one and checks it against the published checksum.
+- The orchestrator reconciles every installed app on a timer, so the instance makes itself match what you asked for after a crash or a reboot.

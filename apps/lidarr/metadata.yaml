@@ -1,0 +1,87 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: lidarr
+displayName: Lidarr
+description: Music collection manager for Usenet and BitTorrent users
+category: media
+port: 8686
+estimatedSizeMB: 250
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+  sso:
+    required: false
+    multi: false
+    compatible:
+      - app: authentik
+        default: true
+
+  downloadClient:
+    required: false
+    multi: false
+    compatible:
+      - app: qbittorrent
+        default: true
+
+# SSO via Authentik forward-auth. Lidarr has no trusted-header mode, so the
+# configurator puts it into Servarr's built-in "External" authentication
+# (AuthenticationMethod=External, AuthenticationRequired=Enabled in
+# config.xml). External installs the app's NoAuthenticationHandler: it reads
+# no username header at all and treats every request as authenticated.
+#
+# Consequence, stated plainly: the published host port (8686) is
+# UNAUTHENTICATED. Traefik's forward-auth middleware is the only gate, so the
+# port must never be reachable from an untrusted host. Bloud's dev VM does not
+# port-forward it off the machine, and no deployment should.
+sso:
+  strategy: forward-auth
+
+# This instance's ApiKey, offered to the apps that integrate with it as a PVR:
+# Prowlarr (indexer sync) receives it in its `pvr` binding, so it never opens
+# this instance's config.xml. Seerr is deliberately absent: it has no Lidarr
+# settings route, so it has nothing to receive the key with.
+provides:
+  pvr:
+    secrets: [apiKey]
+  # The calendar feed the CalDAV server subscribes to on the user's behalf.
+  # Lidarr's feed endpoint authenticates with `?apikey=` because calendar
+  # clients cannot set headers; the key is the same one the `pvr` offer
+  # publishes, so no second credential exists to keep in sync.
+  #
+  # `calendarName` is what the collection is called and where it lives, so a
+  # family member sees "Music" rather than the service account's path.
+  icsFeed:
+    secrets: [apiKey]
+    values:
+      path: /feed/v1/calendar/Lidarr.ics
+      calendarName: Music
+
+containers:
+  - name: apps-lidarr
+    image: lscr.io/linuxserver/lidarr:3.1.0.4875-ls45
+    network: apps-net
+    restartPolicy: always
+    environment:
+      PUID: "1000"
+      PGID: "1000"
+    ports:
+      - host: 8686
+        container: 8686
+    volumes:
+      - source: "{{appDataDir}}/config"
+        destination: /config
+      - source: "{{dataDir}}/media/music"
+        destination: /music
+      - source: "{{dataDir}}/downloads"
+        destination: /downloads
+    healthCheck:
+      # /ping is the one route the app leaves anonymous and answers 503 with
+      # "is starting up" until the database and web host are ready.
+      test: ["CMD-SHELL", "curl -sf http://localhost:8686/ping"]
+      interval: 5
+      timeout: 10
+      retries: 24

@@ -1,0 +1,108 @@
+<script lang="ts">
+// SPDX-License-Identifier: AGPL-3.0-only
+	interface Props {
+		appName: string;
+		displayName?: string;
+		size?: 'sm' | 'md' | 'lg';
+		transparent?: boolean;
+	}
+
+	let { appName, displayName, size = 'md', transparent = false }: Props = $props();
+	let imgFailed = $state(false);
+
+	function getIconUrl(name: string): string {
+		return `/api/apps/${name}/icon`;
+	}
+
+	function getLetter(name: string, display?: string): string {
+		return (display || name).charAt(0).toUpperCase();
+	}
+</script>
+
+<div
+	class="app-icon"
+	class:size-sm={size === 'sm'}
+	class:size-lg={size === 'lg'}
+	class:letter={imgFailed}
+	class:transparent
+>
+	{#if !imgFailed}
+		<img
+			src={getIconUrl(appName)}
+			alt=""
+			onerror={() => imgFailed = true}
+		/>
+	{:else}
+		<span class="app-letter">{getLetter(appName, displayName)}</span>
+	{/if}
+</div>
+
+<style>
+	.app-icon {
+		width: 44px;
+		height: 44px;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		flex-shrink: 0;
+		position: relative;
+		overflow: hidden;
+		/* App icons are third-party files, and four of the ones in the catalog are
+		   solid black. The dark theme gives them a light plate so every icon,
+		   whatever it was drawn with, arrives with the same contrast it has on the
+		   cream canvas. The light theme has nothing to correct, so its tile is a
+		   whisper. */
+		background: var(--color-icon-tile);
+		border-radius: var(--radius-md);
+	}
+
+	/* The letter avatar is Bloud's own art, not a stranger's black PNG, so it
+	   takes the opposite tile. Sharing the image plate put a light-grey glyph on a
+	   near-white square in the dark theme, which is 1.50:1: the avatar was there
+	   and nobody could see it. */
+	.app-icon.letter {
+		background: var(--color-icon-tile-letter);
+	}
+
+	.app-icon.transparent {
+		background: transparent;
+		border-color: transparent;
+		box-shadow: none;
+	}
+
+	.app-icon.size-sm {
+		width: 32px;
+		height: 32px;
+	}
+
+	.app-icon.size-lg {
+		width: 60px;
+		height: 60px;
+		border-radius: 14px;
+	}
+
+	.app-icon img {
+		width: 28px;
+		height: 28px;
+		object-fit: contain;
+	}
+
+	.size-sm img {
+		width: 20px;
+		height: 20px;
+	}
+
+	.size-lg img {
+		width: 44px;
+		height: 44px;
+	}
+
+	.app-letter {
+		font-size: 1.25rem;
+		font-weight: 500;
+		color: var(--color-text-secondary);
+	}
+
+	.size-sm .app-letter { font-size: 1rem; }
+	.size-lg .app-letter { font-size: 1.75rem; }
+</style>

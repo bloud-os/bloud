@@ -1,10 +1,33 @@
 #!/bin/sh
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Bloud installer: fetch the published .deb and install it with apt.
+#
+# Nothing else. The provisioning a fresh install needs (the unprivileged
+# "bloud" user, its subuid/subgid ranges, /var/lib/bloud, linger, the
+# unprivileged-port sysctl, the user-level host-agent service) belongs to the
+# package's own maintainer scripts, not to this file: this script is not
+# covered by the packaging tests, so anything that lived here could drift from
+# the package it installs.
+#
+#   curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh
 
 set -eu
 
 REPO="bloud-os/bloud"
 
-# The repository publishes immutable releases
+# The repository publishes immutable releases: GitHub's release immutability
+# setting is on, so once a release is published its assets can never be added,
+# replaced, or deleted, and its tag can never be moved. A rolling fixed-name
+# asset is therefore impossible, because the release behind it would have to be
+# rewritten on every push. A release is cut by a vMAJOR.MINOR.PATCH tag, and the
+# newest of those is resolved here, at install time. See
+# docs/operations/releases.md.
+#
+# Resolution is unauthenticated on purpose. Asking a first-time user for a
+# GitHub token is a barrier to entry this install path should not have, and one
+# call per install sits well inside the anonymous ceiling of 60 requests per
+# hour per IP.
 api="https://api.github.com/repos/$REPO/releases?per_page=30"
 if ! json="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$api")"; then
 	printf 'bloud: could not read the release list from %s.\n' "$REPO" >&2
@@ -13,7 +36,9 @@ if ! json="$(curl -fsSL -H 'Accept: application/vnd.github+json' "$api")"; then
 	exit 1
 fi
 
-# The release list is newest first, so the first .deb asset is the current build
+# The release list is newest first, so the first .deb asset is the current
+# build. Matching the .deb suffix rather than the tag prefix keeps this working
+# if the repository ever ships another kind of release alongside it.
 url="$(printf '%s' "$json" |
 	tr ',' '\n' |
 	sed -n 's/.*"browser_download_url"[[:space:]]*:[[:space:]]*"\([^"]*\.deb\)".*/\1/p' |
@@ -25,6 +50,13 @@ if [ -z "$url" ]; then
 	exit 1
 fi
 
+# The checksum comes from the SHA256SUMS asset in the same release, not from
+# the JSON above. Pairing a digest with its asset out of that response means
+# depending on field order, and the response is pretty-printed with "digest"
+# before "browser_download_url", so adjacency guessing silently picks the wrong
+# release. jq would solve it and jq is not installed on a stock Debian box, so
+# the release carries a plain text file instead and sha256sum does the work.
+#
 # GitHub percent-encodes the "+" in the version in the URL; the asset name, and
 # so the SHA256SUMS entry, uses the literal character.
 asset="$(printf '%s' "${url##*/}" | sed 's/%2B/+/g')"
@@ -70,6 +102,7 @@ fi
 printf '==> Installing (apt pulls podman, uidmap, and the rest)\n'
 apt-get install -y "$tmp/bloud.deb"
 
-printf '==> Done. The first run converges the system before the\n'
+printf '==> Done. The first run converges Traefik and Authentik before the\n'
 printf '    dashboard answers: give it a minute or two, then open http://%s\n' \
 	"$(hostname -I 2>/dev/null | cut -d' ' -f1 || echo localhost)"
+printf '    and set your host under Settings -> Hosts.\n'

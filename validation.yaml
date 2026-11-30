@@ -1,0 +1,282 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+tiers:
+  fast:
+    commands:
+      # `heavy: true` marks a command that parallelises internally across every
+      # core (go test, golangci-lint) and must not run alongside another heavy
+      # command. The fast tier runs heavy commands one at a time and runs the
+      # light commands concurrently with them; see runCommands in cli/validate.go.
+      - id: go-host-agent
+        cwd: services/host-agent
+        run: go test ./...
+        heavy: true
+      - id: go-host-agent-race
+        cwd: services/host-agent
+        run: go test -race ./internal/engine/orchestrator/... ./internal/catalog/...
+        heavy: true
+      - id: go-apps
+        cwd: apps
+        run: go test ./...
+        heavy: true
+      - id: go-cli
+        cwd: cli
+        run: go test ./...
+        heavy: true
+      # The app SDK is its own Go module. `go test ./...` in host-agent or apps
+      # never reaches it, because a module scope stops at its own go.mod. Before
+      # this command a change under pkg/ ran no Go check at all, and its 27 test
+      # files ran nowhere, so the one module every configurator compiles against
+      # was the one module CI did not compile.
+      - id: go-pkg
+        cwd: pkg
+        run: go test ./...
+        heavy: true
+      # The configurator boundary is a fifth module, for the same reason pkg/ is
+      # a module: it links go-plugin and the app catalog together, and `pkg/`
+      # must stay free of that dependency so an app author does not inherit a
+      # gRPC stack. See docs/plans/configurator-executables.md.
+      - id: go-pluginboundary
+        cwd: pluginboundary
+        run: go test ./...
+        heavy: true
+      - id: go-lint-host-agent
+        cwd: .
+        run: npm run lint:go:host-agent
+        heavy: true
+      - id: go-lint-apps
+        cwd: .
+        run: npm run lint:go:apps
+        heavy: true
+      - id: go-lint-cli
+        cwd: .
+        run: npm run lint:go:cli
+        heavy: true
+      - id: go-lint-pkg
+        cwd: .
+        run: npm run lint:go:pkg
+        heavy: true
+      # gofmt owns Go layout, and nothing enforced it before, so the tree had
+      # drifted (20 files when this command landed).
+      - id: gofmt
+        cwd: .
+        run: npm run check:gofmt
+      - id: web-unit
+        cwd: .
+        run: npm run test --workspace=@bloud/host-agent-web
+      - id: web-check-host-agent
+        cwd: .
+        run: npm run check --workspace=@bloud/host-agent-web
+      - id: web-lint
+        cwd: .
+        run: npm run lint:web
+      # The browser harness is a standalone package with its own install, so
+      # these two run only where `npm --prefix harness ci` has been run. They
+      # cover the library the e2e suite and every ad-hoc agent check import.
+      - id: harness-check
+        cwd: harness
+        run: npm run check
+      - id: harness-unit
+        cwd: harness
+        run: npm test
+      # The static bundle is the artifact host-agent actually serves
+      # (invariant 11), so a broken production build is a real failure --
+      # typecheck alone does not catch adapter/build-time errors.
+      - id: web-build
+        cwd: .
+        run: npm run build --workspace=@bloud/host-agent-web
+      - id: license-headers
+        cwd: .
+        run: npm run license:check
+      # Every container image Bloud runs has to name a specific version. A
+      # rolling tag (`:latest`, `:release`, `:stable`) is republished upstream,
+      # so an install is not reproducible and a bump is not reviewable. The
+      # check reads the catalog and the Go image constants, and prints its
+      # declared exceptions on every run.
+      - id: image-pins
+        cwd: .
+        run: npm run check:image-pins
+      # File length is a ratchet, not a cap. The files already over 500 code
+      # lines are recorded with their current size as a ceiling they may not
+      # exceed, so the check is green today and tightens on its own every time
+      # someone splits a file. Comments and blank lines do not count, so a
+      # documented file is not penalised for its docs. Go tests are exempt, for
+      # the reason already recorded in .golangci.yml for funlen.
+      - id: file-length
+        cwd: .
+        run: npm run check:file-length
+      # Comment length is the same kind of ratchet, and it exists because the
+      # other two size gates exclude comments on purpose: funlen sets
+      # ignore-comments, and file-length counts non-comment lines only. Together
+      # they left comment growth with no gate, and the tree grew blocks of forty
+      # and fifty lines that nobody reads. The cap is on consecutive comment
+      # lines in one block; files already over it are recorded with their current
+      # longest block as a ceiling they may not exceed. The reasoning a cut block
+      # carried belongs in docs/. See scripts/comment-length.mjs.
+      - id: comment-length
+        cwd: .
+        run: npm run check:comment-length
+      # A component that starts a timer is a component deciding when data
+      # changes, which is store work (see docs/plans/frontend-fsm.md). The check
+      # also validates its own exception table, so it runs whole-tree.
+      - id: no-component-timers
+        cwd: .
+        run: npm run check:no-component-timers
+      # Every write goes through src/lib/store/commands/, which owns the overlay,
+      # the settle rule and the toast. This fails a component that calls a
+      # mutating client function itself. The table of write functions prints on
+      # every run, and an entry that guards nothing fails the check.
+      - id: no-component-writes
+        cwd: .
+        run: npm run check:no-component-writes
+      # A configurator may not call os.Chmod itself: a directory the container owns
+      # refuses chmod forever, and returning that error fails the pass. The two
+      # helpers in pkg/managedfile own the tolerance, and the allowlist prints on
+      # every run.
+      - id: no-bare-chmod
+        cwd: .
+        run: npm run check:no-bare-chmod
+      # A component reaches a write through the hook that owns it, never through
+      # the command module. The exception table is empty and prints on every run.
+      - id: no-component-commands
+        cwd: .
+        run: npm run check:no-component-commands
+      # The runes binding is the store's only component binding. One
+      # `svelte/store` import would make the architecture optional, so the
+      # exception table is empty and this check is absolute.
+      - id: no-legacy-store
+        cwd: .
+        run: npm run check:no-legacy-store
+      # A commit names the person who stands behind it. A credit trailer or a
+      # signature block that names a coding agent hands a share of the blame to
+      # an account that cannot answer a review, and it writes a vendor's name
+      # into every clone. The check reads commit messages, so it runs on the
+      # range the branch carries rather than on the diff.
+      - id: no-harness-attribution
+        cwd: .
+        run: npm run check:no-harness-attribution
+      # Prose lint: Markdown docs plus the comments in source files (Vale; rules
+      # and vocabulary in .vale.ini + .vale/styles).
+      - id: prose-lint
+        cwd: .
+        run: npm run lint:prose
+      # Vale cannot read string literals or .mjs, so the em dash ban is also
+      # enforced over every tracked file.
+      - id: no-emdash
+        cwd: .
+        run: npm run check:no-emdash
+      # Relative links and their anchors; Vale cannot resolve links.
+      - id: docs-links
+        cwd: .
+        run: npm run check:docs-links
+      # The README's generated diagram must carry the graph the catalog
+      # produces. A metadata change that leaves it alone leaves the README
+      # depicting a graph that no longer exists, so the block is compared
+      # against what the catalog produces right now. `bloud depgraph --write`
+      # refreshes it, and the merge-to-main job commits the refresh.
+      - id: depgraph-check
+        cwd: .
+        run: ./bloud depgraph --check
+      # The README's catalog list and one-login table are generated the same
+      # way, from the same metadata. A new app that leaves them alone leaves the
+      # README listing apps that do not exist and hiding apps that do, so both
+      # blocks are compared against what the catalog produces right now.
+      - id: catalogdoc-check
+        cwd: .
+        run: ./bloud catalogdoc --check
+      # The debug-port list is generated the same way, from the same metadata,
+      # into the two VM specs and the AGENTS.md table. Every one of those was a
+      # hand-written copy before this, and two had already lost ports the catalog
+      # declares, so the QEMU guest booted without them and nothing said so.
+      - id: ports-check
+        cwd: .
+        run: ./bloud ports --check
+      # CHANGELOG.md is the source of every release's notes. This fails a file the
+      # release workflow cannot publish from: a section with no entries, a section
+      # out of order, a line the parser cannot read, and a tag with no section. The
+      # last one is the case that used to publish "Automated build of the Bloud
+      # .deb from <sha>" instead of a changelog.
+      - id: changelog-check
+        cwd: .
+        run: ./bloud changelog --check
+
+  integration:
+    # Commands run inside the guest against the validation runtime deployed
+    # by the tier (see cli/validate.go, runIntegrationTier). cwd is a guest
+    # absolute path; BLOUD_DATA_DIR, BLOUD_APPS_DIR, BLOUD_TRAEFIK_DYNAMIC_DIR,
+    # and BLOUD_E2E_HOST_AGENT_UNIT are injected by the tier.
+    commands:
+      - id: e2e-host-agent
+        cwd: /var/tmp/bloud-validate-runtime/bin
+        run: ./bloud-integration.test -test.v -test.timeout 30m
+
+inference:
+  paths:
+    # Module globs are ordered most-specific first: the first one to match a
+    # file claims it (see inferTriggers in cli/inference.go), so a web file
+    # triggers the web checks and not the host-agent Go suite.
+    - pattern: "services/host-agent/web/**"
+      triggers: [web-unit, web-check-host-agent, web-lint, web-build]
+    - pattern: "services/host-agent/**"
+      triggers: [go-host-agent, go-host-agent-race, go-lint-host-agent, gofmt]
+    - pattern: "apps/**"
+      triggers: [go-apps, go-lint-apps, gofmt]
+      riskAreas: [app-install, embed]
+    - pattern: "cli/**"
+      triggers: [go-cli, go-lint-cli, gofmt]
+    # The app SDK is its own module, so a file here triggers nothing that would
+    # compile it unless this path names its own commands. Without it a pkg-only
+    # change fell through to the catch-all and ran only whole-tree hygiene.
+    - pattern: "pkg/**"
+      triggers: [go-pkg, go-lint-pkg, gofmt]
+    # The configurator boundary is its own module too. It links the catalog, so a
+    # change here can break an app's lifecycle, not only the transport.
+    - pattern: "pluginboundary/**"
+      triggers: [go-pluginboundary, gofmt]
+      riskAreas: [app-install]
+    - pattern: "e2e/**"
+      triggers: []
+      riskAreas: [playwright]
+    # The browser harness is shared with the e2e suite, so a harness change is a
+    # Playwright risk too. Its own package carries the checks: the typecheck of
+    # the library the suite imports, and the unit tests for the check contract.
+    - pattern: "harness/**"
+      triggers: [harness-check, harness-unit]
+      riskAreas: [playwright]
+    # Root-level config and script files can break any check, so they trigger
+    # the whole tier. A `*` trigger means "every command" (see triggeredCommands
+    # in cli/validate.go).
+    - pattern: "package.json"
+      triggers: ["*"]
+    - pattern: "package-lock.json"
+      triggers: ["*"]
+    - pattern: "validation.yaml"
+      triggers: ["*"]
+    - pattern: "scripts/**"
+      triggers: ["*"]
+    # The lint config governs every module's lint run.
+    - pattern: ".golangci.yml"
+      triggers: [go-lint-host-agent, go-lint-apps, go-lint-cli, go-lint-pkg]
+    - pattern: "**"
+      # These ride the catch-all: any change can invalidate a doc, a link, an
+      # image pin, or a file-length ceiling, and the matcher has no recursive
+      # `**/*.md` form (see pathMatches in cli).
+      triggers: [license-headers, prose-lint, no-emdash, docs-links, image-pins, file-length, comment-length, no-component-timers, no-component-writes, no-bare-chmod, no-component-commands, no-legacy-store, no-harness-attribution, depgraph-check, catalogdoc-check, ports-check, changelog-check]
+
+# E2E projects that belong to the framework rather than to one app.
+#
+# Every app leg selects its tests with `--grep <app name>`, so a spec that names
+# no app is selected by no leg and never runs in CI. That is how the address,
+# time-zone, launcher, waiting-page, and accessibility specs went unrun while
+# their comments claimed they were the gate. This list is the `framework`
+# project: its own leg passes the files to Playwright by name. A spec file that
+# is neither `<app>.spec.ts` nor listed here fails
+# `TestEveryE2ESpecIsSelected` in cli, so the list cannot silently lose one.
+e2e:
+  framework:
+    - a11y.spec.ts
+    - app-loading.spec.ts
+    - launcher.spec.ts
+    - settings-address.spec.ts
+    - settings-ai.spec.ts
+    - settings-tabs.spec.ts
+    - settings-timezone.spec.ts

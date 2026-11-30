@@ -1,0 +1,73 @@
+# Roadmap
+
+This is the index of the design plans under [`plans/`](plans/). Each plan is one
+file, and it states its own status on the first line.
+
+A plan is a design someone intends to build. It is not a changelog, a backlog, or a
+wish list. A plan that lands stops being a plan: the shipped behavior moves to the
+doc that owns it (a page under [`features/`](features/), [`specs/`](specs/), or
+[`operations/`](operations/)), and the plan file is deleted. The commit history
+keeps the reasoning. There is no `plans/archive/` directory, because an archive of
+superseded plans is a place where stale documents go unread.
+
+## Status legend
+
+| Status | Meaning |
+|---|---|
+| draft | The design is written; nothing is built. |
+| accepted | The design is agreed and the work is sequenced. |
+| in progress | Part of the design is merged. |
+| open | A specific question needs an answer before the work can start. |
+
+## Plans
+
+### Delivery and address
+
+| Plan | Status | What it decides |
+|---|---|---|
+| [plans/apt-repository.md](plans/apt-repository.md) | draft | Ship Bloud as a signed apt repository, so `apt upgrade` updates the engine. |
+| [plans/catalog-update-reconciliation.md](plans/catalog-update-reconciliation.md) | in progress | How a new catalog version reaches a running install: delivery, selection, application. Case C is shipped. |
+| [plans/tls.md](plans/tls.md) | draft | HTTPS with publicly trusted certificates. |
+| [plans/domain-automation.md](plans/domain-automation.md) | draft | Give the instance a domain and a certificate: Traefik inside Bloud, or Nginx Proxy Manager as a catalog app. |
+| [plans/storage-roots.md](plans/storage-roots.md) | draft | Move the media library off the system disk, and mount a NAS root without privileges. |
+
+### Extension surface
+
+| Plan | Status | What it decides |
+|---|---|---|
+| [plans/configurator-executables.md](plans/configurator-executables.md) | draft | Configurators as signed out-of-process executables: the RPC boundary, signing, permissions. A proof of concept works. |
+| [plans/native-mcp-endpoint.md](plans/native-mcp-endpoint.md) | draft | The tools an agent asks Bloud itself, and where a wrapper stops. Deferred on purpose. |
+
+### Dashboard and install experience
+
+| Plan | Status | What it decides |
+|---|---|---|
+| [plans/frontend-fsm.md](plans/frontend-fsm.md) | in progress | One frontend store, modeled as state machines. |
+| [plans/install-experience.md](plans/install-experience.md) | draft | Show what an install will do before it happens. |
+
+### Calendar and messaging
+
+| Plan | Status | What it decides |
+|---|---|---|
+| [plans/per-user-calendars.md](plans/per-user-calendars.md) | accepted | A personal calendar for each user, and what the agent then needs. |
+| [plans/radicale-calendar-aggregation.md](plans/radicale-calendar-aggregation.md) | draft | One CalDAV endpoint that aggregates the calendars the apps publish. |
+| [plans/matrix.md](plans/matrix.md) | in progress | A Matrix homeserver Bloud runs, and the bot it publishes. The homeserver is built. |
+| [plans/immich-config-ownership.md](plans/immich-config-ownership.md) | open | Who owns Immich's config, now that its file locks the admin UI. |
+
+### Engineering health
+
+| Plan | Status | What it decides |
+|---|---|---|
+| [plans/tech-debt-repayment.md](plans/tech-debt-repayment.md) | in progress | The per-slice plan for the items in [operations/tech-debt.md](operations/tech-debt.md). |
+| [plans/ci-flakiness-reduction.md](plans/ci-flakiness-reduction.md) | draft | The measured root causes behind red runs, and the fix order. |
+
+## What is not on the roadmap
+
+Some ideas were built and then removed, and some were never scheduled. Bloud does
+not plan them, and a pull request that assumes one of them exists will be closed:
+
+- **Multi-instance trust and sharing.** Bloud is one instance for one household.
+  There is no plan for sharing an app with another instance.
+- **A hosted or fleet control plane.** Nothing coordinates a fleet of Bloud
+  installs, and no Bloud service sits between an install and the internet.
+- **A mobile app.** The dashboard is a web page and works in a phone browser.
