@@ -176,17 +176,22 @@ func TestMergedPRNumbers(t *testing.T) {
 	}
 }
 
-func TestMergedPRNumbersReadsAMergeCommitSubject(t *testing.T) {
-	// Forgejo writes the number before the branch names, so a subject that ends
-	// with `into main` carries a pull request the release notes would drop.
+// TestMergedPRNumbersReadsBothMergeShapes covers the two subjects a merged pull
+// request leaves. A release drops the notes of every pull request whose number
+// `collect` cannot read, and this repository merges both ways.
+func TestMergedPRNumbersReadsBothMergeShapes(t *testing.T) {
+	// A Forgejo merge puts the number in parentheses and ends with `into main`.
+	// A GitHub merge writes it bare, before the branch names, and a branch name
+	// can carry digits of its own.
 	subjects := "Merge pull request 'feat(apps): wire Lidarr into arr-mcp' (#36) from feat/arr-mcp-lidarr into main\n"
-	subjects += "feat(apps): wire Lidarr into arr-mcp, and bump it to 1.47.0\n"
-	subjects += "Merge pull request 'fix(web): look at the page' (#33) from fix/browser-verification-and-loading into main\n"
+	subjects += "Finish the work (#33)\n"
+	subjects += "Merge pull request #34 from bloud-os/chore/deps-and-tidy\n"
+	subjects += "Merge pull request #35 from bloud-os/fix/a-branch-7-with-digits\n"
 	got, err := mergedPRNumbers(fakeTool("", subjects), "/repo", "v0.2.7")
 	if err != nil {
 		t.Fatalf("mergedPRNumbers: %v", err)
 	}
-	want := []int{36, 33}
+	want := []int{36, 33, 34, 35}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("numbers = %v, want %v", got, want)
 	}

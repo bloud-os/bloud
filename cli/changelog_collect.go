@@ -40,6 +40,30 @@ func runTool(name string, args ...string) (string, error) {
 // as in `Merge pull request 'title' (#12) from feat/x into main`.
 var prFromSubjectRe = regexp.MustCompile(`\(#([0-9]+)\)(?: from \S+ into \S+)?$`)
 
+// prFromMergeSubjectRe reads the merge commit GitHub writes, which names the
+// number before the branch names and puts nothing around it:
+// `Merge pull request #12 from owner/branch`. Both merge shapes appear in this
+// history, so `collect` reads either one.
+var prFromMergeSubjectRe = regexp.MustCompile(`^Merge pull request #([0-9]+) from \S+$`)
+
+// pullRequestNumber returns the pull-request number a commit subject names, and
+// whether it names one. A subject that names none is not a failure: the author
+// of that commit writes the entry in their own pull request.
+func pullRequestNumber(subject string) (int, bool) {
+	for _, re := range []*regexp.Regexp{prFromSubjectRe, prFromMergeSubjectRe} {
+		m := re.FindStringSubmatch(subject)
+		if m == nil {
+			continue
+		}
+		n, err := strconv.Atoi(m[1])
+		if err != nil {
+			continue
+		}
+		return n, true
+	}
+	return 0, false
+}
+
 // newestVersionTag returns the highest release tag, or "" when the repository
 // has none yet. The filter is done here rather than with a git glob because this
 // repository carries other tag families that start with the same letter, and a
@@ -82,12 +106,8 @@ func mergedPRNumbers(run changelogCmd, root, since string) ([]int, error) {
 		seen    = map[int]bool{}
 	)
 	for _, line := range strings.Split(out, "\n") {
-		m := prFromSubjectRe.FindStringSubmatch(strings.TrimSpace(line))
-		if m == nil {
-			continue
-		}
-		n, err := strconv.Atoi(m[1])
-		if err != nil || seen[n] {
+		n, ok := pullRequestNumber(strings.TrimSpace(line))
+		if !ok || seen[n] {
 			continue
 		}
 		seen[n] = true
