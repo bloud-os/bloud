@@ -208,6 +208,43 @@ func TestPodlyClientCredentialLifecycle(t *testing.T) {
 
 // --- helpers ---
 
+// aiEndpoint is one row of the AI endpoint pool, as the settings API returns it.
+type aiEndpoint struct {
+	ID      string `json:"id"`
+	BaseURL string `json:"baseUrl"`
+}
+
+// createTranscriptionEndpoint adds one endpoint to the pool and returns what the
+// API stored for it. The address is deliberately unreachable: the route is a
+// settings round trip, not a discovery test, and model discovery failing is a
+// field on the response rather than a failed save.
+func createTranscriptionEndpoint(t *testing.T, baseURL string) aiEndpoint {
+	t.Helper()
+	body := fmt.Sprintf(`{"name":"Integration","baseUrl":%q,"apiKey":"sk-e2e-transcription"}`, baseURL)
+	resp := agentPost(t, hostAgentURL+"/api/settings/ai/endpoints", "application/json", strings.NewReader(body))
+	defer resp.Body.Close()
+	data, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("POST /api/settings/ai/endpoints: status %d (want 200): %s", resp.StatusCode, data)
+	}
+	var endpoint aiEndpoint
+	if err := json.Unmarshal(data, &endpoint); err != nil {
+		t.Fatalf("decoding the endpoint the pool stored: %v", err)
+	}
+	if endpoint.ID == "" {
+		t.Fatalf("the pool stored an endpoint with no id: %s", data)
+	}
+	return endpoint
+}
+
+// setTranscriptionModel points the transcription capability at one endpoint and
+// model. This is the save that has to ask for a convergence pass.
+func setTranscriptionModel(t *testing.T, endpointID, model string) {
+	t.Helper()
+	body := fmt.Sprintf(`{"endpointId":%q,"model":%q}`, endpointID, model)
+	agentPut(t, hostAgentURL+"/api/settings/ai/capabilities/transcription", body, http.StatusOK)
+}
+
 // agentPut sends a PUT to the host-agent API and asserts the status.
 func agentPut(t *testing.T, url, body string, wantStatus int) {
 	t.Helper()
@@ -274,8 +311,12 @@ func TestPodlyTakesItsTranscriptionEndpointFromSettings(t *testing.T) {
 		endpoint = "https://transcribe.invalid.test/v1"
 		model    = "whisper-e2e"
 	)
-	body := fmt.Sprintf(`{"baseUrl":%q,"name":"Integration","model":%q,"apiKey":"sk-e2e-transcription"}`, endpoint, model)
-	agentPut(t, hostAgentURL+"/api/settings/transcription", body, http.StatusOK)
+	// Two requests, because a capability is a selection over the endpoint pool
+	// now: the per-contract `PUT /api/settings/transcription` this test used to
+	// call was removed with the pool, and the route answered 404 without saying
+	// so. Create the endpoint, then point the transcription row at it.
+	stored := createTranscriptionEndpoint(t, endpoint)
+	setTranscriptionModel(t, stored.ID, model)
 
 	servicePassword := readSecrets(t).AppSecrets["podly"].AdminPassword
 	if servicePassword == "" {
@@ -286,7 +327,10 @@ func TestPodlyTakesItsTranscriptionEndpointFromSettings(t *testing.T) {
 	deadline := time.Now().Add(6 * time.Minute)
 	for {
 		whisper := podlyWhisperSection(t, session)
-		if whisper["base_url"] == endpoint && whisper["model"] == model {
+		// Compared against what the pool stored, not against the string typed
+		// above: the endpoint parser owns the canonical form, and a test that
+		// restated it would fail the day that form gains a trailing slash.
+		if whisper["base_url"] == stored.BaseURL && whisper["model"] == model {
 			break
 		}
 		if time.Now().After(deadline) {

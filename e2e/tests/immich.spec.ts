@@ -1,7 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect } from '../lib/fixtures';
+import type { Page } from '@playwright/test';
 import { describeApp } from '../lib/app-suite';
 import { LoginPage, appUrlPattern, openAppFromHome } from '@bloud/browser-harness';
+
+/**
+ * Immich greets a fresh install with a "new version available" dialog over its
+ * onboarding wizard, because it compares the server version with the latest
+ * release. The dialog is modal: the wizard's buttons resolve and are enabled,
+ * and Playwright still times out on the click because the backdrop takes the
+ * pointer. Dismissing it is what a person does, and it is the first step of
+ * every flow that has to click anything in the app.
+ *
+ * Returns whether a dialog was there, so the caller can go round its loop again
+ * rather than clicking a wizard button the dialog was covering.
+ */
+async function acknowledgeReleaseNotes(page: Page): Promise<boolean> {
+  const acknowledge = page.getByRole('button', { name: /^acknowledge$/i });
+  if (!(await acknowledge.isVisible({ timeout: 1_000 }).catch(() => false))) return false;
+  await acknowledge.click();
+  return true;
+}
 
 // One test case per observable behavior; serial mode (from describeApp)
 // means the first failure skips the rungs behind it. Immich uses
@@ -42,6 +61,11 @@ describeApp('immich', (app) => {
       const url = immich.url();
       if (url.includes('/photos')) break;
       if (Date.now() > deadline) break;
+
+      // The release-notes dialog sits over the wizard and over the login form,
+      // so it goes first. Without this the loop below spends its whole deadline
+      // retrying a click that cannot land.
+      if (await acknowledgeReleaseNotes(immich)) continue;
 
       if (await loginPage.isVisible()) {
         await loginPage.login();
