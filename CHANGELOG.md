@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.2.11] - 2026-12-02
+
+### Changed
+
+- The home screen shows each app as its icon and its name, without a card around it. (#3)
+- One Add button on the home screen offers App, Widget, and External app. (#3)
+- Bloud is open source. The engine, the app catalog, and the dashboard are published under AGPL-3.0, and the source of every release is in this repository. (#1)
+
+### Fixed
+
+- An app you move on the home screen now stays where you drop it, and the other tiles stay put. (#3)
+
 ## [v0.2.10] - 2026-11-10
 
 ### Added
@@ -46,63 +58,40 @@
 
 ### Added
 
-- Matrix (Tuwunel) is in the catalog. Bloud runs the chat server, signs it in
-  through Bloud's single sign-on, and registers the account its agent speaks
-  as. (#30)
-- Cinny is in the catalog. It is the chat client you read these rooms in, and it
-  opens on the chat server Bloud runs, so you sign in with your Bloud account.
-  Installing it brings the chat server with it. (#31)
-- The agent answers a private chat message even when the chat app encrypts it.
-  It used to join the room and stay silent. (#31)
-- The agent's chat account is named `bloud bot`, so it does not carry the name
-  the chat server gives every new account. (#31)
-- Only the accounts with the Bloud admin grant can give the agent orders in
-  chat. Bloud reads that grant from the identity provider, and a message from
-  anyone else gets no answer. (#30)
+- Matrix (Tuwunel) is in the catalog. Bloud runs the chat server, signs it in through Bloud's single sign-on, and registers the account its agent speaks as. (#30)
+- Cinny is in the catalog. It is the chat client you read these rooms in, and it opens on the chat server Bloud runs, so you sign in with your Bloud account. Installing it brings the chat server with it. (#31)
+- The agent answers a private chat message even when the chat app encrypts it. It used to join the room and stay silent. (#31)
+- The agent's chat account is named `bloud bot`, so it does not carry the name the chat server gives every new account. (#31)
+- Only the accounts with the Bloud admin grant can give the agent orders in chat. Bloud reads that grant from the identity provider, and a message from anyone else gets no answer. (#30)
 
 ### Fixed
 
-- The download installs on the x86_64 machines a home server usually is. The
-  previous build was the wrong architecture, so `apt` refused it.
-- The agent can list and change the download indexers through Prowlarr. It
-  reported none, and it could not reach the service. (#29)
-- Bloud no longer removes a chat connection you set up by hand when the chat
-  server app is not installed. It deleted the password you typed. (#29)
+- The download installs on the x86_64 machines a home server usually is. The previous build was the wrong architecture, so `apt` refused it.
+- The agent can list and change the download indexers through Prowlarr. It reported none, and it could not reach the service. (#29)
+- Bloud no longer removes a chat connection you set up by hand when the chat server app is not installed. It deleted the password you typed. (#29)
 
 ### Security
 
-- A tool server with no page of its own no longer publishes a sign-in password
-  that nothing can show or use. (#29)
+- A tool server with no page of its own no longer publishes a sign-in password that nothing can show or use. (#29)
 
 ## [v0.2.6] - 2026-10-28
 
 ### Added
 
-- Matrix (Tuwunel) is in the catalog. Bloud runs the chat server, signs it in
-  through Bloud's single sign-on, and registers the account its agent speaks
-  as. (#30)
-- Cinny is in the catalog. It is the chat client you read these rooms in, and it
-  opens on the chat server Bloud runs, so you sign in with your Bloud account.
-  Installing it brings the chat server with it. (#31)
-- The agent answers a private chat message even when the chat app encrypts it.
-  It used to join the room and stay silent. (#31)
-- The agent's chat account is named `bloud bot`, so it does not carry the name
-  the chat server gives every new account. (#31)
-- Only the accounts with the Bloud admin grant can give the agent orders in
-  chat. Bloud reads that grant from the identity provider, and a message from
-  anyone else gets no answer. (#30)
+- Matrix (Tuwunel) is in the catalog. Bloud runs the chat server, signs it in through Bloud's single sign-on, and registers the account its agent speaks as. (#30)
+- Cinny is in the catalog. It is the chat client you read these rooms in, and it opens on the chat server Bloud runs, so you sign in with your Bloud account. Installing it brings the chat server with it. (#31)
+- The agent answers a private chat message even when the chat app encrypts it. It used to join the room and stay silent. (#31)
+- The agent's chat account is named `bloud bot`, so it does not carry the name the chat server gives every new account. (#31)
+- Only the accounts with the Bloud admin grant can give the agent orders in chat. Bloud reads that grant from the identity provider, and a message from anyone else gets no answer. (#30)
 
 ### Fixed
 
-- The agent can list and change the download indexers through Prowlarr. It
-  reported none, and it could not reach the service. (#29)
-- Bloud no longer removes a chat connection you set up by hand when the chat
-  server app is not installed. It deleted the password you typed. (#29)
+- The agent can list and change the download indexers through Prowlarr. It reported none, and it could not reach the service. (#29)
+- Bloud no longer removes a chat connection you set up by hand when the chat server app is not installed. It deleted the password you typed. (#29)
 
 ### Security
 
-- A tool server with no page of its own no longer publishes a sign-in password
-  that nothing can show or use. (#29)
+- A tool server with no page of its own no longer publishes a sign-in password that nothing can show or use. (#29)
 
 ## [v0.2.5] - 2026-10-27
 
