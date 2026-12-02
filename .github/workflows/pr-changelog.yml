@@ -3,11 +3,15 @@
 # The per-pull-request half of the changelog process: every pull request carries
 # a `## Changelog` section, and this job reads it.
 #
-# The section is the only copy of the entry. This repository squash-merges, and
-# the commit body that lands on main is empty, so an entry that is not in the
-# pull request body is not recorded anywhere. `./bloud changelog collect` reads
-# these sections back out of the API when it cuts a release, and a merged pull
+# The section is the only copy of the entry. This repository merge-commits pull
+# requests, and the commit body that lands on main is empty, so an entry that is not
+# in the pull request body is not recorded anywhere. `./bloud changelog collect`
+# reads these sections back out of the API when it cuts a release, and a merged pull
 # request with no section stops that run.
+#
+# A release pull request is not exempt. It carries `n/a`, because it changes what a
+# release says rather than what the product does, and this job cannot tell the two
+# apart without reading the whole changelog.
 #
 # The body arrives in the workflow event payload, so the check needs no API call
 # and no token. It is passed through the environment rather than interpolated

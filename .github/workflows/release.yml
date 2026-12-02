@@ -4,11 +4,27 @@
 # release when the run was started by a `v*` tag push.
 #
 # A release is a semver tag, and its notes are the matching section of
-# CHANGELOG.md. Nothing here writes a placeholder note: `./bloud changelog
-# --notes` exits nonzero when the tag has no section, so a release that would
-# have said "Automated build of the Bloud .deb from <sha>" does not get
-# published at all. The changelog section is committed with the tag, so the tag
-# and its notes are the same change. See docs/operations/releases.md.
+# CHANGELOG.md. Nothing here writes a placeholder note: `./bloud release publish`
+# refuses a version with no section, so a release that would have said
+# "Automated build of the Bloud .deb from <sha>" does not get published at all.
+# The changelog section is committed with the tag, so the tag and its notes are
+# the same change. See docs/operations/releases.md.
+#
+# The tag normally arrives from `release-tag.yml`, which tags the commit a merged
+# release pull request wrote. Pass `version` to this workflow by hand only to
+# finish a tag that was pushed and never published; GitHub release immutability
+# means that is the one case a retry is allowed, because the version is not spent
+# until a release exists.
+#
+# The publish is `./bloud release publish`, the same command an operator runs on
+# a laptop. It was not always so: this workflow used to build, checksum, render
+# notes, and call `gh release create` itself, and the two paths disagreed. The
+# command publishes `install.sh` as an asset and points its notes at
+# `releases/latest/download/install.sh`; the workflow published no `install.sh`
+# and pointed at `raw.githubusercontent.com/.../main/install.sh`. Every release
+# so far came from the command, so the difference was latent, and the first tag
+# this workflow published would have shipped it: a release page whose install line
+# names an asset the release does not carry. There is one path now.
 #
 # A push to main still builds the .deb and keeps it as a workflow artifact. It
 # publishes nothing, so the releases page lists versions rather than every
@@ -30,25 +46,44 @@
 # installed on a stock Debian box.
 #
 # This is not a validation check (those live in validation.yaml and run through
-# ./bloud validate); it produces the artifact a release is cut from. The local
-# equivalent is ./bloud package.
+# ./bloud validate). The local equivalent of a tag run is
+# `./bloud release publish <tag> --yes`, and it is the same command, not a
+# re-implementation of it.
 name: Release
 
 on:
   workflow_dispatch:
+    inputs:
+      version:
+        description: Tag to publish, to finish a tag that has no release (for example v0.2.11)
+        required: false
+        type: string
   push:
     branches:
       - main
     tags:
       - 'v*'
 
-# gh release create needs to write releases and tags.
+# Two runs publishing at once would race on the same release.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+# Only the publish writes. Everything else reads.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   package:
     runs-on: ubuntu-24.04
+    # gh release create needs to write releases, and the tag push writes a ref.
+    permissions:
+      contents: write
+    env:
+      # A release build is not a developer, and the tree must stay clean for the
+      # publish gate. The `prepare` script installs the hooks, so the setting is
+      # here rather than in a step.
+      HUSKY: '0'
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -78,66 +113,43 @@ jobs:
       - name: Build the bloud CLI
         run: npm run cli:build
 
-      # A tag push names the version. Anything else builds an artifact and
-      # publishes nothing, and the version comes from git describe.
+      # A tag push names the version, and so does the `version` input. Anything
+      # else builds an artifact and publishes nothing, and the version comes from
+      # git describe.
       - name: Resolve what this run publishes
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
-            echo "RELEASE_TAG=${GITHUB_REF_NAME}" >> "$GITHUB_ENV"
-            echo "PACKAGE_VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-          else
-            echo "RELEASE_TAG=" >> "$GITHUB_ENV"
-            echo "PACKAGE_VERSION=" >> "$GITHUB_ENV"
+          set -euo pipefail
+          tag="$INPUT_VERSION"
+          if [ -z "$tag" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            tag="$GITHUB_REF_NAME"
           fi
-
-      - name: Package the .deb
-        run: |
-          if [ -n "$PACKAGE_VERSION" ]; then
-            ./bloud package --arch amd64 --version "$PACKAGE_VERSION"
-          else
-            ./bloud package --arch amd64
+          if [ -n "$tag" ] && ! git tag --list "$tag" | grep -qx "$tag"; then
+            echo "::error::$tag is not a tag in this checkout. Fetch tags, or name a version that was actually tagged."
+            exit 1
           fi
-
-      # Kept alongside the release so the raw build is inspectable from the run.
-      - name: Upload the .deb as a workflow artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: bloud-deb
-          path: dist/*.deb
-          if-no-files-found: error
-
-      # The installer verifies the .deb against this. A plain text file rather
-      # than the API's digest field so the check needs no JSON parser.
-      - name: Checksum the .deb
-        run: |
-          cd dist
-          sha256sum *.deb > SHA256SUMS
-          cat SHA256SUMS
-
-      # The changelog section is the release notes. A tag with no section fails
-      # here, before anything is published, rather than publishing a release that
-      # says nothing about what it contains.
-      - name: Render the release notes
-        if: env.RELEASE_TAG != ''
-        run: |
-          ./bloud changelog --notes "$RELEASE_TAG" --out dist/NOTES.md
-          {
-            printf '\n---\n\n'
-            printf 'Install:\n\n'
-            printf '```bash\n'
-            printf 'curl -fsSL https://raw.githubusercontent.com/%s/main/install.sh | sudo sh\n' "$GITHUB_REPOSITORY"
-            printf '```\n\n'
-            printf 'The release carries `SHA256SUMS`, and `install.sh` checks the .deb against it.\n'
-          } >> dist/NOTES.md
-          cat dist/NOTES.md
+          echo "RELEASE_TAG=$tag" >> "$GITHUB_ENV"
 
       - name: Publish the release
         if: env.RELEASE_TAG != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          test -s dist/NOTES.md
-          gh release create "$RELEASE_TAG" dist/*.deb dist/SHA256SUMS \
-            --title "$RELEASE_TAG" \
-            --target "$GITHUB_SHA" \
-            --notes-file dist/NOTES.md
+        run: ./bloud release publish "$RELEASE_TAG" --yes
+
+      # A branch build packages here, because there is no release to publish and
+      # the bytes are still worth keeping. A tag build was packaged by the publish
+      # above, and this step only keeps them.
+      - name: Package the .deb of a branch build
+        if: env.RELEASE_TAG == ''
+        run: ./bloud package --arch amd64
+
+      # Kept alongside the release so the raw build is inspectable from the run,
+      # including when the publish failed and these are the only bytes to read.
+      - name: Upload the .deb as a workflow artifact
+        if: always() && hashFiles('dist/*.deb') != ''
+        uses: actions/upload-artifact@v7
+        with:
+          name: bloud-deb
+          path: dist/*.deb
+          if-no-files-found: error

@@ -40,13 +40,58 @@ its own line when nothing a user sees changes.
 ```
 
 **The pull request body is the only copy of the entry.** This repository
-squash-merges, and the commit body that lands on `main` is empty. An entry that
+merge-commits pull requests, so the subject that lands on `main` names the pull
+request and its body is empty. An entry that
 is not in the pull request body is recorded nowhere, and the release notes then
 omit the change. That is why the check is a build failure rather than advice.
 
 ## Cutting a release
 
-One command, on `main`, with the pull requests you want already merged:
+A release is cut on GitHub, and merging its pull request is the approval. Open the
+**Cut release** workflow, choose the bump, and run it:
+
+```bash
+gh workflow run cut-release.yml -f bump=minor
+```
+
+That run gathers the entries from the `## Changelog` sections of the pull requests
+merged since the last tag, commits `release: v0.2.11` on a `release/v0.2.11`
+branch, and opens a pull request whose body is the release notes. Read that body,
+then merge it. Nothing is tagged and nothing is published until you do.
+
+Merging it runs the rest, in this order:
+
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `release-tag.yml` | the merge touches `CHANGELOG.md` | tags the commit that wrote the section, then pushes the tag |
+| `release.yml` | the tag push | runs `./bloud release publish`, which builds the `.deb` for `linux/amd64`, writes `SHA256SUMS` and the notes, and uploads them |
+
+**The release must arrive as a pull request.** A repository ruleset requires every
+change to `main` to come through one, and it names no bypass actor, so no workflow
+may commit the section to `main` directly. An earlier run pushed
+`HEAD:refs/heads/main` together with its tag, and GitHub refused the pair:
+
+```text
+remote: error: GH013: Repository rule violations found for refs/heads/main.
+remote: - Changes must be made through a pull request.
+ ! [remote rejected] HEAD -> main (push declined due to repository rule violations)
+ ! [remote rejected] v0.2.11 -> v0.2.11 (atomic transaction failed)
+```
+
+`--atomic` rolled the tag back with the commit, so the version was never spent and
+the next run cut it again. Tags sit outside that ruleset, which is why
+`release-tag.yml` may push one and `cut-release.yml` may not.
+
+The release pull request runs no validation of its own, and none is wanted. Its
+diff is `CHANGELOG.md` alone, and every line of it was checked when the pull
+request it came from merged. Give its body a `## Changelog` section of `n/a`,
+because the per-pull-request check reads every body and does not know what a
+release pull request is.
+
+### From a laptop
+
+The same steps stay available as one command, on `main`, with the pull requests you
+want already merged:
 
 ```bash
 ./bloud release publish --yes
@@ -59,6 +104,12 @@ sections of the pull requests merged since the last tag, commits
 runs the gate first, so a dirty tree, a pull request with no Changelog section,
 a missing `gh` login, a release that already exists, and the wrong architecture
 all fail before anything is built or uploaded.
+
+**The laptop path is second class now, and only in one way.** It publishes a real
+release, and it pushes the tag, which the ruleset allows. It cannot push its own
+`release: v...` commit to `main`, because that commit would have to arrive as a
+pull request. The release then exists on a tag whose commit is on one laptop. Open
+the release PR for that version instead, or use the workflow path from the start.
 
 | Flag | What it changes |
 |---|---|
@@ -91,7 +142,22 @@ assets to the release on it.
 
 The tag is pushed before the assets, so a failed upload leaves a tag you can retry
 against. The branch is not pushed: `git push origin main` stays a separate act, so
-the commit a release names reaches the remote when you decide it does.
+the commit a release names reaches the remote when you decide it does. Under the
+ruleset that separate act is a pull request, which is what makes the workflow path
+the normal one.
+
+### Finishing a tag that has no release
+
+A tag can be pushed and never published, when the build fails after the tag push or
+the runner dies. That version is not spent: GitHub reserves a tag name only once an
+immutable release exists. Finish the owed tag rather than cutting past it:
+
+```bash
+gh workflow run release.yml -f version=v0.2.11
+```
+
+`cut-release.yml` refuses to cut a new version while the newest tag has no release,
+so a half-finished release stops the next one instead of hiding it.
 
 ### The package architecture is amd64
 
@@ -151,14 +217,24 @@ It is not an edit to an old pull request.
 
 ## Publishing
 
-No pipeline publishes a release. The machine that ran `./bloud validate --tier pr`
-builds and uploads it, because a release is a decision made twice a month rather
-than an event to react to.
+A tag publishes a release, and the tag comes from a merged release pull request.
+The build and the upload run on `ubuntu-24.04`, so the release machine is the same
+amd64 machine for every release and for every person who cuts one.
 
 The source and its releases are one repository, `bloud-os/bloud` on GitHub. It
 carries the branches, the pull requests, the reviews, the tags that name a
 version, and one release per version with the `.deb`, `install.sh`,
 `SHA256SUMS`, and the notes.
+
+`release.yml` publishes by running `./bloud release publish`, the same command the
+laptop path runs. It did not always: the workflow used to build, checksum, render
+notes, and call `gh release create` on its own, and the two paths disagreed about
+what a release carries. The command publishes `install.sh` as an asset and points
+its notes at `releases/latest/download/install.sh`. The workflow published no
+`install.sh` and pointed at `raw.githubusercontent.com/.../main/install.sh`, so the
+first tag it published would have shipped an install line naming an asset the
+release did not carry. Every release so far came from the command, so nothing
+published was wrong. There is one path now.
 
 `./bloud release publish` runs these steps, and prints them as a plan when you
 leave `--yes` off:
@@ -221,7 +297,7 @@ on 2026-10-28, and it is why the gate refuses one instead of warning. See
 |---|---|---|
 | `./bloud changelog --check-pr -` | By hand, on the pull request body before it merges | A pull request with no Changelog section, a section left as the template left it, a bullet with no category. |
 | `./bloud changelog --check` | The fast validation tier, so on every `./bloud validate` run | A section with no entries, releases out of order, a line the parser cannot read, and a `v*` tag with no section. |
-| `./bloud release check` | By hand, before the publish | A missing tag, a section that renders nothing, a dirty tree, a missing `gh` login, and a tag that is already published. |
+| `./bloud release check` | By hand, before a laptop publish. `release publish --yes` runs the same gate in CI before it uploads. | A missing tag, a section that renders nothing, a dirty tree, a missing `gh` login, and a tag that is already published. |
 
 `--check` is the one that closes the old gap. Before this process,
 `.github/workflows/release.yml` wrote this note on every release:

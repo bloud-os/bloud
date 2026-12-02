@@ -108,9 +108,10 @@ relationships working.
 
 Go modules are linked by `replace` directives (host-agent ↔ apps, host-agent ↔ pkg, apps ↔ pkg). CI: GitHub Actions
 (`.github/`), Go 1.25 / Node 22. The gate is local: `./bloud validate --tier pr` runs every check those
-workflows ran. Releases are local too: `./bloud release publish --yes` cuts the version and its changelog
-section, builds the `.deb`, pushes the tag, and uploads the release, because no pipeline publishes one any
-more (see [docs/operations/releases.md](docs/operations/releases.md)). The repository lives at
+workflows ran. Releases are cut on GitHub too: the **Cut release** workflow opens a release pull
+request, and merging it tags and publishes the release, because a ruleset will not
+let a workflow commit to `main` any other way (see
+[docs/operations/releases.md](docs/operations/releases.md)). The repository lives at
 [`github.com/bloud-os/bloud`](https://github.com/bloud-os/bloud).
 
 **The published `.deb` is `linux/amd64`, whatever machine runs the publish.**
@@ -306,7 +307,7 @@ co-author stays allowed.
 **A pull request body must carry a `## Changelog` section.** The template at
 `.github/PULL_REQUEST_TEMPLATE.md` asks for it, and `./bloud changelog --check-pr
 <file>` checks a body against it. Check the body before you open the pull request,
-because a squash merge leaves the commit body on `main` empty and a missing section
+because the merge commit that lands on `main` carries an empty body and a missing section
 loses the entry from the release notes. Use one bullet per user-visible change, and
 start each one with a category from `Added`, `Changed`, `Deprecated`, `Removed`,
 `Fixed`, or `Security` followed by a colon. The text after the colon is a sentence:
@@ -340,15 +341,22 @@ fast tier runs, is a different check: it confirms a release can be published fro
 
 ## Cutting a release
 
-`./bloud release publish --yes` cuts the next patch, gathers its notes from the
-merged pull requests, commits `release: vX.Y.Z`, tags it, builds the `linux/amd64`
-`.deb`, and uploads it. It pushes no ref: `git push origin main vX.Y.Z` is a
-separate act.
+Run the **Cut release** workflow: `gh workflow run cut-release.yml -f bump=minor`.
+It gathers its notes from the merged pull requests, commits `release: vX.Y.Z` on a
+`release/vX.Y.Z` branch, and opens a pull request whose body is the release notes.
+Merging that pull request is the approval. `release-tag.yml` then tags the commit
+that wrote the section, and `release.yml` builds the `linux/amd64` `.deb` and
+uploads the release by running `./bloud release publish`.
+
+**A release cannot be committed to `main` directly.** A repository ruleset requires
+every change to `main` to arrive as a pull request and names no bypass actor, so a
+`GITHUB_TOKEN` push to `main` is refused with GH013. Tags sit outside that ruleset,
+which is why the tag push is a separate workflow and not a step in the first one.
 
 [`docs/operations/releases.md`](docs/operations/releases.md) is the process and
-each step's failure. Two of them cost a first attempt: this repository does not
-squash-merge, so `changelog collect` finds no pull-request number and refuses to cut
-a section, and once you hand-write that section you must name the version
+each step's failure. Two of them cost a first attempt: one merged pull request with
+no usable `## Changelog` section stops `changelog collect` and names each one, and
+once you hand-write a section you must name the version
 (`./bloud release publish vX.Y.Z --yes`) or the auto-bump cuts a second one. Run
 `./bloud release check vX.Y.Z` first: the same gate, no writes.
 

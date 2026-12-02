@@ -1,0 +1,107 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Tag release: turn a merged release pull request into a tag.
+#
+# A release pull request adds a `## [vX.Y.Z]` section to CHANGELOG.md and nothing
+# else. When that pull request merges, this workflow finds the commit that added
+# the section, tags it, and pushes the tag. The tag is the release decision, and
+# pushing it is what starts `release.yml`, which builds the `.deb` and publishes
+# the release on that tag.
+#
+# The tag points at the commit that wrote the section, not at the merge commit.
+# That commit carries the section and nothing else, so the release names exactly
+# the change a person read and approved, and a later commit that merged behind it
+# cannot join the release by arriving late.
+#
+# Tags are outside the repository ruleset, which covers only the default branch,
+# so this push is allowed. A direct push to main is not, which is why the tag
+# cannot be pushed from the workflow that cuts the section.
+#
+# The run is idempotent: a version that already has a tag is left alone, so a
+# re-run changes nothing and a re-run after a failed publish changes nothing
+# either. Publish the owed tag from the Release workflow.
+#
+# See docs/operations/releases.md.
+name: Tag release
+
+on:
+  push:
+    branches:
+      - main
+    # Only a commit that edits the changelog can be a release commit. This keeps
+    # the workflow off every ordinary merge to main.
+    paths:
+      - CHANGELOG.md
+
+# One tag at a time, and never cancel one that may already have pushed.
+concurrency:
+  group: release-tag
+  cancel-in-progress: false
+
+permissions:
+  # The tag.
+  contents: write
+
+jobs:
+  tag:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      # Full history and tags: the run reads the newest tag to check the order,
+      # and it needs the tag it pushes to be a real ref.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.25'
+          cache-dependency-path: cli/go.sum
+
+      # One Go build, and the same parser that writes the release notes decides
+      # what the newest version is. A grep here would be a second reader of the
+      # file, and the two would drift.
+      - name: Build the bloud CLI
+        run: npm run cli:build
+
+      - name: Tag the release commit
+        run: |
+          set -euo pipefail
+          version=$(./bloud changelog | awk '/^## \[v[0-9]/{sub(/^## \[/, ""); sub(/\].*/, ""); print; exit}')
+          if [ -z "$version" ]; then
+            echo "::error::CHANGELOG.md has no version heading this run can read"
+            exit 1
+          fi
+          if git tag --list "$version" | grep -qx "$version"; then
+            echo "$version is already tagged. Nothing to do."
+            exit 0
+          fi
+          newest=$(git tag --sort=-v:refname --list 'v[0-9]*' | head -n1)
+          if [ -n "$newest" ] && \
+             [ "$(printf '%s\n%s\n' "$newest" "$version" | sort -V | tail -n1)" != "$version" ]; then
+            echo "::error::$version is not newer than $newest. Releases go newest first; a section out of order is a changelog mistake, not a release."
+            exit 1
+          fi
+          # The commit that added the heading, which is the release commit. A
+          # merge does not show for a path unless it changed it itself, so this
+          # names the branch commit for a merge and the squash commit for a
+          # squash, and both are right.
+          commit=$(git log -S"## [$version]" --format=%H -- CHANGELOG.md | tail -n1)
+          if [ -z "$commit" ]; then
+            echo "::error::no commit in this history added the $version section"
+            exit 1
+          fi
+          if ! git merge-base --is-ancestor "$commit" HEAD; then
+            echo "::error::$commit is not on main, so it cannot be tagged as a release"
+            exit 1
+          fi
+          git config user.name "$GITHUB_ACTOR"
+          git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+          git tag "$version" "$commit"
+          git push --quiet origin "$version"
+          {
+            printf 'Tagged %s at %s\n\n' "$version" "$(git rev-parse --short "$commit")"
+            printf 'The Release workflow publishes it now.\n'
+          } >> "$GITHUB_STEP_SUMMARY"

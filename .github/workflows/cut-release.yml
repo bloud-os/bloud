@@ -1,14 +1,25 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Cut release: the manual release button. One run raises the version, writes its
-# CHANGELOG.md section from the merged pull requests, commits that section and
-# tags it, then builds the linux/amd64 .deb and publishes it. The local
-# equivalent is `./bloud release publish --bump minor --yes` on main.
+# Cut release: open a release pull request. One run raises the version and writes
+# its CHANGELOG.md section from the merged pull requests, then puts that section
+# on a branch and opens a pull request. Nothing is tagged and nothing is published
+# here.
 #
-# The release commit and tag go to the repository before anything is published,
-# because a release is a ref and a tag with no release is a release still owed. A
-# run that stops after the push therefore leaves a version to finish, not a
-# reason to raise the next one, and the next run finishes that tag.
+# The pull request is the release decision, and merging it is the approval. A
+# ruleset requires every change to main to arrive through a pull request, so this
+# workflow cannot commit to main itself: an earlier run pushed `HEAD:refs/heads/main`
+# and GitHub refused it with GH013, "Changes must be made through a pull request",
+# and `--atomic` rolled the tag back with it. The version was lost and had to be
+# cut again. See docs/operations/releases.md.
+#
+# Merging that pull request hands the release to two other workflows.
+# `release-tag.yml` tags the commit that added the section, and `release.yml`
+# builds the `.deb` and publishes the release on that tag.
+#
+# The release pull request runs no validation of its own. A pull request opened
+# with `GITHUB_TOKEN` starts no `pull_request` workflows, and none is wanted: the
+# diff is CHANGELOG.md alone, and every line of it was checked when the pull
+# request it came from merged.
 #
 # See docs/operations/releases.md.
 name: Cut release
@@ -27,31 +38,31 @@ on:
 
 # One cut at a time. Two runs read the same newest tag and would raise the same
 # version twice, and a queued run must wait rather than cancel a run that may
-# already have pushed its tag.
+# already have pushed its branch.
 concurrency:
   group: cut-release
   cancel-in-progress: false
 
 permissions:
-  # The release commit, the tag, and the release itself.
+  # The release branch.
   contents: write
-  # `collect` reads each merged pull-request body for its Changelog section.
-  pull-requests: read
+  # The release pull request.
+  pull-requests: write
 
 jobs:
   cut:
     runs-on: ubuntu-24.04
-    # A build, a web bundle, and an upload: minutes, not hours. A wedged step
-    # should stop rather than hold a runner to the default.
+    # A build and a push: minutes, not hours. A wedged step should stop rather
+    # than hold a runner to the default.
     timeout-minutes: 30
     env:
       # This job is not a developer. Its one commit is the changelog section the
-      # gate below checks, so the pre-push hook would repeat that over the same
+      # gate below checks, so the pre-commit hook would repeat that over the same
       # bytes. The `prepare` script installs the hooks, so the setting is here.
       HUSKY: '0'
     steps:
       # Full history and tags: `collect` reads commit subjects back to the newest
-      # tag, and the release needs the tag it pushes.
+      # tag, and the run reads the newest tag to name the next one.
       - name: Checkout
         uses: actions/checkout@v7
         with:
@@ -78,11 +89,48 @@ jobs:
       - name: Build the bloud CLI
         run: npm run cli:build
 
-      - name: Cut the next version, or find the one to finish
+      - name: Cut the next version
         id: cut
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           BUMP: ${{ inputs.bump }}
+        run: |
+          set -euo pipefail
+          newest=$(git tag --sort=-v:refname --list 'v[0-9]*' | head -n1)
+          # A tag with no release is a release still owed, and cutting a second
+          # version on top of it hides the first. Publish the owed tag from the
+          # Release workflow instead of raising past it.
+          if [ -n "$newest" ] && ! gh release view "$newest" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "::error::$newest is tagged and has no published release. Run the Release workflow with version=$newest to finish it. Do not cut a new version over a release still owed."
+            exit 1
+          fi
+          ./bloud changelog collect --bump "$BUMP"
+          # The newest section the CLI just wrote names the version this run
+          # proposes. `exit` in awk reads the heading and stops, so nothing
+          # here depends on a reader closing the pipe first.
+          version=$(./bloud changelog | awk '/^## \[v[0-9]/{sub(/^## \[/, ""); sub(/\].*/, ""); print; exit}')
+          if [ -z "$version" ]; then
+            echo "::error::the section this run cut has no version heading it can read"
+            exit 1
+          fi
+          if git ls-remote --exit-code --heads origin "release/$version" >/dev/null 2>&1; then
+            echo "::error::release/$version already exists on origin. Close that pull request, or publish the version it cut, before cutting it again."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The notes are the release text, and a section that renders nothing must
+      # never reach a pull request someone might merge. `release check` cannot run
+      # here: its gate reads a tag, and the tag comes later, from the merge.
+      - name: Render the release notes
+        id: notes
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          ./bloud changelog --notes "${{ steps.cut.outputs.version }}" --out dist/NOTES.md
+          test -s dist/NOTES.md
+
+      - name: Commit the section on a release branch
         run: |
           set -euo pipefail
           # The commit names the person who ran the workflow, who is also the
@@ -90,44 +138,26 @@ jobs:
           # account, and a release commit that names nobody is one nobody owns.
           git config user.name "$GITHUB_ACTOR"
           git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
-          newest=$(git tag --sort=-v:refname --list 'v[0-9]*' | head -n1)
-          if [ -n "$newest" ] && ! gh release view "$newest" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "Finishing $newest: it is tagged and it has no published release."
-            echo "version=$newest" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          ./bloud changelog collect --bump "$BUMP"
-          # The newest section the CLI just wrote names the version this run
-          # publishes. `exit` in awk reads the heading and stops, so nothing
-          # here depends on a reader closing the pipe first.
-          version=$(./bloud changelog | awk '/^## \[v[0-9]/{sub(/^## \[/, ""); sub(/\].*/, ""); print; exit}')
-          if [ -z "$version" ]; then
-            echo "::error::the section this run cut has no version heading it can read"
-            exit 1
-          fi
+          git switch -c "release/${{ steps.cut.outputs.version }}"
           git add CHANGELOG.md
-          git commit --quiet -m "release: $version"
-          git tag "$version"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          git commit --quiet -m "release: ${{ steps.cut.outputs.version }}"
+          git push --quiet origin "HEAD:refs/heads/release/${{ steps.cut.outputs.version }}"
 
-      # The gate reads the tag and the section this run just made. A failure here
-      # has pushed nothing, so the repository is untouched.
-      - name: Check the release gate
+      - name: Open the release pull request
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./bloud release check "${{ steps.cut.outputs.version }}"
-
-      - name: Push the release commit and tag
+          VERSION: ${{ steps.cut.outputs.version }}
         run: |
           set -euo pipefail
-          branch=$(git rev-parse --abbrev-ref HEAD)
-          if [ "$branch" != "main" ]; then
-            echo "::error::this run checked out $branch, and the release commit belongs on main"
-            exit 1
-          fi
-          git push --atomic origin "HEAD:refs/heads/main" "${{ steps.cut.outputs.version }}"
-
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: ./bloud release publish "${{ steps.cut.outputs.version }}" --yes
+          {
+            printf '## Changelog\n\nn/a\n\n'
+            printf '## Release %s\n\n' "$VERSION"
+            printf 'Merging this pull request publishes the release. `release-tag.yml` tags the commit that adds this section, and the Release workflow builds the `.deb` and publishes it on that tag.\n\n'
+            printf 'The entries below are the release notes, gathered from the `## Changelog` sections of the pull requests merged since the last tag.\n\n'
+            cat dist/NOTES.md
+          } > dist/PR_BODY.md
+          gh pr create \
+            --base main \
+            --head "release/$VERSION" \
+            --title "release: $VERSION" \
+            --body-file dist/PR_BODY.md
