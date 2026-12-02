@@ -56,15 +56,41 @@ gh workflow run cut-release.yml -f bump=minor
 
 That run gathers the entries from the `## Changelog` sections of the pull requests
 merged since the last tag, commits `release: v0.2.11` on a `release/v0.2.11`
-branch, and opens a pull request whose body is the release notes. Read that body,
-then merge it. Nothing is tagged and nothing is published until you do.
+branch, pushes it, and prints the command that opens the pull request. Run that
+command, read the body, then merge it. Nothing is tagged and nothing is published
+until you do.
+
+**GitHub does not let Actions open the pull request, and that setting stays off on
+purpose.** `Settings → Actions → General → Allow GitHub Actions to create and
+approve pull requests` is off, and a run that calls `gh pr create` fails with
+`GitHub Actions is not permitted to create or approve pull requests`. With
+`required_approving_review_count` at 0, a workflow that could open a pull request
+could also merge one, and `main` would stop needing a person. The trade is one
+command, and the job summary prints it with the version filled in:
+
+```bash
+git fetch origin release/v0.2.11 && git switch release/v0.2.11
+./bloud changelog --notes v0.2.11 --out /tmp/notes.md
+printf '## Changelog\n\nn/a\n\n## Release v0.2.11\n\n' | cat - /tmp/notes.md > /tmp/body.md
+gh pr create --base main --head release/v0.2.11 --title "release: v0.2.11" --body-file /tmp/body.md
+```
+
+If the run is re-run after its branch exists, it stops and prints the same
+`gh pr create` line rather than cutting the version twice.
 
 Merging it runs the rest, in this order:
 
 | Workflow | Trigger | What it does |
 |---|---|---|
-| `release-tag.yml` | the merge touches `CHANGELOG.md` | tags the commit that wrote the section, then pushes the tag |
-| `release.yml` | the tag push | runs `./bloud release publish`, which builds the `.deb` for `linux/amd64`, writes `SHA256SUMS` and the notes, and uploads them |
+| `release-publish.yml` | the merge touches `CHANGELOG.md` | tags the commit that wrote the section, then runs `./bloud release publish`, which builds the `.deb` for `linux/amd64`, writes `SHA256SUMS` and the notes, and uploads them |
+| `release.yml` | every push to `main` | builds the `.deb` and keeps it as a workflow artifact, and publishes nothing |
+
+**The tag and the publish are one workflow, because a tag a workflow pushes starts
+nothing.** GitHub fires no workflow for an event created with `GITHUB_TOKEN`. An
+earlier shape split the two: one workflow pushed the tag and a tag push started the
+publish. On 2026-12-02 the merge tagged `v0.2.11` and published nothing, and every
+run reported success. The tag had to be published by hand, which is what the
+`version` input below is for.
 
 **The release must arrive as a pull request.** A repository ruleset requires every
 change to `main` to come through one, and it names no bypass actor, so no workflow
@@ -80,13 +106,13 @@ remote: - Changes must be made through a pull request.
 
 `--atomic` rolled the tag back with the commit, so the version was never spent and
 the next run cut it again. Tags sit outside that ruleset, which is why
-`release-tag.yml` may push one and `cut-release.yml` may not.
+`release-publish.yml` may push one and `cut-release.yml` may not.
 
 The release pull request runs no validation of its own, and none is wanted. Its
 diff is `CHANGELOG.md` alone, and every line of it was checked when the pull
 request it came from merged. Give its body a `## Changelog` section of `n/a`,
 because the per-pull-request check reads every body and does not know what a
-release pull request is.
+release pull request is. The command above writes that section for you.
 
 ### From a laptop
 
@@ -153,7 +179,7 @@ the runner dies. That version is not spent: GitHub reserves a tag name only once
 immutable release exists. Finish the owed tag rather than cutting past it:
 
 ```bash
-gh workflow run release.yml -f version=v0.2.11
+gh workflow run release-publish.yml -f version=v0.2.11
 ```
 
 `cut-release.yml` refuses to cut a new version while the newest tag has no release,
@@ -226,15 +252,16 @@ carries the branches, the pull requests, the reviews, the tags that name a
 version, and one release per version with the `.deb`, `install.sh`,
 `SHA256SUMS`, and the notes.
 
-`release.yml` publishes by running `./bloud release publish`, the same command the
+`release-publish.yml` publishes by running `./bloud release publish`, the same command the
 laptop path runs. It did not always: the workflow used to build, checksum, render
 notes, and call `gh release create` on its own, and the two paths disagreed about
 what a release carries. The command publishes `install.sh` as an asset and points
 its notes at `releases/latest/download/install.sh`. The workflow published no
 `install.sh` and pointed at `raw.githubusercontent.com/.../main/install.sh`, so the
 first tag it published would have shipped an install line naming an asset the
-release did not carry. Every release so far came from the command, so nothing
-published was wrong. There is one path now.
+release did not carry. Every release up to `v0.2.10` came from the command, so
+nothing published was wrong. `v0.2.11` was the first release the workflow published,
+and it carries `install.sh`. There is one path now.
 
 `./bloud release publish` runs these steps, and prints them as a plan when you
 leave `--yes` off:

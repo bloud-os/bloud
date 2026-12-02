@@ -1,0 +1,165 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Publish release: turn a merged release pull request into a published release.
+#
+# A release pull request adds a `## [vX.Y.Z]` section to CHANGELOG.md and nothing
+# else. When it merges, this workflow tags the commit that wrote the section and
+# publishes the release on that tag by running `./bloud release publish`, the same
+# command an operator runs on a laptop.
+#
+# **The tag and the publish are one workflow because a tag pushed by a workflow
+# starts nothing.** GitHub fires no workflow for an event created with
+# `GITHUB_TOKEN`. The split this replaces had `release-tag.yml` push the tag and a
+# tag push start the publish, so on 2026-12-02 the merge tagged `v0.2.11` and
+# published nothing, and the run reported success. Tags sit outside the repository
+# ruleset, so this workflow may still push one. It may not use that push as a
+# trigger.
+#
+# The tag points at the commit that wrote the section, not at the merge commit, so a
+# commit that merges behind the release cannot join it by arriving late.
+#
+# Pass `version` to publish a tag that exists and has no release. That version is
+# not spent, because GitHub reserves a tag name only once an immutable release
+# exists.
+#
+# See docs/operations/releases.md.
+name: Publish release
+
+on:
+  push:
+    branches:
+      - main
+    # Only a commit that edits the changelog can be a release commit. This keeps
+    # the workflow off every ordinary merge to main.
+    paths:
+      - CHANGELOG.md
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Tag to publish, to finish a tag that has no release (for example v0.2.11)
+        required: false
+        type: string
+
+# One publish at a time, and never cancel one that may already have pushed its tag.
+concurrency:
+  group: release-publish
+  cancel-in-progress: false
+
+permissions:
+  # The tag, and the release.
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    # A build, a web bundle, and an upload: minutes, not hours.
+    timeout-minutes: 30
+    env:
+      # A release build is not a developer, and the tree must stay clean for the
+      # publish gate. The `prepare` script installs the hooks, so the setting is
+      # here rather than in a step.
+      HUSKY: '0'
+    steps:
+      # Full history and tags: the run reads the newest tag to check the order,
+      # finds the commit that wrote a section, and needs the tag it pushes.
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.25'
+          cache-dependency-path: |
+            services/host-agent/go.sum
+            apps/go.sum
+            cli/go.sum
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The same parser that writes the release notes decides what the newest
+      # version is. A grep here would be a second reader of the file, and the two
+      # would drift.
+      - name: Build the bloud CLI
+        run: npm run cli:build
+
+      - name: Resolve the version this run publishes
+        id: version
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          version="$INPUT_VERSION"
+          if [ -z "$version" ]; then
+            version=$(./bloud changelog | awk '/^## \[v[0-9]/{sub(/^## \[/, ""); sub(/\].*/, ""); print; exit}')
+            if [ -z "$version" ]; then
+              echo "::error::CHANGELOG.md has no version heading this run can read"
+              exit 1
+            fi
+          fi
+          if gh release view "$version" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$version is already published. Nothing to do." | tee "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          if git tag --list "$version" | grep -qx "$version"; then
+            echo "$version is tagged and unpublished, so this run finishes it."
+          elif [ -n "$INPUT_VERSION" ]; then
+            echo "::error::$version is not a tag in this checkout. Name a version that was actually tagged."
+            exit 1
+          else
+            newest=$(git tag --sort=-v:refname --list 'v[0-9]*' | head -n1)
+            if [ -n "$newest" ] && \
+               [ "$(printf '%s\n%s\n' "$newest" "$version" | sort -V | tail -n1)" != "$version" ]; then
+              echo "::error::$version is not newer than $newest. Releases go newest first; a section out of order is a changelog mistake, not a release."
+              exit 1
+            fi
+            # The commit that added the heading, which is the release commit. A
+            # merge does not show for a path unless it changed it itself, so this
+            # names the branch commit for a merge and the squash commit for a
+            # squash, and both are right.
+            commit=$(git log -S"## [$version]" --format=%H -- CHANGELOG.md | tail -n1)
+            if [ -z "$commit" ]; then
+              echo "::error::no commit in this history added the $version section"
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor "$commit" HEAD; then
+              echo "::error::$commit is not on main, so it cannot be tagged as a release"
+              exit 1
+            fi
+            git config user.name "$GITHUB_ACTOR"
+            git config user.email "${GITHUB_ACTOR}@users.noreply.github.com"
+            git tag "$version" "$commit"
+            git push --quiet origin "$version"
+            echo "Tagged $version at $(git rev-parse --short "$commit")."
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      # The gate inside this command refuses a version with no notes, a tree that
+      # is not clean, and a release that already exists, before it builds anything.
+      - name: Publish the release
+        if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./bloud release publish "${{ steps.version.outputs.version }}" --yes
+
+      - name: Summarize
+        if: steps.version.outputs.version != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          {
+            printf 'Published %s\n\n' "$VERSION"
+            printf 'Assets:\n\n'
+            gh release view "$VERSION" --repo "$GITHUB_REPOSITORY" \
+              --json assets --jq '.assets[].name' | sed 's/^/- /'
+          } >> "$GITHUB_STEP_SUMMARY"
