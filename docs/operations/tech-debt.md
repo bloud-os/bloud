@@ -109,6 +109,14 @@ Found while cutting `v0.5.0`, the first release the changelog process produced.
 |---|---|---|---|
 | 37 | `changelog collect` rewrites the whole `CHANGELOG.md`, and the renderer keeps one entry as one line. The parser joins an indented continuation line into the entry above it, and `changelogRelease.markdown` writes each entry as a single bullet, so one run reflows every hand-wrapped entry in every older section. The `v0.5.0` run reflowed the five wrapped bullets of the `v0.0.0` baseline, and the same diff returns on every later run. The document stays valid and `--check` passes, so the cost is review noise in a release commit, not a broken release. Repaying it means one of two: keep the source line breaks on an entry, or state in [`releases.md`](releases.md) that one line per entry is the canonical form and wrap nothing by hand | P3 | `cli/changelog_md.go` `continuation`, `changelogRelease.markdown`, `renderChangelog`; `cli/changelog.go` `runChangelogCollect` |
 
+## Release-tag debt (2026-12-02)
+
+Found while cutting `v0.2.11`, the first release the CI process produced.
+
+| # | Item | Sev | Evidence |
+|---|---|---|---|
+| 64 | Four release tags on the remote point at one commit that carries none of their work. `v0.2.7`, `v0.2.8`, `v0.2.9`, and `v0.2.10` all resolve to `f8db86e5` ("Update README.md", 2026-10-27), which is before the source import. A local clone holds `v0.2.10` at `56b62581` ("release: v0.2.10"), so the clone and the remote disagree and `git fetch --tags` refuses to reconcile them: `! [rejected] v0.2.10 -> v0.2.10 (would clobber existing tag)`. Two consequences. `git checkout v0.2.9` cannot tell you what `v0.2.9` shipped, because four releases name one pre-import commit. And `changelog collect` takes its starting point from the newest tag, so it started at the 2026-10-27 commit rather than at the real `v0.2.10` commit; the `v0.2.11` section it cut was still correct, because every pull request it gathered had merged after both candidates. **This one cannot be paid, only recorded.** Each of the four has a published release, and release immutability locks the tag of a published release to its commit, so none of the four can be moved or deleted. Cutting a tag at a real commit self-heals the going-forward case, which `v0.2.11` did at `c585e91c`, so the debt is bounded at four versions and does not grow. What is left to do is say so where a reader will look: `releases.md` should record that `v0.2.7` through `v0.2.10` do not identify their own commits | P4 | `git ls-remote origin 'refs/tags/v*'`; `cli/changelog_collect.go` `newestVersionTag`; [`releases.md`](releases.md) |
+
 ## Reliability review (2026-10-19)
 
 Source: [`docs/reviews/2026-10-19-reliability.md`](../reviews/2026-10-19-reliability.md).

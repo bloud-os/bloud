@@ -241,6 +241,17 @@ history, and a pull request merged before that rule has no section to contribute
 `collect` names each one and changes nothing, so the fix is the `--since` ref.
 It is not an edit to an old pull request.
 
+### Four tags do not name their own release
+
+`v0.2.7`, `v0.2.8`, `v0.2.9`, and `v0.2.10` all point at `f8db86e5` on the remote,
+a "Update README.md" commit from before the source import. Each has a published
+release, so `git checkout v0.2.9` cannot tell you what `v0.2.9` shipped, and
+`collect` starts at the 2026-10-27 commit rather than at the real `v0.2.10` commit. The
+tags cannot be moved: release immutability locks the tag of a published release to
+its commit. Item 64 of [the debt ledger](tech-debt.md#release-tag-debt-2026-12-02)
+records it. `v0.2.11` is tagged at a real commit, so nothing after it inherits the
+problem.
+
 ## Publishing
 
 A tag publishes a release, and the tag comes from a merged release pull request.
