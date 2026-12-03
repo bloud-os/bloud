@@ -108,9 +108,10 @@ relationships working.
 
 Go modules are linked by `replace` directives (host-agent ↔ apps, host-agent ↔ pkg, apps ↔ pkg). CI: GitHub Actions
 (`.github/`), Go 1.25 / Node 22. The gate is local: `./bloud validate --tier pr` runs every check those
-workflows ran. Releases are cut on GitHub too: the **Cut release** workflow opens a release pull
-request, and merging it tags and publishes the release, because a ruleset will not
-let a workflow commit to `main` any other way (see
+workflows ran. Releases are cut on GitHub too: the **Cut release** workflow cuts a
+release section onto a branch, and merging the pull request for it tags and publishes
+the release, because a ruleset will not let a workflow commit to `main` any other
+way (see
 [docs/operations/releases.md](docs/operations/releases.md)). The repository lives at
 [`github.com/bloud-os/bloud`](https://github.com/bloud-os/bloud).
 
@@ -343,10 +344,15 @@ fast tier runs, is a different check: it confirms a release can be published fro
 
 Run the **Cut release** workflow: `gh workflow run cut-release.yml -f bump=minor`.
 It gathers its notes from the merged pull requests, commits `release: vX.Y.Z` on a
-`release/vX.Y.Z` branch, and opens a pull request whose body is the release notes.
-Merging that pull request is the approval. `release-tag.yml` then tags the commit
-that wrote the section, and `release.yml` builds the `linux/amd64` `.deb` and
-uploads the release by running `./bloud release publish`.
+`release/vX.Y.Z` branch, pushes it, and prints the command that opens the pull
+request. GitHub refuses to let Actions open one, and that setting stays off on
+purpose: with `required_approving_review_count` at 0, a workflow that could open a
+pull request could also merge one. Merging that pull request is the approval.
+`release-publish.yml` then tags the commit
+that wrote the section and uploads the release by running `./bloud release publish`
+with the `linux/amd64` `.deb`. Tag and publish stay in that one workflow on purpose:
+a tag pushed by a workflow starts no workflow, because GitHub fires nothing for an
+event created with `GITHUB_TOKEN`.
 
 **A release cannot be committed to `main` directly.** A repository ruleset requires
 every change to `main` to arrive as a pull request and names no bypass actor, so a

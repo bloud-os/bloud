@@ -1,25 +1,34 @@
 # SPDX-License-Identifier: AGPL-3.0-only
 #
-# Cut release: open a release pull request. One run raises the version and writes
-# its CHANGELOG.md section from the merged pull requests, then puts that section
-# on a branch and opens a pull request. Nothing is tagged and nothing is published
-# here.
+# Cut release: cut a release section and put it on a branch. One run raises the
+# version and writes its CHANGELOG.md section from the merged pull requests, then
+# commits that section on a branch and pushes it. Nothing is tagged and nothing is
+# published here.
 #
-# The pull request is the release decision, and merging it is the approval. A
-# ruleset requires every change to main to arrive through a pull request, so this
-# workflow cannot commit to main itself: an earlier run pushed `HEAD:refs/heads/main`
-# and GitHub refused it with GH013, "Changes must be made through a pull request",
-# and `--atomic` rolled the tag back with it. The version was lost and had to be
-# cut again. See docs/operations/releases.md.
+# The run stops one step short of opening the pull request, and prints the command
+# that does. GitHub refuses to let Actions open one: the repository setting "Allow
+# GitHub Actions to create and approve pull requests" is off, and it stays off on
+# purpose. With `required_approving_review_count` at 0, a workflow that could open a
+# pull request could also merge it, and main would stop needing a person. Turning
+# that setting on trades the rule for the convenience of one fewer command.
+#
+# So the last step is the operator's, and it is one command block. The run prints
+# it with the version filled in.
 #
 # Merging that pull request hands the release to two other workflows.
 # `release-tag.yml` tags the commit that added the section, and `release.yml`
 # builds the `.deb` and publishes the release on that tag.
 #
+# A ruleset requires every change to main to arrive through a pull request, so this
+# workflow cannot commit to main itself: an earlier run pushed `HEAD:refs/heads/main`
+# and GitHub refused it with GH013, "Changes must be made through a pull request",
+# and `--atomic` rolled the tag back with it. The version was lost and had to be
+# cut again. See docs/operations/releases.md.
+#
 # The release pull request runs no validation of its own. A pull request opened
-# with `GITHUB_TOKEN` starts no `pull_request` workflows, and none is wanted: the
-# diff is CHANGELOG.md alone, and every line of it was checked when the pull
-# request it came from merged.
+# without a real user's credential starts no `pull_request` workflows, and none is
+# wanted: the diff is CHANGELOG.md alone, and every line of it was checked when the
+# pull request it came from merged.
 #
 # See docs/operations/releases.md.
 name: Cut release
@@ -44,10 +53,9 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  # The release branch.
+  # The release branch. Opening the pull request is the operator's step, so this
+  # run asks for no pull-request write at all.
   contents: write
-  # The release pull request.
-  pull-requests: write
 
 jobs:
   cut:
@@ -114,7 +122,9 @@ jobs:
             exit 1
           fi
           if git ls-remote --exit-code --heads origin "release/$version" >/dev/null 2>&1; then
-            echo "::error::release/$version already exists on origin. Close that pull request, or publish the version it cut, before cutting it again."
+            echo "::error::release/$version already exists on origin. Its section is already cut, so open that pull request rather than cutting it again:"
+            echo "    gh pr create --base main --head release/$version --title 'release: $version' --body-file BODY.md"
+            echo "  Or delete the branch and run this workflow again."
             exit 1
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -143,21 +153,24 @@ jobs:
           git commit --quiet -m "release: ${{ steps.cut.outputs.version }}"
           git push --quiet origin "HEAD:refs/heads/release/${{ steps.cut.outputs.version }}"
 
-      - name: Open the release pull request
+      # GitHub refuses a pull request opened by Actions, and that setting stays off
+      # on purpose. So the run ends here with the branch pushed and the command to
+      # finish printed, rather than failing on a call it was never allowed to make.
+      - name: Print the command that opens the release pull request
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.cut.outputs.version }}
         run: |
           set -euo pipefail
           {
-            printf '## Changelog\n\nn/a\n\n'
-            printf '## Release %s\n\n' "$VERSION"
-            printf 'Merging this pull request publishes the release. `release-tag.yml` tags the commit that adds this section, and the Release workflow builds the `.deb` and publishes it on that tag.\n\n'
-            printf 'The entries below are the release notes, gathered from the `## Changelog` sections of the pull requests merged since the last tag.\n\n'
+            printf '### Open the release pull request\n\n'
+            printf 'The branch `release/%s` is pushed and carries the release notes. GitHub does not let Actions open the pull request, so run this:\n\n' "$VERSION"
+            printf '```bash\ngit fetch origin release/%s && git switch release/%s\n' "$VERSION" "$VERSION"
+            printf './bloud changelog --notes %s --out /tmp/notes.md\n' "$VERSION"
+            printf "printf '## Changelog\\n\\nn/a\\n\\n## Release %s\\n\\n' | cat - /tmp/notes.md > /tmp/body.md\\n" "$VERSION"
+            printf 'gh pr create --base main --head release/%s --title "release: %s" --body-file /tmp/body.md\n' "$VERSION" "$VERSION"
+            printf '```\n\n'
+            printf 'Merging it publishes the release. Its own `## Changelog` section is `n/a`: a release pull request changes what a release says, not what the product does.\n\n'
+            printf '---\n\n'
             cat dist/NOTES.md
-          } > dist/PR_BODY.md
-          gh pr create \
-            --base main \
-            --head "release/$VERSION" \
-            --title "release: $VERSION" \
-            --body-file dist/PR_BODY.md
+          } >> "$GITHUB_STEP_SUMMARY"
+          echo "release/$VERSION is pushed. Open the pull request from the job summary."
