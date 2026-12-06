@@ -42,8 +42,11 @@ jobs:
 
       # setup-go v7 exports GOTOOLCHAIN=local, which stops Go from downloading a
       # newer toolchain on demand. The fast tier needs that switch: golangci-lint
-      # v2.13.2 requires Go >= 1.26, while this job installs 1.25 for the tests.
-      # Written after setup-go so it wins over the action's own export.
+      # requires Go >= 1.26 to build, while this job installs 1.25 for the tests.
+      # The pinned linter version is built by whatever Go runs it, so the switch
+      # also keeps the linter's export-data reader in step with the toolchain that
+      # compiles the code it analyzes. Written after setup-go so it wins over the
+      # action's own export.
       - name: Allow the lint toolchain switch
         run: echo "GOTOOLCHAIN=auto" >> "$GITHUB_ENV"
 
