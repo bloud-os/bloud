@@ -3,14 +3,18 @@
 package arrmcp
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/pkg/bindings"
@@ -244,6 +248,170 @@ func TestPreStartGrantsSafeWritesOnly(t *testing.T) {
 	require.Equal(t, 3, strings.Count(s, "destructive: false"), "every wired service must refuse destructive writes")
 	require.NotContains(t, s, "destructive: true")
 	require.NotContains(t, s, "tier: destructive")
+}
+
+// writeConfigFile parses the config at path, appends one raw token entry to
+// auth.tokens, and writes it back. It builds the fixture through the YAML
+// parser instead of string surgery, so the result is valid whatever indent
+// style the renderer used.
+func writeConfigFile(t *testing.T, path, tokenYAML string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var doc yaml.Node
+	require.NoError(t, yaml.Unmarshal(data, &doc))
+	var file struct {
+		Auth struct {
+			Tokens []yaml.Node `yaml:"tokens"`
+		} `yaml:"auth"`
+	}
+	require.NoError(t, doc.Decode(&file))
+	var extra yaml.Node
+	require.NoError(t, yaml.Unmarshal([]byte(tokenYAML), &extra))
+	if extra.Kind == yaml.DocumentNode && len(extra.Content) == 1 {
+		extra = *extra.Content[0]
+	}
+	file.Auth.Tokens = append(file.Auth.Tokens, extra)
+	out, err := yaml.Marshal(&file)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, out, 0o644))
+}
+
+// removeConfigToken parses the config at path, drops the token entry whose
+// name matches, and writes it back. It goes through the YAML parser so the
+// result stays valid whatever indent style the renderer used.
+func removeConfigToken(t *testing.T, path, name string) {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	var doc yaml.Node
+	require.NoError(t, yaml.Unmarshal(data, &doc))
+	var file struct {
+		Auth struct {
+			Tokens []yaml.Node `yaml:"tokens"`
+		} `yaml:"auth"`
+	}
+	require.NoError(t, doc.Decode(&file))
+	var kept []yaml.Node
+	for _, tok := range file.Auth.Tokens {
+		var probe struct {
+			Name string `yaml:"name"`
+		}
+		if tok.Decode(&probe) == nil && probe.Name == name {
+			continue
+		}
+		kept = append(kept, tok)
+	}
+	file.Auth.Tokens = kept
+	out, err := yaml.Marshal(&file)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, out, 0o644))
+}
+
+// TestPreStartPreservesForeignTokens pins the credential-preservation rule:
+// a token the operator minted in the config UI lives only in config.yaml, so a
+// rewrite that dropped it would silently 401 every client holding it. The
+// foreign token must survive PreStart byte-for-byte, including `expires`, a
+// field configToken does not model, and the steady state must hold: a second
+// pass with unchanged disk content reports no change.
+func TestPreStartPreservesForeignTokens(t *testing.T) {
+	secrets := newFakeSecrets()
+	c := NewConfigurator(0, configurator.Deps{Secrets: secrets})
+	state := &configurator.AppState{DataPath: t.TempDir(), Integrations: bindings.Integrations{}}
+
+	// First pass mints the bearer and writes the auth-only config.
+	_, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	path := filepath.Join(state.DataPath, configDir, configFileName)
+
+	// The operator mints a token in the config UI, with an expiry the
+	// Bloud-side struct does not model.
+	writeConfigFile(t, path, "name: operator-token\ntier: write\nhash: sha256:deadbeef\nexpires: 2027-01-01T00:00:00Z\n")
+
+	// A binding change forces a rewrite; the foreign token must ride along.
+	second, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.True(t, second.RestartNeeded, "the rewrite must recreate the container")
+
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	s := string(content)
+	require.Contains(t, s, "name: operator-token")
+	require.Contains(t, s, "expires: 2027-01-01T00:00:00Z", "a field configToken does not model must survive")
+	require.Contains(t, s, "hash: sha256:deadbeef")
+	require.Contains(t, s, "name: "+tokenName, "Bloud's own token must still be there")
+
+	// Steady state: the carried token is now part of the desired bytes, so a
+	// third pass with unchanged disk content asks for no recreate.
+	third, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.False(t, third.RestartNeeded, "a rewrite that preserves the file must reach steady state")
+}
+
+// TestPreStartReAppendsBloudToken pins the ownership boundary on Bloud's own
+// entry: if the operator deleted it from the file, the next pass re-appends it
+// from the secrets store, and a pass that finds it present does not duplicate
+// it.
+func TestPreStartReAppendsBloudToken(t *testing.T) {
+	secrets := newFakeSecrets()
+	c := NewConfigurator(0, configurator.Deps{Secrets: secrets})
+	state := &configurator.AppState{DataPath: t.TempDir(), Integrations: bindings.Integrations{}}
+
+	_, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	path := filepath.Join(state.DataPath, configDir, configFileName)
+
+	// The operator revokes Bloud's token in the UI and adds one of their own.
+	// The next pass owns Bloud's credential lifecycle and re-appends it.
+	removeConfigToken(t, path, tokenName)
+	writeConfigFile(t, path, "name: operator-token\ntier: write\nhash: sha256:deadbeef\n")
+
+	_, err = c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	s := string(content)
+	require.Equal(t, 1, strings.Count(s, "name: "+tokenName+"\n"), "the managed token must appear exactly once")
+	require.Contains(t, s, "name: operator-token", "the foreign token still rides along")
+
+	// And a pass that finds the managed token present does not duplicate it.
+	_, err = c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	content, err = os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, 1, strings.Count(string(content), "name: "+tokenName+"\n"))
+}
+
+// TestPreStartWarnsWhenRewriteDropsAToken pins the defense-in-depth warn: a
+// config file that cannot be parsed cannot be merged, and the rewrite that
+// follows must name what it drops. The log carries the token name, never the
+// hash or the value.
+func TestPreStartWarnsWhenRewriteDropsAToken(t *testing.T) {
+	secrets := newFakeSecrets()
+	c := NewConfigurator(0, configurator.Deps{Secrets: secrets})
+	state := &configurator.AppState{DataPath: t.TempDir(), Integrations: bindings.Integrations{}}
+
+	var logs bytes.Buffer
+	c.logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	// A hand-edit that broke the YAML (a tab in the indentation is illegal):
+	// the merge cannot read it, so the rewrite drops the token the file
+	// carried.
+	path := filepath.Join(state.DataPath, configDir, configFileName)
+	require.NoError(t, os.MkdirAll(filepath.Dir(path), configDirPerm))
+	require.NoError(t, os.WriteFile(path, []byte("auth:\n\ttokens:\n  - name: broken-token\n    tier: write\n"), 0o644))
+
+	_, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err, "an unparseable config must not wedge the node")
+
+	require.Contains(t, logs.String(), "level=WARN", "the rewrite must warn")
+	require.Contains(t, logs.String(), "could not be read", "the warn must name the unreadable file")
+
+	// The rewrite still happened: the file is valid again and carries
+	// Bloud's own token.
+	content, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Contains(t, string(content), "name: "+tokenName)
 }
 
 // TestScryptHashIsDeterministic pins the reason the salt is derived rather than
