@@ -63,12 +63,31 @@ instead of a fresh salt every pass.
 
 ## Config file ownership
 
-Bloud owns `config.yaml` outright and rewrites it on every reconciliation with
-`managedfile.Write`. The image's config UI also saves over the same file, so a
-service or token the
-operator adds there is overwritten on the next pass. That is a first-cut limit,
-not a goal: Bloud manages the services, the token and the UI password, so the UI
-is only needed for things outside Bloud's catalog.
+Bloud owns `config.yaml` and rewrites it on every reconciliation with
+`managedfile.Write`. The image's config UI also saves over the same file, so
+the two writers share it. The boundary is drawn per token:
+
+- **Bloud owns one token**, the `bloud-hermes` bearer it mints and publishes
+  under the `mcp` contract. It rewrites that entry from the secrets store on
+  every pass, so revoking it in the UI does not stick: the next pass
+  re-appends it. Bloud owns that credential's lifecycle end to end.
+- **Every other token survives.** A token the operator mints in the config UI
+  lives only in `config.yaml`, so the rewrite reads the file first and carries
+  every token it did not mint back into the new bytes, as raw YAML nodes. That
+  preserves fields Bloud does not model, like `expires`, exactly as the file
+  held them. A client holding a UI-minted token keeps working across a
+  reconcile.
+- **A rewrite that would still drop a token logs it.** If the file cannot be
+  parsed, or a token would disappear for any other reason, the configurator
+  logs the token's name at warn level before replacing the file. Silent
+  destruction is the failure this rule exists to prevent; a logged, named
+  removal is recoverable knowledge.
+
+Services and the UI password are not merged: Bloud manages the services from
+the contracts and the UI password from its own store, and a service or setting
+the operator adds in the UI is overwritten on the next pass. That is a
+first-cut limit, not a goal. Tokens are the exception because a destroyed
+token silently 401s every client holding it, with no signal from Bloud.
 
 ## Permission tiers
 

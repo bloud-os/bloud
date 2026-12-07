@@ -1,20 +1,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package arrmcp wires arr-mcp (bardesss/arr-mcp) into Bloud as an MCP tool
-// server over the request and arr stack.
-//
-// The image serves MCP, a liveness endpoint and a config UI all from one port,
-// and reads its configuration from a mounted /config/config.yaml. Bloud writes
-// that file in PreStart from the resolved contract bindings: the request
-// manager (Seerr), whichever Servarrs are installed, and the media server
-// (Jellyfin) it reaches with a dedicated API key minted through the bootstrap
-// admin login the `mediaServer` contract publishes.
+// server over the request and arr stack. The image serves MCP, a liveness
+// endpoint and a config UI from one port, and reads its configuration from a
+// mounted /config/config.yaml that Bloud writes in PreStart from the resolved
+// contract bindings.
 //
 // The inbound side is authenticated. The listener requires a bearer named in
 // the config as a sha256 hash, so Bloud generates one and publishes the
 // plaintext as the `mcp` contract's httpToken. The config UI is claimed the
 // same way: Bloud mints a password and writes its scrypt hash, and keeps the
-// plaintext in its own store. The UI is locked, not handed over.
+// plaintext in its own store. The UI is locked, not handed over. Bloud owns
+// the config file, but not every token in it: it rewrites only the bearer it
+// mints and carries every other token over from disk as raw YAML nodes, and a
+// rewrite that would drop a token logs the token's name.
 package arrmcp
 
 import (
@@ -146,9 +145,23 @@ func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppStat
 		return configurator.NoRestart(), err
 	}
 
-	cfg, err := c.buildConfig(ctx, state, bearer, password)
+	// Tokens the operator minted in the config UI live only in this file, so
+	// they are read back from disk and carried into the rewrite. A file that
+	// cannot be parsed is not fatal: the rewrite proceeds, and the warn names
+	// what the rewrite drops.
+	foreign, diskNames, parseErr := readForeignTokens(filepath.Join(state.DataPath, configDir, configFileName))
+
+	cfg, err := c.buildConfig(ctx, state, bearer, password, foreign)
 	if err != nil {
 		return configurator.NoRestart(), err
+	}
+	if parseErr != nil {
+		c.logger.Warn("arr-mcp config on disk could not be read; the rewrite replaces it",
+			"path", filepath.Join(state.DataPath, configDir, configFileName), "error", parseErr)
+	}
+	if dropped := tokenNames(diskNames, cfg.Auth.Tokens); len(dropped) > 0 {
+		c.logger.Warn("arr-mcp config rewrite drops tokens the file carried",
+			"tokens", dropped, "path", filepath.Join(state.DataPath, configDir, configFileName))
 	}
 
 	content, err := yaml.Marshal(cfg)
@@ -174,19 +187,25 @@ func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppStat
 // buildConfig assembles the config.yaml content from the resolved bindings
 // plus the two credentials already minted. It is separate from PreStart so the
 // per-binding wiring does not inflate PreStart's branch count.
-func (c *Configurator) buildConfig(ctx context.Context, state *configurator.AppState, bearer, password string) (configFile, error) {
+//
+// `foreign` are the token entries carried over from the file on disk: raw YAML
+// nodes, re-emitted exactly as they were read. Bloud mints and owns only its
+// own entry; everything else in the file belongs to the operator and survives
+// the rewrite.
+func (c *Configurator) buildConfig(ctx context.Context, state *configurator.AppState, bearer, password string, foreign []yaml.Node) (configFile, error) {
 	cfg := configFile{
 		Auth: configAuth{
 			Username:        configUIUsername,
 			AllowedHosts:    []string{},
 			AllowTokenInURL: false,
-			Tokens:          []configToken{},
+			Tokens:          []yaml.Node{},
 		},
 		Services: configServices{},
 	}
 	if bearer != "" {
-		cfg.Auth.Tokens = append(cfg.Auth.Tokens, configToken{Name: tokenName, Tier: tokenTier, Hash: sha256TokenHash(bearer)})
+		cfg.Auth.Tokens = append(cfg.Auth.Tokens, tokenNode(configToken{Name: tokenName, Tier: tokenTier, Hash: sha256TokenHash(bearer)}))
 	}
+	cfg.Auth.Tokens = append(cfg.Auth.Tokens, foreign...)
 	if password != "" {
 		hash, err := scryptHash(password)
 		if err != nil {
@@ -367,18 +386,110 @@ type configFile struct {
 	Services configServices `yaml:"services"`
 }
 
+// Tokens are raw YAML nodes, not a struct: the image's schema is strict on
+// unknown keys, and a struct round-trip would drop every field it does not
+// model (the UI's tokens carry `expires`, which configToken does not). The
+// node form re-emits a carried-over token exactly as the file held it.
 type configAuth struct {
-	Username        string        `yaml:"username"`
-	AllowedHosts    []string      `yaml:"allowed_hosts"`
-	AllowTokenInURL bool          `yaml:"allow_token_in_url"`
-	PasswordHash    string        `yaml:"password_hash,omitempty"`
-	Tokens          []configToken `yaml:"tokens"`
+	Username        string      `yaml:"username"`
+	AllowedHosts    []string    `yaml:"allowed_hosts"`
+	AllowTokenInURL bool        `yaml:"allow_token_in_url"`
+	PasswordHash    string      `yaml:"password_hash,omitempty"`
+	Tokens          []yaml.Node `yaml:"tokens"`
 }
 
 type configToken struct {
 	Name string `yaml:"name"`
 	Tier string `yaml:"tier"`
 	Hash string `yaml:"hash"`
+}
+
+// tokenNode renders Bloud's own token entry as a YAML node, so the managed
+// entry and the carried-over ones share one list type.
+func tokenNode(t configToken) yaml.Node {
+	var node yaml.Node
+	data, err := yaml.Marshal(t)
+	if err != nil {
+		// configToken is three strings; a marshal failure here is a
+		// programming error, and an empty node fails the image's strict
+		// schema loudly instead of writing a wrong token.
+		return yaml.Node{Kind: yaml.MappingNode}
+	}
+	if err := yaml.Unmarshal(data, &node); err != nil {
+		return yaml.Node{Kind: yaml.MappingNode}
+	}
+	// Unmarshal yields a document node; a document cannot sit inside a
+	// sequence, so the mapping it wraps is what gets embedded.
+	if node.Kind == yaml.DocumentNode && len(node.Content) == 1 {
+		return *node.Content[0]
+	}
+	return node
+}
+
+// readForeignTokens returns the token entries in the on-disk config that are
+// not Bloud's managed entry, plus every token name the file carried. The
+// entries come back as raw nodes so the rewrite preserves fields this package
+// does not model. A missing file yields nothing and no error. A file that
+// exists but cannot be parsed yields nothing and the parse error, so the
+// caller can warn that the rewrite replaces content it could not read.
+func readForeignTokens(path string) (foreign []yaml.Node, diskNames []string, parseErr error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, nil, nil
+	}
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		return nil, nil, err
+	}
+	var file struct {
+		Auth struct {
+			Tokens []yaml.Node `yaml:"tokens"`
+		} `yaml:"auth"`
+	}
+	if err := doc.Decode(&file); err != nil {
+		return nil, nil, err
+	}
+	for _, tok := range file.Auth.Tokens {
+		var probe struct {
+			Name string `yaml:"name"`
+		}
+		if tok.Decode(&probe) != nil {
+			// A token entry that is not a mapping: carry it through
+			// untouched, but its name is unknown, so the dropped-token
+			// warn cannot see it.
+			foreign = append(foreign, tok)
+			continue
+		}
+		if probe.Name != "" {
+			diskNames = append(diskNames, probe.Name)
+		}
+		if probe.Name == "" || probe.Name == tokenName {
+			continue
+		}
+		foreign = append(foreign, tok)
+	}
+	return foreign, diskNames, nil
+}
+
+// tokenNames returns the names in `disk` that the desired token nodes do not
+// carry, so a rewrite that would remove a token can name it.
+func tokenNames(disk []string, desired []yaml.Node) []string {
+	keep := map[string]bool{}
+	for _, tok := range desired {
+		var probe struct {
+			Name string `yaml:"name"`
+		}
+		if tok.Decode(&probe) == nil && probe.Name != "" {
+			keep[probe.Name] = true
+		}
+	}
+	var dropped []string
+	for _, name := range disk {
+		if !keep[name] {
+			dropped = append(dropped, name)
+		}
+	}
+	return dropped
 }
 
 type configServices struct {

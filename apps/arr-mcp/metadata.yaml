@@ -102,7 +102,10 @@ containers:
     # The image reads /config/config.yaml and writes it back when its config UI
     # saves. Bloud writes the file in PreStart; the directory is world-writable
     # for the same reason apps/seerr's config dir is: the image runs as a uid
-    # Bloud cannot set, and the UI's save needs to replace the file.
+    # Bloud cannot set, and the UI's save needs to replace the file. The
+    # rewrite carries over tokens the operator minted in the UI: Bloud owns
+    # only its own bearer entry, and a rewrite that would drop a token logs
+    # the token's name. See INTEGRATION.md, "Config file ownership".
     volumes:
       - source: "{{appDataDir}}/config"
         destination: /config

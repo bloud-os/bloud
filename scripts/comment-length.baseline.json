@@ -4,7 +4,7 @@
   "apps/affine/configurator.go": 22,
   "apps/affine/inference.go": 16,
   "apps/affine/members.go": 17,
-  "apps/arr-mcp/configurator.go": 15,
+  "apps/arr-mcp/configurator.go": 14,
   "apps/authentik/blueprint_sync.go": 13,
   "apps/authentik/server_configurator.go": 29,
   "apps/configtest/configtest.go": 14,
