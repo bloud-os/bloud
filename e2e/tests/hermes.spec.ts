@@ -88,18 +88,24 @@ describeApp('hermes', (app) => {
     }
   });
 
-  test('an app-level 503 reaches the browser, not the waiting page', async () => {
+  test('an unverifiable session reaches the app\'s own answer, not the waiting page', async () => {
     // The app is up here: the gateway is running, the dashboard process is
     // healthy, and Traefik can reach it. This is not a container coming back.
     //
     // What Bloud must not do is answer for the app. The waiting-page middleware
     // exists for the case where Traefik could not reach the container at all,
     // and it replaces whatever came back with a page that reloads on its own.
-    // When the app itself produced the status, that page is a lie: the reload
+    // When the app itself produced the answer, that page is a lie: the reload
     // lands on the same answer every time, so the tab sits on "Hermes is
     // re-loading" over an install that has been healthy for hours while the
-    // actual fault (the identity provider cannot vouch for this session) is
-    // never shown to anyone.
+    // app's own diagnosis is never shown to anyone.
+    //
+    // Hermes verifies its dashboard session against the issuer's JWKS. A session
+    // token signed with a key the issuer no longer publishes cannot be verified,
+    // so Hermes treats it as an unrecognized session and answers with its own
+    // session-expired response: a redirect to the app's login page, keeping the
+    // cookie. That redirect is the app's own answer, and Bloud must let it
+    // through instead of replacing it with the waiting page.
     test.setTimeout(120_000);
     const ctx = await newIsolatedContext(app);
     const hermes = await ctx.newPage();
@@ -122,11 +128,10 @@ describeApp('hermes', (app) => {
       expect(doc!.headers()).not.toHaveProperty('x-bloud-loading');
       expect(await doc!.text()).not.toContain('is re-loading');
 
-      // And the app's own answer arrived. 503 is Hermes' documented response
-      // for "my identity provider is unreachable", and its body names the
-      // provider, which is the diagnosis the waiting page was hiding.
-      expect(doc!.status()).toBe(503);
-      expect(await doc!.text()).toContain('unreachable');
+      // And the app's own answer arrived: Hermes' session-expired handling
+      // redirects to its own login page. That is the app's response, not
+      // Bloud's waiting page.
+      expect(doc!.url()).toContain('/login');
     } finally {
       await ctx.close();
     }
@@ -138,11 +143,10 @@ describeApp('hermes', (app) => {
  *
  * Hermes verifies its dashboard session against the issuer's JWKS. When the
  * provider no longer publishes the key a token was signed with, that lookup
- * fails with "Unable to find a signing key that matches", Hermes classifies it
- * as a *provider outage* rather than a bad session, and answers 503 while
- * deliberately keeping the cookie, because a real IdP blip must not log every
- * signed-in user out. The cookie surviving is what makes it permanent: every
- * later request 503s the same way until the session itself changes.
+ * fails with "Unable to find a signing key that matches". Hermes classifies
+ * that as a token it cannot verify, not a provider outage, and treats the
+ * session as unrecognized: it answers with its own session-expired response
+ * (a redirect to the login page) while deliberately keeping the cookie.
  *
  * An RS256 JWT signed here with a throwaway key, naming a `kid` the issuer has
  * never heard of, reproduces that on any deployment without touching Authentik.
