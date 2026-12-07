@@ -6,7 +6,8 @@
 #
 # Baseline state, verified 2026-10-04: all three modules report 0 issues at
 # the caps below with golangci-lint v2.13.2. `pkg` joined the run later and
-# reports 0 with the exclusion below.
+# reports 0 with the exclusion below. Re-verified 0 issues at the same caps
+# with v2.15.0 (2026-12-06), the version the lint scripts now pin.
 #
 # An earlier revision of this header carried a per-linter measurement
 # (cyclop "21 non-test functions over", funlen "worst 107 lines", nestif
