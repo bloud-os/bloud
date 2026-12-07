@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.2.12] - 2026-12-07
+
+### Changed
+
+- Hermes runs on a newer release, so a spoken reply starts as soon as the first part of the answer is ready instead of after the whole answer. (#12)
+
+### Fixed
+
+- Tokens you created in the arr-mcp config page now survive a Bloud update or restart instead of being silently deleted. (#10)
+
 ## [v0.2.11] - 2026-12-02
 
 ### Changed
