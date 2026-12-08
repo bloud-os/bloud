@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Layout slice - what is on the home grid and where.
+ * Layout slice - which tiles are on the home grid, and their last known
+ * positions.
  *
- * Replaces `stores/grid.ts`. Positions are owned by the server: this slice is
- * rebuilt from the home snapshot and only edited locally for the moment between
- * a user action and the next snapshot. The element list is one array because
- * gridstack needs one array, and splitting apps from widgets from launchers
- * would mean re-joining them at every render.
+ * Membership (which tiles exist) is server-driven: a home snapshot reconciles
+ * it, adding and removing tiles but never moving one that is already placed.
+ * Positions (x/y/w/h) are grid-driven: GridStack owns them while the page is
+ * open, mirrors each settled position back through `LAYOUT_POSITIONS_SET`, and
+ * persists the layout as a side effect. So a snapshot landing mid-drag cannot
+ * snap a tile back to a stale place.
  */
 
 import type { GridElement, HomeData, HomeWidget, Launcher } from '$lib/types';
@@ -33,8 +35,12 @@ export const initialLayout: LayoutState = { elements: [] };
 
 export function layout(state = initialLayout, action: Action): LayoutState {
 	switch (action.type) {
-		case HOME_SNAPSHOT:
-			return { elements: elementsFromHome(readPayload<HomeData>(action)) };
+		case HOME_SNAPSHOT: {
+			const elements = reconcileMembership(state.elements, elementsFromHome(readPayload<HomeData>(action)));
+			// Same element array means membership did not change: return the prior
+			// state object so a status-only snapshot notifies nobody.
+			return elements === state.elements ? state : { elements };
+		}
 		case LAYOUT_ELEMENT_ADDED: {
 			const el = readPayload<GridElement>(action);
 			if (state.elements.some((e) => e.type === el.type && e.id === el.id)) return state;
@@ -45,10 +51,57 @@ export function layout(state = initialLayout, action: Action): LayoutState {
 			return { elements: state.elements.filter((e) => !(e.type === type && e.id === id)) };
 		}
 		case LAYOUT_POSITIONS_SET:
-			return { elements: readPayload<GridElement[]>(action) };
+			return mergePositions(state, readPayload<GridElement[]>(action));
 		default:
 			return state;
 	}
+}
+
+/** Stable identity for a grid element. Grid ids are unique per type. */
+function elementKey(el: { type: GridElement['type']; id: string }): string {
+	return `${el.type}:${el.id}`;
+}
+
+/**
+ * Reconcile grid membership against a fresh snapshot without moving tiles.
+ *
+ * The grid owns tile geometry while the page is open, so a snapshot only
+ * changes *what* is on the grid, never *where* the tiles already sit: an
+ * element already present keeps its geometry, a brand-new element joins with
+ * the geometry the snapshot carries, and one the snapshot no longer lists
+ * leaves. When membership is unchanged the current array is returned as-is,
+ * so a status-only snapshot does not re-run the grid's reconcile.
+ */
+function reconcileMembership(current: GridElement[], incoming: GridElement[]): GridElement[] {
+	const currentKeys = new Set(current.map(elementKey));
+	const incomingKeys = new Set(incoming.map(elementKey));
+
+	const kept = current.filter((el) => incomingKeys.has(elementKey(el)));
+	const added = incoming.filter((el) => !currentKeys.has(elementKey(el)));
+
+	if (added.length === 0 && kept.length === current.length) return current;
+	return [...kept, ...added];
+}
+
+/**
+ * Fold the grid's settled positions into the element list, by identity.
+ *
+ * This is the grid mirroring its geometry back into the store. It updates the
+ * position of elements that are present and leaves membership and order
+ * untouched, so a mirror can never add or drop a tile. When nothing moved the
+ * same state is returned, so the mirror does not re-trigger a reconcile.
+ */
+function mergePositions(state: LayoutState, positions: GridElement[]): LayoutState {
+	const byKey = new Map(positions.map((p) => [elementKey(p), p]));
+	let changed = false;
+	const elements = state.elements.map((el) => {
+		const p = byKey.get(elementKey(el));
+		if (!p) return el;
+		if (el.x === p.x && el.y === p.y && el.w === p.w && el.h === p.h) return el;
+		changed = true;
+		return { ...el, x: p.x, y: p.y, w: p.w, h: p.h };
+	});
+	return changed ? { elements } : state;
 }
 
 /** App tiles, skipping system apps and the headless ones with no UI to open. */

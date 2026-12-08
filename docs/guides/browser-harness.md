@@ -356,6 +356,11 @@ The e2e suite does not need this install. It links the library from its own
 | `BLOUD_SHOT_WIDTHS` | `390,768,1024,1440` | The widths the `screenshots` check captures. |
 | `BLOUD_HARNESS_COLOR_SCHEME` | unset | The color scheme to report; `--scheme` sets it. |
 
+The sign-in credentials must match a user on the target instance. The defaults
+work only if that instance has a user with those exact credentials. `./bloud e2e`
+provisions its own runtime as `e2etest` / `e2etest123`. Set these variables to
+what your instance actually accepts, or sign-in fails before the check runs.
+
 ## Where new code goes
 
 - A new app origin rule, a new dashboard locator, or a new API call goes in

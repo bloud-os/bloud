@@ -17,11 +17,16 @@ drag-and-drop grid.
   down, and never put it back, so a drop on a **free** cell restores those
   tiles (`restorationsForFreeDrop` in `src/lib/utils/gridDrop.ts`). A drop on a
   held cell keeps the shove, because one of the two has to give way.
-- **Positions are server-owned.** `GET /api/user/home` returns apps and widgets
-  with `x/y/w/h`; `PUT /api/user/layout` replaces the user's whole position set
-  (`store.SetForUser` deletes then inserts). The frontend never invents
-  positions except when adding an element, and the settled grid is always sent
-  back in full.
+- **The grid owns positions; the server owns membership.** A home snapshot
+  (`GET /api/user/home`) decides which tiles exist: a new tile joins, a gone
+  tile leaves, and a snapshot never moves a tile already on the grid. GridStack
+  owns where each tile sits while the page is open. The settled layout is sent
+  back to `PUT /api/user/layout` as a side effect of every change, and
+  `store.SetForUser` replaces the whole position set in one transaction. The
+  store mirrors each settled position through `LAYOUT_POSITIONS_SET`, so a
+  snapshot landing mid-drag cannot snap a tile back to a stale place.
+  Uninstalling an app deletes its position row, so a reinstall does not
+  resurrect an old spot.
 - **A widget exists only if it has a position row.** There is no separate
   "enabled widgets" record: toggling a widget in the picker inserts or removes
   its row. Clearing the layout therefore clears the widgets too.
@@ -144,7 +149,7 @@ right-click.
 |`src/lib/components/ExternalAppConfigModal.svelte`|Edit one external record: endpoint, values, credentials|
 |`src/lib/components/ExternalAppRemoveModal.svelte`|Confirm dropping an external record|
 |`src/lib/utils/externalAppPatch.ts`|PATCH body rules for an external record (pure, unit-tested)|
-|`src/lib/stores/grid.ts`|Elements in the grid, from the home snapshot|
+|`src/lib/store/reducers/layout.ts`|Grid membership and the position mirror; a snapshot reconciles membership only, never moves a placed tile|
 |`src/lib/utils/gridDiff.ts`|Store-vs-grid diff (pure, unit-tested)|
 |`src/lib/utils/gridPlacement.ts`|Free-slot search (pure, unit-tested)|
 |`src/lib/widgets/`|Widget registry, chrome (`Widget.svelte`), picker, widget components|

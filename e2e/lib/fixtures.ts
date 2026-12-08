@@ -20,3 +20,4 @@ export const test = base.extend<BloudFixtures>({
 });
 
 export { expect };
+export type { Page };

@@ -266,6 +266,7 @@ func buildOrchestratorConfig(
 			Operations:   store.NewOperationStore(in.DB),
 			Secrets:      in.Secrets,
 			ExternalApps: in.ExternalApps,
+			Positions:    store.NewPositionStore(in.DB),
 		},
 		SSO: orchestrator.SSOConfig{
 			SSO:             ssoProvisioner,

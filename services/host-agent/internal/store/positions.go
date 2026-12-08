@@ -7,6 +7,12 @@ import (
 	"fmt"
 )
 
+// ElementTypeApp is the element_type value of an installed app's grid tile.
+// It matches the dashboard grid element kind of the same name. Uninstall uses
+// it to drop the app's saved position, so the type is named here rather than
+// hardcoded at the call site.
+const ElementTypeApp = "app"
+
 // Position represents a single grid element's position for a user.
 type Position struct {
 	ElementID   string `json:"id"`
@@ -80,4 +86,18 @@ func (s *PositionStore) SetForUser(username string, positions []Position) error 
 	}
 
 	return tx.Commit()
+}
+
+// DeleteForElement removes every user's position row for one grid element.
+// Uninstall calls it so an uninstalled app's saved position does not linger
+// and resurface if the app is reinstalled under the same catalog id. Deleting
+// across all users is correct because the app row itself is global: once it is
+// gone, no user can place it again, so every row for it is orphaned.
+func (s *PositionStore) DeleteForElement(elementID, elementType string) error {
+	if _, err := s.db.Exec(`
+		DELETE FROM user_app_positions WHERE element_id = ? AND element_type = ?
+	`, elementID, elementType); err != nil {
+		return fmt.Errorf("delete positions for %s: %w", elementID, err)
+	}
+	return nil
 }

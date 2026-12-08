@@ -108,6 +108,49 @@ func TestPositionStore_UsersDoNotShareALayout(t *testing.T) {
 	assert.Contains(t, storedPositions(t, positions, "bob"), "bob-tile")
 }
 
+// Uninstall deletes the app for everyone, so its position row must go for
+// every user, and only that element. A leftover row would resurface if the
+// app were reinstalled under the same catalog id.
+func TestPositionStore_DeleteForElementRemovesEveryUsersRow(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	prefs := NewPreferencesStore(db)
+	require.NoError(t, prefs.EnsureUser("alice"))
+	require.NoError(t, prefs.EnsureUser("bob"))
+	positions := NewPositionStore(db)
+
+	require.NoError(t, positions.SetForUser("alice", []Position{
+		{ElementID: "jellyfin", ElementType: "app", W: 1, H: 1},
+		{ElementID: "clock", ElementType: "widget", W: 1, H: 1},
+	}))
+	require.NoError(t, positions.SetForUser("bob", []Position{
+		{ElementID: "jellyfin", ElementType: "app", W: 1, H: 1},
+	}))
+
+	require.NoError(t, positions.DeleteForElement("jellyfin", "app"))
+
+	assert.NotContains(t, storedPositions(t, positions, "alice"), "jellyfin")
+	assert.NotContains(t, storedPositions(t, positions, "bob"), "jellyfin")
+	assert.Contains(t, storedPositions(t, positions, "alice"), "clock", "an unrelated widget is untouched")
+}
+
+// The delete is scoped by element type, so an element that shares an id with
+// the uninstalled app but is a different kind survives.
+func TestPositionStore_DeleteForElementMatchesType(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	prefs := NewPreferencesStore(db)
+	require.NoError(t, prefs.EnsureUser("alice"))
+	require.NoError(t, prefs.EnsureUser("bob"))
+	positions := NewPositionStore(db)
+
+	require.NoError(t, positions.SetForUser("alice", []Position{{ElementID: "shared", ElementType: "app", W: 1, H: 1}}))
+	require.NoError(t, positions.SetForUser("bob", []Position{{ElementID: "shared", ElementType: "launcher", W: 1, H: 1}}))
+
+	require.NoError(t, positions.DeleteForElement("shared", "app"))
+
+	assert.NotContains(t, storedPositions(t, positions, "alice"), "shared")
+	assert.Contains(t, storedPositions(t, positions, "bob"), "shared")
+}
+
 // Deleting a user removes the layout with them. The cascade is the only thing
 // that keeps a deleted account's rows out of the next user's home payload.
 func TestPreferencesStore_DeleteUserCascadesToPositions(t *testing.T) {
