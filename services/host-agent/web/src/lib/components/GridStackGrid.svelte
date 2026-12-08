@@ -61,13 +61,6 @@
 	// Track mounted Svelte component instances by item id for cleanup
 	const mountedComponents = new SvelteMap<string, ReturnType<typeof mount>>();
 
-	// Prevent sending PUT requests for programmatic position syncs.
-	// True while syncGridFromStore is running; false during user drag/resize.
-	let suppressLayoutSave = false;
-
-	// Prevent syncGridFromStore from interrupting an active user drag.
-	let isDragging = false;
-
 	let swallowNextClick = false;
 	let clickGuardTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -236,8 +229,6 @@
 
 	/** Persist the grid exactly as it currently stands as the user's layout. */
 	function persistLayout() {
-		if (suppressLayoutSave) return;
-
 		const storeMap = new Map(gridElements.current.map((e) => [e.id, e]));
 		const settled = currentGridState().map((node) => {
 			const existing = storeMap.get(node.id);
@@ -266,19 +257,18 @@
 	}
 
 	/**
-	 * Sync the GridStack DOM to match the provided element list.
-	 * The add/remove/update/skip decision lives in `diffGrid` (unit-tested);
-	 * this applies it to the DOM.
+	 * Apply a grid diff to the DOM. Membership (add/remove) is always applied;
+	 * geometry (update) only when `applyGeometry` is set, which happens solely on
+	 * a column change. The grid owns tile positions, so a steady-state store
+	 * change must never move a tile the user placed.
 	 *
-	 * suppressLayoutSave stays true across the programmatic changes so they
-	 * don't fire a PUT mid-sync.
+	 * A membership change (install, uninstall, widget toggle) *is* the new
+	 * layout. GridStack announces it only via a 'change' event, and it swallows
+	 * that while a batch is open, so persist here rather than waiting for the
+	 * event that never comes. A narrow viewport is a preview of the desktop
+	 * layout: never persist.
 	 */
-	function syncGridFromStore(elements: GridElement[]) {
-		if (!grid) return;
-
-		const diff = diffGrid(currentGridState(), elements, isDragging);
-
-		suppressLayoutSave = true;
+	function applyDiff(diff: GridDiff, elements: GridElement[], applyGeometry: boolean) {
 		grid.batchUpdate(true);
 
 		diff.remove.forEach(removeGridItem);
@@ -287,22 +277,19 @@
 			addGridStackItem(element);
 		}
 
-		for (const element of diff.update) {
-			const node = findNodeById(element.id);
-			if (!node) continue;
-			grid.update(node, fitToColumns(element));
+		if (applyGeometry) {
+			for (const element of diff.update) {
+				const node = findNodeById(element.id);
+				if (!node) continue;
+				grid.update(node, fitToColumns(element));
+			}
 		}
 
 		grid.batchUpdate(false);
-		suppressLayoutSave = false;
 
-		// A structural change (install, uninstall, widget toggle) *is* the new
-		// layout. GridStack announces it only via a 'change' event, and it
-		// swallows that while a batch is open. Persist it here rather than
-		// waiting for the event that never comes.
-		// A narrow viewport is a preview of the desktop layout: never persist.
-		const persist = diff.structural && !isReplayingStoredLayout(diff, elements);
-		if (persist && columns === DESKTOP_COLUMNS) persistLayout();
+		const persist =
+			diff.structural && !isReplayingStoredLayout(diff, elements) && columns === DESKTOP_COLUMNS;
+		if (persist) persistLayout();
 	}
 
 	/**
@@ -341,7 +328,8 @@
 		if (!grid) return;
 
 		const next = grid.getColumn();
-		if (next !== columns) {
+		const columnChanged = next !== columns;
+		if (columnChanged) {
 			columns = next;
 			const editable = columns === DESKTOP_COLUMNS;
 			grid.enableMove(editable);
@@ -351,7 +339,12 @@
 		// The layout is authored at desktop width; anything narrower is a
 		// read-only preview that is re-derived rather than scaled, so
 		// narrowing and widening again cannot drift.
-		syncGridFromStore(columns === DESKTOP_COLUMNS ? elements : previewElements(elements));
+		const target = columns === DESKTOP_COLUMNS ? elements : previewElements(elements);
+
+		// Membership is always reconciled. Geometry is re-laid out only when the
+		// column count changed: the grid owns tile positions, so a steady-state
+		// store change (a snapshot landing) must never move a tile the user placed.
+		applyDiff(diffGrid(currentGridState(), target, false), target, columnChanged);
 	}
 
 	/**
@@ -378,7 +371,6 @@
 		const restorations = restorationsForFreeDrop(layoutAtDragStart, dropped);
 		if (restorations.size === 0) return;
 
-		suppressLayoutSave = true;
 		grid.batchUpdate(true);
 		for (const [id, position] of restorations) {
 			const el = findNodeById(id);
@@ -388,7 +380,6 @@
 			grid.update(el, position);
 		}
 		grid.batchUpdate(false);
-		suppressLayoutSave = false;
 	}
 
 	/** Save the grid as it stands, unless this is the narrow read-only preview. */
@@ -407,7 +398,6 @@
 	 * after GridStack has written the new position.
 	 */
 	function finishDrag(_event: Event, el: GridItemHTMLElement) {
-		isDragging = false;
 		armClickGuard();
 		const node = el?.gridstackNode;
 		if (node?.id) {
@@ -424,7 +414,6 @@
 
 	/** A resize moves no other tile, so it only has to be saved. */
 	function finishResize() {
-		isDragging = false;
 		armClickGuard();
 		saveIfEditable();
 	}
@@ -469,15 +458,11 @@
 			gridEl
 		);
 
-		// Track drag state so syncGridFromStore doesn't interrupt the user,
-		// so the drop is saved, and so the click GridStack leaves behind does
-		// not open the app.
+		// A drag records where every tile sat so a free drop can put back the
+		// tiles it shoved. dragstop/resizestop save the settled layout and arm
+		// the click guard so the click a drop leaves behind does not open the app.
 		grid.on('dragstart', () => {
-			isDragging = true;
 			layoutAtDragStart = currentGridState();
-		});
-		grid.on('resizestart', () => {
-			isDragging = true;
 		});
 		grid.on('dragstop', finishDrag);
 		grid.on('resizestop', finishResize);

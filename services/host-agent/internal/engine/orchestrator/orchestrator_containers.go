@@ -84,7 +84,9 @@ func (o *Orchestrator) syncAppContainers(ctx context.Context, app *store.Install
 	if app.Status == store.AppStatusUninstalling {
 		if containersAllGone(states) {
 			o.logger.Info("cleaning up uninstalled app", "app", app.CatalogID)
-			_ = o.appStore.Uninstall(app.CatalogID)
+			if err := o.removeAppRecord(app.CatalogID); err != nil {
+				o.logger.Warn("failed to clean up uninstalled app", "app", app.CatalogID, "error", err)
+			}
 		}
 		return
 	}

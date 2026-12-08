@@ -87,6 +87,9 @@ type StoresConfig struct {
 	// ExternalApps is the operator-declared external app registry. Nil
 	// disables the feature (external apps are simply absent).
 	ExternalApps store.ExternalAppStoreInterface
+	// Positions persists per-user grid layout rows. Nil disables position
+	// cleanup: uninstalling an app then leaves its saved position orphaned.
+	Positions store.PositionStoreInterface
 }
 
 // SSOConfig groups the identity-provider provisioning and the OIDC/LDAP

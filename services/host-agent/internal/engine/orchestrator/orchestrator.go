@@ -135,6 +135,9 @@ type Orchestrator struct {
 	hosts        *hostset.Resolver
 	settings     store.SettingsStoreInterface
 	externalApps store.ExternalAppStoreInterface
+	// positions cleans up grid layout rows when an app is uninstalled. Nil
+	// leaves an uninstalled app's saved position orphaned.
+	positions store.PositionStoreInterface
 	// ai is the endpoint pool and the capability selections that point at it. It
 	// reads the two stores above and the secrets manager, so it is built here
 	// rather than passed in: there is exactly one correct wiring and a second
@@ -225,6 +228,7 @@ func NewOrchestrator(
 		hosts:           config.Hosts.Hosts,
 		settings:        config.Stores.Settings,
 		externalApps:    config.Stores.ExternalApps,
+		positions:       config.Stores.Positions,
 		ai:              endpoints.New(config.Stores.Settings, config.Stores.ExternalApps, config.Stores.Secrets),
 		onHostsChanged:  config.Hosts.OnHostsChanged,
 		timezone:        config.Runtime.Timezone,

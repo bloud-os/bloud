@@ -315,7 +315,7 @@ func (o *Orchestrator) convergeUninstalls(ctx context.Context, apps []*store.Ins
 			o.logger.Error("failed to remove app", "app", app.CatalogID, "error", err)
 		}
 		// Uninstall from store (RemoveApp handles container + graph; store is separate).
-		if err := o.appStore.Uninstall(app.CatalogID); err != nil {
+		if err := o.removeAppRecord(app.CatalogID); err != nil {
 			o.logger.Error("failed to uninstall app from store", "app", app.CatalogID, "error", err)
 		}
 		delete(appMap, app.CatalogID)
@@ -331,6 +331,26 @@ func (o *Orchestrator) convergeUninstalls(ctx context.Context, apps []*store.Ins
 			o.logger.Warn("failed to sync routes after uninstall", "error", err)
 		}
 	}
+}
+
+// removeAppRecord deletes an app's store row, then its saved grid position.
+// Both uninstall paths go through it, so the cleanup runs once no matter which
+// path completes the uninstall. The store-row error is returned because it is
+// the failure the caller logs and retries. The position delete is best-effort
+// and only warned about: a leftover row is cosmetic, the app is gone from
+// every layout, and the next layout save replaces the whole position set, so a
+// row the grid no longer lists does not persist. A failed cleanup must not turn
+// a completed uninstall into a retry.
+func (o *Orchestrator) removeAppRecord(catalogID string) error {
+	if err := o.appStore.Uninstall(catalogID); err != nil {
+		return err
+	}
+	if o.positions != nil {
+		if err := o.positions.DeleteForElement(catalogID, store.ElementTypeApp); err != nil {
+			o.logger.Warn("failed to delete grid position for uninstalled app", "app", catalogID, "error", err)
+		}
+	}
+	return nil
 }
 
 // intentTypeName returns a human-readable name for an intent type, derived

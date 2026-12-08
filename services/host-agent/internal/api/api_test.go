@@ -252,6 +252,20 @@ func (f *FakePositionStore) SetForUser(username string, positions []store.Positi
 	return nil
 }
 
+func (f *FakePositionStore) DeleteForElement(elementID, elementType string) error {
+	for user, positions := range f.positions {
+		filtered := positions[:0]
+		for _, p := range positions {
+			if p.ElementID == elementID && p.ElementType == elementType {
+				continue
+			}
+			filtered = append(filtered, p)
+		}
+		f.positions[user] = filtered
+	}
+	return nil
+}
+
 // FakeCatalogCache implements catalog.CacheInterface for testing
 type FakeCatalogCache struct {
 	mu   sync.RWMutex
