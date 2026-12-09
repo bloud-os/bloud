@@ -14,7 +14,6 @@
 	import LauncherTile from './LauncherTile.svelte';
 	import WidgetWrapper from './WidgetWrapper.svelte';
 	import { diffGrid, type GridDiff, type GridNodeState } from '$lib/utils/gridDiff';
-	import { restorationsForFreeDrop } from '$lib/utils/gridDrop';
 	import { firstFreeSlot } from '$lib/utils/gridPlacement';
 	import { GRID_BREAKPOINTS, GRID_CELL_HEIGHT, GRID_COLUMNS, GRID_GUTTER } from '$lib/gridGeometry';
 
@@ -359,29 +358,6 @@
 		}, 0);
 	}
 
-	/**
-	 * Where everything sat when a drag began. A free drop needs no other tile to
-	 * move, but the pointer shoved its way across the row; `restorationsForFreeDrop`
-	 * decides what to put back, so the rule is unit-tested away from the browser.
-	 */
-	let layoutAtDragStart: GridNodeState[] = [];
-
-	/** Put back the tiles a free drop did not need to move, if any. */
-	function undoPassThroughShove(dropped: GridNodeState) {
-		const restorations = restorationsForFreeDrop(layoutAtDragStart, dropped);
-		if (restorations.size === 0) return;
-
-		grid.batchUpdate(true);
-		for (const [id, position] of restorations) {
-			const el = findNodeById(id);
-			const now = el?.gridstackNode;
-			if (!el || !now) continue;
-			if (now.x === position.x && now.y === position.y) continue;
-			grid.update(el, position);
-		}
-		grid.batchUpdate(false);
-	}
-
 	/** Save the grid as it stands, unless this is the narrow read-only preview. */
 	function saveIfEditable() {
 		if (!grid || grid.getColumn() !== DESKTOP_COLUMNS) return;
@@ -397,18 +373,8 @@
 	 * all and every user drag was discarded on the next read. This callback runs
 	 * after GridStack has written the new position.
 	 */
-	function finishDrag(_event: Event, el: GridItemHTMLElement) {
+	function finishDrag(_event: Event, _el: GridItemHTMLElement) {
 		armClickGuard();
-		const node = el?.gridstackNode;
-		if (node?.id) {
-			undoPassThroughShove({
-				id: node.id,
-				x: node.x ?? 0,
-				y: node.y ?? 0,
-				w: node.w ?? 1,
-				h: node.h ?? 1
-			});
-		}
 		saveIfEditable();
 	}
 
@@ -437,11 +403,10 @@
 				column: DESKTOP_COLUMNS,
 				cellHeight: CELL_HEIGHT,
 				margin: CELL_MARGIN,
-				// Free placement: a tile lands where it is released and the hole it
-				// came from stays. Packing every drop upward made the result of a
-				// drag depend on everything else on the screen, so the tile you
-				// aimed at was not the tile you got. See docs/features/dashboard.md.
-				float: true,
+				// Compact placement: the grid packs upward, so a hole left by a
+				// removed or moved tile collapses instead of sitting above the
+				// rest. See docs/features/dashboard.md.
+				float: false,
 				animate: true,
 				handleClass: 'grid-drag-handle',
 				// Buttons are the default cancel list. The tile's actions control
@@ -458,12 +423,8 @@
 			gridEl
 		);
 
-		// A drag records where every tile sat so a free drop can put back the
-		// tiles it shoved. dragstop/resizestop save the settled layout and arm
-		// the click guard so the click a drop leaves behind does not open the app.
-		grid.on('dragstart', () => {
-			layoutAtDragStart = currentGridState();
-		});
+		// dragstop/resizestop save the settled layout and arm the click guard so
+		// the click a drop leaves behind does not open the app.
 		grid.on('dragstop', finishDrag);
 		grid.on('resizestop', finishResize);
 

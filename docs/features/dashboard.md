@@ -9,14 +9,12 @@ drag-and-drop grid.
   default size from `src/lib/widgets/registry.ts` (`size` is the default *and*
   the minimum, `maxSize` the ceiling). Both live in one GridStack grid, six
   columns wide at desktop.
-- **A tile stays where it is dropped.** `float` is on, so releasing a drag
-  leaves the hole it came from instead of packing everything upward. A drop
-  used to move every tile on the screen, so the tile you aimed at was not the
-  tile you got. Use **Add** to fill a hole; nothing moves on its own.
-  Free mode also makes GridStack shove any tile the pointer crosses on the way
-  down, and never put it back, so a drop on a **free** cell restores those
-  tiles (`restorationsForFreeDrop` in `src/lib/utils/gridDrop.ts`). A drop on a
-  held cell keeps the shove, because one of the two has to give way.
+- **The grid packs upward.** `float` is off, so the layout is compact: a hole
+  left by a removed or moved tile collapses and the tiles below move up into
+  it. GridStack does this itself (top-gravity pack on every drop, removal, and
+  load), so no restore logic is needed. This used to be free placement, where a
+  tile stayed where it was dropped and the hole stayed open; compact mode is the
+  common dashboard behavior and leaves no empty space above a tile.
 - **The grid owns positions; the server owns membership.** A home snapshot
   (`GET /api/user/home`) decides which tiles exist: a new tile joins, a gone
   tile leaves, and a snapshot never moves a tile already on the grid. GridStack
