@@ -25,7 +25,11 @@ func TestAppStore_UpdateDisplayName(t *testing.T) {
 	require.NoError(t, apps.Install("jellyfin", "Jellyfin", "1", nil, nil))
 
 	notified := 0
-	apps.SetOnChange(func() { notified++ })
+	var last Change
+	apps.SetOnChange(func(ch Change) {
+		notified++
+		last = ch
+	})
 
 	require.NoError(t, apps.UpdateDisplayName("jellyfin", "My Media"))
 	app, err := apps.GetByCatalogID("jellyfin")
@@ -33,6 +37,8 @@ func TestAppStore_UpdateDisplayName(t *testing.T) {
 	require.NotNil(t, app)
 	assert.Equal(t, "My Media", app.DisplayName)
 	assert.Equal(t, 1, notified, "the SSE stream reads app state through this callback")
+	assert.Equal(t, ChangeRename, last.Kind)
+	assert.Equal(t, "jellyfin", last.ID)
 
 	err = apps.UpdateDisplayName("gone", "x")
 	assert.ErrorContains(t, err, "app not found", "a rename of a missing app must not report success")
@@ -245,7 +251,11 @@ func TestExternalAppStore_FindBySource(t *testing.T) {
 	db := testdb.SetupTestDB(t)
 	apps := NewExternalAppStore(db)
 	notified := 0
-	apps.SetOnChange(func() { notified++ })
+	var last Change
+	apps.SetOnChange(func(ch Change) {
+		notified++
+		last = ch
+	})
 
 	require.NoError(t, apps.Upsert(&ExternalApp{
 		ID: "remote-radarr", Kind: string(ExternalAppKindProvider),
@@ -257,6 +267,8 @@ func TestExternalAppStore_FindBySource(t *testing.T) {
 	require.NotNil(t, got)
 	assert.Equal(t, "remote-radarr", got.ID)
 	assert.Equal(t, 1, notified, "the home payload is re-snapshotted from this callback")
+	assert.Equal(t, ChangeUpsert, last.Kind)
+	assert.Equal(t, "remote-radarr", last.ID)
 
 	got, err = apps.FindBySource(ExternalAppSourceForApp("sonarr"))
 	require.NoError(t, err)

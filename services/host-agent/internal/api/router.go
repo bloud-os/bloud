@@ -96,9 +96,9 @@ func buildStoreDeps(d *routerDeps, db *sql.DB, cfg ServerConfig, options *router
 	if d.eventsBus == nil {
 		d.eventsBus = eventbus.New()
 	}
-	d.appStore.SetOnChange(func() {
-		d.eventsBus.Publish(eventbus.Event{Type: eventbus.TypeAppsChanged})
-	})
+	// The store callback carries what the write did, so a status tick is a
+	// delta and never a full resnapshot of the home payload.
+	d.appStore.SetOnChange(d.publishAppChange)
 
 	d.positionStore = options.positionStore
 	if d.positionStore == nil {
@@ -119,9 +119,19 @@ func buildStoreDeps(d *routerDeps, db *sql.DB, cfg ServerConfig, options *router
 	if d.externalApps == nil {
 		d.externalApps = store.NewExternalAppStore(db)
 	}
-	// Launcher changes reshape the home payload, so they must resnapshot the
-	// SSE stream exactly like an app-store change does.
-	d.externalApps.SetOnChange(func() {
+	// Launcher changes reshape the home payload, so a write that is not a
+	// removal resnapshots the SSE stream; a removal is a delta.
+	d.externalApps.SetOnChange(func(ch store.Change) {
+		if ch.Kind == store.ChangeRemove {
+			// A provider record has no tile, so the event matches nothing
+			// for it; a consumer that really changed reports that as an
+			// app-status on its next pass.
+			d.eventsBus.Publish(eventbus.Event{
+				Type:    eventbus.TypeElementRemoved,
+				Element: &eventbus.ElementInfo{Type: "launcher", ID: ch.ID},
+			})
+			return
+		}
 		d.eventsBus.Publish(eventbus.Event{Type: eventbus.TypeAppsChanged})
 	})
 

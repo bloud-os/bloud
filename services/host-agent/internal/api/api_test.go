@@ -35,7 +35,7 @@ const testAPIToken = "test-api-token"
 type FakeAppStore struct {
 	mu       sync.RWMutex
 	apps     map[string]*store.InstalledApp
-	onChange func()
+	onChange func(store.Change)
 }
 
 func NewFakeAppStore() *FakeAppStore {
@@ -72,7 +72,6 @@ func (f *FakeAppStore) GetInstalledCatalogIDs() ([]string, error) {
 
 func (f *FakeAppStore) Install(catalogID, displayName, version string, integrationConfig map[string]string, opts *store.InstallOptions) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 
 	app := &store.InstalledApp{
 		CatalogID:         catalogID,
@@ -88,24 +87,30 @@ func (f *FakeAppStore) Install(catalogID, displayName, version string, integrati
 		app.IsSystem = opts.IsSystem
 	}
 	f.apps[catalogID] = app
-	f.notify()
+	f.mu.Unlock()
+	// The change callback reads the store back (the real store has no lock,
+	// and the router's install handler does), so it runs outside the mutex.
+	f.notify(store.Change{Kind: store.ChangeInstall, ID: catalogID})
 	return nil
 }
 
 func (f *FakeAppStore) UpdateStatus(name string, status store.AppStatus) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
+	var found bool
 	if app, ok := f.apps[name]; ok {
 		app.Status = status
 		app.UpdatedAt = time.Now()
-		f.notify()
+		found = true
+	}
+	f.mu.Unlock()
+	if found {
+		f.notify(store.Change{Kind: store.ChangeStatus, ID: name, Status: status})
 	}
 	return nil
 }
 
 func (f *FakeAppStore) EnsureSystemApp(catalogID, displayName string, port int) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.apps[catalogID] = &store.InstalledApp{
 		CatalogID:   catalogID,
 		DisplayName: displayName,
@@ -115,7 +120,8 @@ func (f *FakeAppStore) EnsureSystemApp(catalogID, displayName string, port int) 
 		InstalledAt: time.Now(),
 		UpdatedAt:   time.Now(),
 	}
-	f.notify()
+	f.mu.Unlock()
+	f.notify(store.Change{Kind: store.ChangeSystem, ID: catalogID})
 	return nil
 }
 
@@ -125,18 +131,21 @@ func (f *FakeAppStore) UpdateIntegrationConfig(name string, config map[string]st
 	if app, ok := f.apps[name]; ok {
 		app.IntegrationConfig = config
 		app.UpdatedAt = time.Now()
-		f.notify()
 	}
 	return nil
 }
 
 func (f *FakeAppStore) UpdateDisplayName(name, displayName string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
+	var found bool
 	if app, ok := f.apps[name]; ok {
 		app.DisplayName = displayName
 		app.UpdatedAt = time.Now()
-		f.notify()
+		found = true
+	}
+	f.mu.Unlock()
+	if found {
+		f.notify(store.Change{Kind: store.ChangeRename, ID: name})
 	}
 	return nil
 }
@@ -151,9 +160,9 @@ func (f *FakeAppStore) SetSSOStrategy(catalogID, strategy string) error {
 
 func (f *FakeAppStore) Uninstall(name string) error {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	delete(f.apps, name)
-	f.notify()
+	f.mu.Unlock()
+	f.notify(store.Change{Kind: store.ChangeRemove, ID: name})
 	return nil
 }
 
@@ -164,7 +173,7 @@ func (f *FakeAppStore) IsInstalled(name string) (bool, error) {
 	return ok, nil
 }
 
-func (f *FakeAppStore) SetOnChange(fn func()) {
+func (f *FakeAppStore) SetOnChange(fn func(store.Change)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.onChange = fn
@@ -179,13 +188,13 @@ func (f *FakeAppStore) SetLastError(name, lastError string) error {
 	}
 	app.LastError = lastError
 	f.mu.Unlock()
-	f.notify()
+	f.notify(store.Change{Kind: store.ChangeError, ID: name})
 	return nil
 }
 
-func (f *FakeAppStore) notify() {
+func (f *FakeAppStore) notify(ch store.Change) {
 	if f.onChange != nil {
-		f.onChange()
+		f.onChange(ch)
 	}
 }
 

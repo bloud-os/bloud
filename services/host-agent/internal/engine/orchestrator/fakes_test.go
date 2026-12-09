@@ -402,7 +402,7 @@ type FakeAppStore struct {
 	mu          sync.RWMutex
 	apps        map[string]*store.InstalledApp
 	ssoStrategy map[string]string
-	onChange    func()
+	onChange    func(store.Change)
 }
 
 func NewFakeAppStore() *FakeAppStore {
@@ -454,7 +454,7 @@ func (f *FakeAppStore) Install(catalogID, displayName, version string, integrati
 		app.IsSystem = opts.IsSystem
 	}
 	f.apps[catalogID] = app
-	f.notify()
+	f.notify(store.Change{Kind: store.ChangeInstall, ID: catalogID})
 	return nil
 }
 
@@ -463,7 +463,7 @@ func (f *FakeAppStore) UpdateStatus(name string, status store.AppStatus) error {
 	defer f.mu.Unlock()
 	if app, ok := f.apps[name]; ok {
 		app.Status = status
-		f.notify()
+		f.notify(store.Change{Kind: store.ChangeStatus, ID: name, Status: status})
 	}
 	return nil
 }
@@ -478,7 +478,7 @@ func (f *FakeAppStore) EnsureSystemApp(catalogID, displayName string, port int) 
 		Status:      "running",
 		IsSystem:    true,
 	}
-	f.notify()
+	f.notify(store.Change{Kind: store.ChangeSystem, ID: catalogID})
 	return nil
 }
 
@@ -496,7 +496,7 @@ func (f *FakeAppStore) UpdateDisplayName(name, displayName string) error {
 	defer f.mu.Unlock()
 	if app, ok := f.apps[name]; ok {
 		app.DisplayName = displayName
-		f.notify()
+		f.notify(store.Change{Kind: store.ChangeRename, ID: name})
 	}
 	return nil
 }
@@ -518,7 +518,7 @@ func (f *FakeAppStore) Uninstall(name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.apps, name)
-	f.notify()
+	f.notify(store.Change{Kind: store.ChangeRemove, ID: name})
 	return nil
 }
 
@@ -529,7 +529,7 @@ func (f *FakeAppStore) IsInstalled(name string) (bool, error) {
 	return ok, nil
 }
 
-func (f *FakeAppStore) SetOnChange(fn func()) {
+func (f *FakeAppStore) SetOnChange(fn func(store.Change)) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.onChange = fn
@@ -544,13 +544,13 @@ func (f *FakeAppStore) SetLastError(name, lastError string) error {
 	}
 	app.LastError = lastError
 	f.mu.Unlock()
-	f.notify()
+	f.notify(store.Change{Kind: store.ChangeError, ID: name})
 	return nil
 }
 
-func (f *FakeAppStore) notify() {
+func (f *FakeAppStore) notify(ch store.Change) {
 	if f.onChange != nil {
-		f.onChange()
+		f.onChange(ch)
 	}
 }
 

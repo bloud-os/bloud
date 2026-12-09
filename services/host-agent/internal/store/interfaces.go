@@ -17,7 +17,7 @@ type AppStoreInterface interface {
 	SetSSOStrategy(catalogID, strategy string) error
 	Uninstall(catalogID string) error
 	IsInstalled(catalogID string) (bool, error)
-	SetOnChange(fn func())
+	SetOnChange(fn func(Change))
 }
 
 // Compile-time assertion that AppStore implements AppStoreInterface

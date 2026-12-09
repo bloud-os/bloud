@@ -154,6 +154,47 @@ func TestEventsModule_StreamSnapshotAndEvents(t *testing.T) {
 	assert.Equal(t, "pulling", pull.Phase)
 	assert.Equal(t, "34% (340.0 MiB of 1.0 GiB)", pull.Detail)
 
+	// A status transition is a delta, never a fresh snapshot.
+	bus.Publish(eventbus.Event{
+		Type:      eventbus.TypeAppStatus,
+		AppStatus: &eventbus.AppStatusInfo{CatalogID: "jellyfin", Status: "running"},
+	})
+	evt, payload = stream.next(t)
+	assert.Equal(t, "app-status", evt)
+	var status eventbus.AppStatusInfo
+	require.NoError(t, json.Unmarshal(payload, &status))
+	assert.Equal(t, "jellyfin", status.CatalogID)
+	assert.Equal(t, "running", status.Status)
+	assert.Equal(t, 1, layoutCalls, "a status delta must not rebuild the home payload")
+
+	// An install announces the new tile with its record.
+	bus.Publish(eventbus.Event{
+		Type: eventbus.TypeElementAdded,
+		Element: &eventbus.ElementInfo{
+			Type: "app", ID: "jellyfin",
+			App: appWithPosition{InstalledApp: &store.InstalledApp{CatalogID: "jellyfin", DisplayName: "Jellyfin"}},
+		},
+	})
+	evt, payload = stream.next(t)
+	assert.Equal(t, "element-added", evt)
+	var added eventbus.ElementInfo
+	require.NoError(t, json.Unmarshal(payload, &added))
+	assert.Equal(t, "app", added.Type)
+	assert.Equal(t, "jellyfin", added.ID)
+
+	// An uninstall announces the tile's removal.
+	bus.Publish(eventbus.Event{
+		Type:    eventbus.TypeElementRemoved,
+		Element: &eventbus.ElementInfo{Type: "app", ID: "jellyfin"},
+	})
+	evt, payload = stream.next(t)
+	assert.Equal(t, "element-removed", evt)
+	var removed eventbus.ElementInfo
+	require.NoError(t, json.Unmarshal(payload, &removed))
+	assert.Equal(t, "app", removed.Type)
+	assert.Equal(t, "jellyfin", removed.ID)
+	assert.Equal(t, 1, layoutCalls, "membership deltas must not rebuild the home payload")
+
 	// apps-changed triggers a fresh snapshot.
 	bus.Publish(eventbus.Event{Type: eventbus.TypeAppsChanged})
 	evt, _ = stream.next(t)
@@ -195,8 +236,8 @@ func newEventsTestRouterMux(t *testing.T) (http.Handler, *FakeAppStore) {
 }
 
 // TestEventsHTTP_StreamSnapshotAndResync verifies the full router path:
-// authenticated CLI request, snapshot on connect, and resnapshot after a store
-// change.
+// authenticated CLI request, snapshot on connect, a status transition as a
+// targeted delta, and an install as an element-added with its record.
 func TestEventsHTTP_StreamSnapshotAndResync(t *testing.T) {
 	router, fAppStore := newEventsTestRouterMux(t)
 	fAppStore.AddApp(&store.InstalledApp{CatalogID: "jellyfin", DisplayName: "Jellyfin", Status: "running"})
@@ -229,13 +270,38 @@ func TestEventsHTTP_StreamSnapshotAndResync(t *testing.T) {
 	assert.Equal(t, "jellyfin", home.Apps[0]["catalog_id"])
 	assert.Equal(t, "running", home.Apps[0]["status"])
 
-	// A store change must produce a fresh snapshot reflecting new state.
+	// A status transition is a targeted delta, not a fresh snapshot.
 	require.NoError(t, fAppStore.UpdateStatus("jellyfin", "error"))
 	evt, payload = stream.next(t)
-	require.Equal(t, "snapshot", evt)
-	require.NoError(t, json.Unmarshal(payload, &home))
-	require.Len(t, home.Apps, 1)
-	assert.Equal(t, "error", home.Apps[0]["status"])
+	require.Equal(t, "app-status", evt)
+	var status eventbus.AppStatusInfo
+	require.NoError(t, json.Unmarshal(payload, &status))
+	assert.Equal(t, "jellyfin", status.CatalogID)
+	assert.Equal(t, "error", status.Status)
+
+	// An install announces the new tile with the record the store wrote.
+	fAppStore.AddApp(&store.InstalledApp{CatalogID: "sonarr", DisplayName: "Sonarr", Status: "installing"})
+	require.NoError(t, fAppStore.Install("sonarr", "Sonarr", "", nil, nil))
+	evt, payload = stream.next(t)
+	require.Equal(t, "element-added", evt)
+	var added eventbus.ElementInfo
+	require.NoError(t, json.Unmarshal(payload, &added))
+	assert.Equal(t, "app", added.Type)
+	assert.Equal(t, "sonarr", added.ID)
+	appJSON, err := json.Marshal(added.App)
+	require.NoError(t, err)
+	var record map[string]any
+	require.NoError(t, json.Unmarshal(appJSON, &record))
+	assert.Equal(t, "sonarr", record["catalog_id"])
+
+	// An uninstall announces the tile's removal.
+	require.NoError(t, fAppStore.Uninstall("sonarr"))
+	evt, payload = stream.next(t)
+	require.Equal(t, "element-removed", evt)
+	var removed eventbus.ElementInfo
+	require.NoError(t, json.Unmarshal(payload, &removed))
+	assert.Equal(t, "app", removed.Type)
+	assert.Equal(t, "sonarr", removed.ID)
 }
 
 // TestEventsHTTP_RequiresAuth verifies the stream route sits behind the auth

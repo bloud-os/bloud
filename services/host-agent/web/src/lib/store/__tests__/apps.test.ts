@@ -10,7 +10,8 @@
 import { describe, it, expect } from 'vitest';
 import { apps, initialApps, isGridApp } from '../reducers/apps';
 import { layout, initialLayout } from '../reducers/layout';
-import { homeSnapshot } from '../actions';
+import { launchers, initialLaunchers } from '../reducers/launchers';
+import { homeSnapshot, layoutElementRemoved } from '../actions';
 import type { App, AppStatus, HomeData } from '$lib/types';
 
 function app(overrides: Partial<App> & { catalog_id: string }): App {
@@ -96,6 +97,44 @@ describe('apps slice', () => {
 			payload: { catalogId: 'jellyfin', status: 'uninstalling' as AppStatus }
 		});
 		expect(patched.byId.jellyfin.status).toBe('uninstalling');
+	});
+});
+
+// The element-removed delta is how an uninstall settles: the record leaves
+// the confirmed slice at once, instead of the command waiting for the next
+// snapshot. That is why the apps and launchers slices both handle it.
+describe('element-removed delta', () => {
+	it('drops the app record and its order entry', () => {
+		const base = apps(
+			initialApps,
+			homeSnapshot(home([homeApp({ catalog_id: 'jellyfin' }), homeApp({ catalog_id: 'navidrome' })]))
+		);
+		const after = apps(base, layoutElementRemoved({ type: 'app', id: 'jellyfin' }));
+		expect(after.byId.jellyfin).toBeUndefined();
+		expect(after.order).toEqual(['navidrome']);
+	});
+
+	it('leaves other element types and unknown ids alone', () => {
+		const base = apps(initialApps, homeSnapshot(home([homeApp({ catalog_id: 'jellyfin' })])));
+		expect(apps(base, layoutElementRemoved({ type: 'widget', id: 'jellyfin' }))).toBe(base);
+		expect(apps(base, layoutElementRemoved({ type: 'app', id: 'sonarr' }))).toBe(base);
+	});
+
+	it('drops the launcher record when its tile leaves', () => {
+		const base = launchers(
+			initialLaunchers,
+			homeSnapshot(home([], [{ id: 'wiki', name: 'Wiki', url: 'https://wiki.example.com', icon: '', x: null, y: null, w: 1, h: 1 }]))
+		);
+		const after = launchers(base, layoutElementRemoved({ type: 'launcher', id: 'wiki' }));
+		expect(after.items).toHaveLength(0);
+	});
+
+	it('leaves the launcher slice alone for other element types', () => {
+		const base = launchers(
+			initialLaunchers,
+			homeSnapshot(home([], [{ id: 'wiki', name: 'Wiki', url: 'https://wiki.example.com', icon: '', x: null, y: null, w: 1, h: 1 }]))
+		);
+		expect(launchers(base, layoutElementRemoved({ type: 'app', id: 'wiki' }))).toBe(base);
 	});
 });
 

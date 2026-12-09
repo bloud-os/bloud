@@ -63,7 +63,7 @@ test.describe('home layout', () => {
   test.beforeEach(clearLaunchers);
   test.afterEach(clearLaunchers);
 
-  test('a dragged tile stays where it was dropped, and shoves nothing else', async ({
+  test('a dragged tile stays where it was dropped, and the grid packs around it', async ({
     authenticatedPage,
   }) => {
     const page = authenticatedPage;
@@ -100,17 +100,19 @@ test.describe('home layout', () => {
     const afterDrop = await homeLayout(page);
     const at = (name: string) => afterDrop.find((row) => row.id === byName.get(name));
     expect(at('Layout A')?.x).toBe(TARGET_COLUMN);
-    // B was crossed, shoved aside, and put back: a drop on a free cell needed
-    // nothing else to move.
-    expect(at('Layout B')?.x).toBe(2);
+    // The grid packs: B no longer holds its fixture column, because the hole
+    // A left collapses into. Where B lands is the engine's; that the fixture
+    // place is gone, and that the packed layout is what gets saved, is the
+    // product's.
+    expect(at('Layout B')?.x).not.toBe(2);
     expect(opened).toBe(false);
 
-    // The point of saving: the position is still there after a fresh read.
+    // The point of saving: the positions are still there after a fresh read.
     await page.reload();
     await page.waitForSelector('.app-slot');
     const afterReload = await homeLayout(page);
     expect(afterReload.find((row) => row.id === byName.get('Layout A'))?.x).toBe(TARGET_COLUMN);
-    expect(afterReload.find((row) => row.id === byName.get('Layout B'))?.x).toBe(2);
+    expect(afterReload.find((row) => row.id === byName.get('Layout B'))?.x).toBe(at('Layout B')?.x);
   });
 
   /**

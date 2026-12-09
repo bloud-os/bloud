@@ -10,6 +10,21 @@
  * stream, and the engine has no pull phase).
  */
 
+import type { App } from '$lib/types';
+
+/** One app's lifecycle status transition. Positions never ride a delta. */
+export interface AppStatusEvent {
+	catalog_id: string;
+	status: string;
+}
+
+/** A home grid element gained or removed. `app` carries the installed-app record on an add, so the tile can render before any snapshot confirms it. */
+export interface ElementEvent {
+	type: 'app' | 'widget' | 'launcher';
+	id: string;
+	app?: App;
+}
+
 /** One graph transition for one container. */
 export interface NodeEvent {
 	app: string;

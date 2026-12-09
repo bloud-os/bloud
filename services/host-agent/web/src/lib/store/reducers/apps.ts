@@ -9,12 +9,13 @@
  * when nothing moved.
  */
 
-import type { App, HomeData } from '$lib/types';
+import type { App, GridElement, HomeData } from '$lib/types';
 import {
 	APPS_READ_FAILED,
 	APPS_STATUS_PATCHED,
 	APPS_UPSERTED,
-	HOME_SNAPSHOT
+	HOME_SNAPSHOT,
+	LAYOUT_ELEMENT_REMOVED
 } from '../actions';
 import type { Action } from '../actions';
 import { readPayload } from './readPayload';
@@ -52,6 +53,16 @@ export function apps(state = initialApps, action: Action): AppsState {
 		}
 		case APPS_READ_FAILED:
 			return { ...state, loading: false, error: readPayload<{ message: string }>(action).message };
+		case LAYOUT_ELEMENT_REMOVED: {
+			// The grid lost a tile: the record goes with it, so an uninstall
+			// claim settles on the confirmed slice instead of waiting for the
+			// next snapshot. Other element types do not live in this slice.
+			const { type, id } = readPayload<{ type: GridElement['type']; id: string }>(action);
+			if (type !== 'app' || state.byId[id] === undefined) return state;
+			const byId = { ...state.byId };
+			delete byId[id];
+			return { ...state, byId, order: state.order.filter((x) => x !== id) };
+		}
 		default:
 			return state;
 	}

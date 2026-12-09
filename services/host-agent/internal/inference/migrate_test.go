@@ -102,8 +102,8 @@ func (m *memExternal) Upsert(app *store.ExternalApp) error {
 	m.records[app.ID] = app
 	return nil
 }
-func (m *memExternal) Delete(id string) error { delete(m.records, id); return nil }
-func (m *memExternal) SetOnChange(func())     {}
+func (m *memExternal) Delete(id string) error         { delete(m.records, id); return nil }
+func (m *memExternal) SetOnChange(func(store.Change)) {}
 
 // The migration is the whole point of the change: an instance that already has
 // AI configured comes up with the same upstreams and the same working key, and

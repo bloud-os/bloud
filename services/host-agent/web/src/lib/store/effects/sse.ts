@@ -13,10 +13,20 @@
  */
 
 import { dispatch } from '../kernel';
-import type { Action } from '../actions';
-import { connectionEvent, homeSnapshot, progressActivity, progressNode, progressPull } from '../actions';
-import type { ActivityEvent, NodeEvent, PullEvent } from '../wire';
-import type { HomeData } from '$lib/types';
+import {
+	appsStatusPatched,
+	appsUpserted,
+	connectionEvent,
+	homeSnapshot,
+	layoutElementAdded,
+	layoutElementRemoved,
+	progressActivity,
+	progressNode,
+	progressPull
+} from '../actions';
+import { isGridApp } from '../reducers/apps';
+import type { ActivityEvent, AppStatusEvent, ElementEvent, NodeEvent, PullEvent } from '../wire';
+import type { App, HomeData } from '$lib/types';
 
 const STREAM_URL = '/api/apps/events';
 
@@ -39,10 +49,27 @@ export function openStream(): void {
 	source.addEventListener('open', () => dispatch(connectionEvent({ type: 'stream.open' })));
 	source.addEventListener('error', () => dispatch(connectionEvent({ type: 'stream.error' })));
 
-	bind<HomeData>('snapshot', homeSnapshot);
-	bind<NodeEvent>('node', progressNode);
-	bind<PullEvent>('pull', progressPull);
-	bind<ActivityEvent>('activity', progressActivity);
+	bind<HomeData>('snapshot', (payload) => dispatch(homeSnapshot(payload)));
+	bind<NodeEvent>('node', (payload) => dispatch(progressNode(payload)));
+	bind<PullEvent>('pull', (payload) => dispatch(progressPull(payload)));
+	bind<ActivityEvent>('activity', (payload) => dispatch(progressActivity(payload)));
+
+	// The targeted deltas: a status tick patches one app's status, and a
+	// membership change adds or removes one tile. Neither rebuilds the layout.
+	bind<AppStatusEvent>('app-status', (payload) =>
+		dispatch(appsStatusPatched({ catalogId: payload.catalog_id, status: payload.status as App['status'] }))
+	);
+	bind<ElementEvent>('element-added', (payload) => {
+		if (payload.app) dispatch(appsUpserted(payload.app));
+		// The record decides whether a tile is warranted: a system or headless
+		// app stays in the apps slice but never gets a grid tile.
+		if (!payload.app || isGridApp(payload.app)) {
+			dispatch(layoutElementAdded({ type: payload.type, id: payload.id, x: null, y: null, w: 1, h: 1 }));
+		}
+	});
+	bind<ElementEvent>('element-removed', (payload) =>
+		dispatch(layoutElementRemoved({ type: payload.type, id: payload.id }))
+	);
 }
 
 export function closeStream(): void {
@@ -56,11 +83,11 @@ export function closeStream(): void {
  * the whole point. A payload that lands before the liveness signal would let the
  * watchdog see silence and fall back to polling on a stream that is working.
  */
-function bind<P>(name: string, to: (payload: P) => Action): void {
+function bind<P>(name: string, apply: (payload: P) => void): void {
 	source?.addEventListener(name, (event: MessageEvent<string>) => {
 		dispatch(connectionEvent({ type: 'stream.event' }));
 		try {
-			dispatch(to(JSON.parse(event.data) as P));
+			apply(JSON.parse(event.data) as P);
 		} catch (err) {
 			console.error(`events: bad ${name} payload`, err);
 		}
