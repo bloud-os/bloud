@@ -772,15 +772,16 @@ func applyInference(doc map[string]any, b bindings.InferenceBinding) {
 	adoptDefaultModel(doc, b.DefaultModel)
 }
 
-// adoptDefaultModel sets Hermes' active model to the Bloud default only when
-// Hermes has no model selection of its own. An existing model.provider is left
-// exactly as the operator set it.
+// adoptDefaultModel sets Hermes' active model to the Bloud default unless the
+// operator picked a different provider. A selection on the Bloud provider is
+// Bloud's own, written by an earlier pass, so a changed default in the AI
+// settings replaces it; only a provider the operator chose stays untouched.
 func adoptDefaultModel(doc map[string]any, defaultModel string) {
 	if defaultModel == "" {
 		return
 	}
 	model := mapAt(doc, "model")
-	if existing, ok := model["provider"].(string); ok && existing != "" {
+	if existing, ok := model["provider"].(string); ok && existing != "" && existing != inferenceProviderSlug {
 		return
 	}
 	model["provider"] = inferenceProviderSlug

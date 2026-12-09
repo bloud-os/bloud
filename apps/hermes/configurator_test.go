@@ -454,6 +454,46 @@ func TestPreStartAdoptUnlessOverridden(t *testing.T) {
 	}
 }
 
+// TestPreStartReplacesBloudSelectionWhenDefaultChanges: a model selection on
+// the Bloud provider was written by an earlier pass, not by the operator, so a
+// new default in the AI settings must replace it. Only an operator-chosen
+// provider stops the adoption.
+func TestPreStartReplacesBloudSelectionWhenDefaultChanges(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, "data"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	stale := "model:\n  provider: " + inferenceProviderSlug + "\n  model: old-model\n"
+	if err := os.WriteFile(filepath.Join(dir, "data", "config.yaml"), []byte(stale), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	c := NewConfigurator(0, configurator.Deps{
+		Logger: quietLogger(),
+		Address: configurator.AddressDeps{
+			PrimaryBaseURL: func() string { return "http://localhost:8080" },
+		},
+	})
+	state := inferenceState(dir, bindings.InferenceBinding{
+		Endpoint:     "https://api.example.com/v1",
+		DefaultModel: "gpt-4o-mini",
+	})
+
+	if _, err := c.PreStart(context.Background(), state); err != nil {
+		t.Fatalf("PreStart: %v", err)
+	}
+
+	raw, _ := os.ReadFile(filepath.Join(dir, "data", "config.yaml"))
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("reparse: %v", err)
+	}
+	model := nested(t, doc, "model")
+	if model["provider"] != inferenceProviderSlug || model["model"] != "gpt-4o-mini" {
+		t.Errorf("model selection = %v/%v, want %v/gpt-4o-mini", model["provider"], model["model"], inferenceProviderSlug)
+	}
+}
+
 func TestPreStartInferenceIdempotent(t *testing.T) {
 	dir := t.TempDir()
 	c := NewConfigurator(0, configurator.Deps{
