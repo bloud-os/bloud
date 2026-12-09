@@ -147,12 +147,23 @@ func TestAppStore_UpdateStatus(t *testing.T) {
 	db := testdb.SetupTestDB(t)
 	store := NewAppStore(db)
 
+	changes := []Change{}
+	store.SetOnChange(func(ch Change) { changes = append(changes, ch) })
+
 	require.NoError(t, store.Install("radarr", "Radarr", "", nil, nil))
 	require.NoError(t, store.UpdateStatus("radarr", AppStatusRunning))
+	require.NoError(t, store.Uninstall("radarr"))
 
 	app, err := store.GetByCatalogID("radarr")
 	require.NoError(t, err)
-	assert.Equal(t, AppStatusRunning, app.Status)
+	assert.Nil(t, app)
+
+	// The callback carries each write's intent, which is what lets the SSE
+	// stream pick a targeted event instead of a full snapshot.
+	require.Len(t, changes, 3)
+	assert.Equal(t, Change{Kind: ChangeInstall, ID: "radarr"}, changes[0])
+	assert.Equal(t, Change{Kind: ChangeStatus, ID: "radarr", Status: AppStatusRunning}, changes[1])
+	assert.Equal(t, Change{Kind: ChangeRemove, ID: "radarr"}, changes[2])
 }
 
 func TestAppStore_Uninstall(t *testing.T) {

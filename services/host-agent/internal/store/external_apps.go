@@ -144,13 +144,13 @@ type ExternalAppStoreInterface interface {
 	FindAllBySource(source string) ([]*ExternalApp, error)
 	Upsert(app *ExternalApp) error
 	Delete(id string) error
-	SetOnChange(fn func())
+	SetOnChange(fn func(Change))
 }
 
 // ExternalAppStore manages the external_apps table.
 type ExternalAppStore struct {
 	db       *sql.DB
-	onChange func()
+	onChange func(Change)
 }
 
 // NewExternalAppStore creates a new SQLite-backed external app store.
@@ -158,15 +158,16 @@ func NewExternalAppStore(db *sql.DB) *ExternalAppStore {
 	return &ExternalAppStore{db: db}
 }
 
-// SetOnChange registers a callback fired after every write, so the SSE stream
-// can resnapshot the home payload when a launcher is added or removed.
-func (s *ExternalAppStore) SetOnChange(fn func()) {
+// SetOnChange registers a callback fired after every write, carrying the
+// write's intent, so the SSE stream can pick a targeted event instead of a
+// full resnapshot of the home payload.
+func (s *ExternalAppStore) SetOnChange(fn func(Change)) {
 	s.onChange = fn
 }
 
-func (s *ExternalAppStore) notify() {
+func (s *ExternalAppStore) notify(ch Change) {
 	if s.onChange != nil {
-		s.onChange()
+		s.onChange(ch)
 	}
 }
 
@@ -274,7 +275,7 @@ func (s *ExternalAppStore) Upsert(app *ExternalApp) error {
 	if err != nil {
 		return fmt.Errorf("upsert external app: %w", err)
 	}
-	s.notify()
+	s.notify(Change{Kind: ChangeUpsert, ID: app.ID})
 	return nil
 }
 
@@ -284,7 +285,7 @@ func (s *ExternalAppStore) Delete(id string) error {
 	if _, err := s.db.Exec("DELETE FROM external_apps WHERE id = ?", id); err != nil {
 		return fmt.Errorf("delete external app: %w", err)
 	}
-	s.notify()
+	s.notify(Change{Kind: ChangeRemove, ID: id})
 	return nil
 }
 

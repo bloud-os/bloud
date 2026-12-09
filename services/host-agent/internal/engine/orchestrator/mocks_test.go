@@ -89,7 +89,7 @@ func (m *MockAppStore) IsInstalled(name string) (bool, error) {
 	return args.Bool(0), args.Error(1)
 }
 
-func (m *MockAppStore) SetOnChange(fn func()) {
+func (m *MockAppStore) SetOnChange(fn func(store.Change)) {
 	m.Called(fn)
 }
 

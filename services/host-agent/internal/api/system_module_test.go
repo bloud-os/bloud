@@ -196,7 +196,7 @@ func (f *fakeExternalRegistry) Delete(id string) error {
 	f.records = out
 	return nil
 }
-func (f *fakeExternalRegistry) SetOnChange(func()) {}
+func (f *fakeExternalRegistry) SetOnChange(func(store.Change)) {}
 
 var _ store.ExternalAppStoreInterface = (*fakeExternalRegistry)(nil)
 

@@ -41,11 +41,13 @@ func NewEventsRouter(mod *eventsModule, r chi.Router) {
 
 // StreamHandler serves the live event stream:
 //
-//	snapshot  full home payload; sent on connect, after any app-store change,
-//	            and as a forced resync if a subscriber fell behind
-//	node      per-container lifecycle transition (phase + error)
-//	activity  orchestrator activity entry
-//	pull      image pull progress
+//	snapshot        full home payload; sent on connect and as a forced resync
+//	app-status      one app's lifecycle status changed (a delta, not a snapshot)
+//	element-added   the home grid gained an element; carries the app record
+//	element-removed the home grid lost an element
+//	node            per-container lifecycle transition (phase + error)
+//	activity        orchestrator activity entry
+//	pull            image pull progress
 //
 // The snapshot-on-connect is the entire reconnect story: EventSource
 // reconnects automatically and the client re-applies full state.
@@ -112,6 +114,12 @@ func (m *eventsModule) deliverEvent(w http.ResponseWriter, flusher http.Flusher,
 	switch evt.Type {
 	case eventbus.TypeAppsChanged:
 		return m.writeSnapshot(w, flusher, username) == nil
+	case eventbus.TypeAppStatus:
+		return writeSSE(w, flusher, "app-status", evt.AppStatus) == nil
+	case eventbus.TypeElementAdded:
+		return writeSSE(w, flusher, "element-added", evt.Element) == nil
+	case eventbus.TypeElementRemoved:
+		return writeSSE(w, flusher, "element-removed", evt.Element) == nil
 	case eventbus.TypeNode:
 		return writeSSE(w, flusher, "node", evt.Node) == nil
 	case eventbus.TypeActivity:

@@ -21,6 +21,13 @@ const (
 	// TypeAppsChanged indicates the app store changed; consumers should
 	// resync from a fresh snapshot. It carries no payload.
 	TypeAppsChanged Type = "apps-changed"
+	// TypeAppStatus indicates one app's lifecycle status changed. It is the
+	// delta that keeps status ticks off the full snapshot.
+	TypeAppStatus Type = "app-status"
+	// TypeElementAdded indicates the home grid gained an element.
+	TypeElementAdded Type = "element-added"
+	// TypeElementRemoved indicates the home grid lost an element.
+	TypeElementRemoved Type = "element-removed"
 	// TypeNode indicates a lifecycle graph node changed phase or error.
 	TypeNode Type = "node"
 	// TypeActivity indicates a new orchestrator activity entry.
@@ -53,13 +60,31 @@ type PullInfo struct {
 	Detail  string `json:"detail,omitempty"`
 }
 
+// AppStatusInfo is one app's lifecycle status transition.
+type AppStatusInfo struct {
+	CatalogID string `json:"catalog_id"`
+	Status    string `json:"status"`
+}
+
+// ElementInfo announces a home grid element gained or removed. Type is the
+// element type ("app" or "launcher"). App carries the installed-app record
+// when Type is "app", so a client can render the tile's record without
+// waiting for a snapshot. Positions never ride this event.
+type ElementInfo struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+	App  any    `json:"app,omitempty"`
+}
+
 // Event is a single bus event. Exactly one payload field is set, selected by
 // Type (TypeAppsChanged carries no payload).
 type Event struct {
-	Type     Type
-	Node     *NodeInfo
-	Activity *ActivityInfo
-	Pull     *PullInfo
+	Type      Type
+	Node      *NodeInfo
+	Activity  *ActivityInfo
+	Pull      *PullInfo
+	AppStatus *AppStatusInfo
+	Element   *ElementInfo
 }
 
 // subscriberBuffer is the per-subscriber event buffer capacity before

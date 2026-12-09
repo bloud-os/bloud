@@ -32,7 +32,7 @@ type InstalledApp struct {
 // AppStore manages installed apps in the database
 type AppStore struct {
 	db       *sql.DB
-	onChange func() // Called when app state changes
+	onChange func(Change) // Called after a write, with the write's intent
 }
 
 // NewAppStore creates a new app store
@@ -40,15 +40,16 @@ func NewAppStore(db *sql.DB) *AppStore {
 	return &AppStore{db: db}
 }
 
-// SetOnChange sets a callback that fires when app state changes
-func (s *AppStore) SetOnChange(fn func()) {
+// SetOnChange sets a callback that fires after every write, carrying what the
+// write did so a subscriber can choose a targeted event over a full snapshot.
+func (s *AppStore) SetOnChange(fn func(Change)) {
 	s.onChange = fn
 }
 
-// notify calls the onChange callback if set
-func (s *AppStore) notify() {
+// notify calls the onChange callback with the write's intent, if set.
+func (s *AppStore) notify(ch Change) {
 	if s.onChange != nil {
-		s.onChange()
+		s.onChange(ch)
 	}
 }
 
@@ -162,7 +163,7 @@ func (s *AppStore) Install(catalogID, displayName, version string, integrationCo
 		return fmt.Errorf("failed to insert app: %w", err)
 	}
 
-	s.notify()
+	s.notify(Change{Kind: ChangeInstall, ID: catalogID})
 	return nil
 }
 
@@ -182,7 +183,7 @@ func (s *AppStore) SetLastError(catalogID, lastError string) error {
 		return fmt.Errorf("app not found: %s", catalogID)
 	}
 
-	s.notify()
+	s.notify(Change{Kind: ChangeError, ID: catalogID})
 	return nil
 }
 
@@ -201,7 +202,7 @@ func (s *AppStore) UpdateStatus(catalogID string, status AppStatus) error {
 		return fmt.Errorf("app not found: %s", catalogID)
 	}
 
-	s.notify()
+	s.notify(Change{Kind: ChangeStatus, ID: catalogID, Status: status})
 	return nil
 }
 
@@ -223,7 +224,7 @@ func (s *AppStore) EnsureSystemApp(catalogID, displayName string, port int) erro
 		return fmt.Errorf("failed to ensure system app: %w", err)
 	}
 
-	s.notify()
+	s.notify(Change{Kind: ChangeSystem, ID: catalogID})
 	return nil
 }
 
@@ -242,7 +243,7 @@ func (s *AppStore) UpdateDisplayName(catalogID, displayName string) error {
 		return fmt.Errorf("app not found: %s", catalogID)
 	}
 
-	s.notify()
+	s.notify(Change{Kind: ChangeRename, ID: catalogID})
 	return nil
 }
 
@@ -307,7 +308,7 @@ func (s *AppStore) Uninstall(catalogID string) error {
 		return fmt.Errorf("app not found: %s", catalogID)
 	}
 
-	s.notify()
+	s.notify(Change{Kind: ChangeRemove, ID: catalogID})
 	return nil
 }
 

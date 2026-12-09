@@ -46,7 +46,9 @@ func readSSEFrames(body io.Reader, frames chan<- sseFrame) {
 //     orchestrator records it at submit time), so the UI can render the
 //     tile without polling.
 //  2. The /api/apps/events SSE stream delivers a snapshot before any node
-//     event, then node/pull updates, ending with the app node RUNNING.
+//     event, then node/pull updates, the install as an element-added with its
+//     record, and ending with the app node RUNNING and the app status
+//     transition as a targeted app-status delta.
 //
 // The install it drives has to be a fresh one, so it uninstalls jellyfin
 // first when an earlier test left it installed: a re-install reports the
@@ -85,11 +87,14 @@ func TestInstallLiveStateStream(t *testing.T) {
 		t.Fatalf("install 202 app record status = %q, want \"installing\"", install.App.Status)
 	}
 
-	// Consume frames until the jellyfin node is RUNNING. Fresh VMs may pull
+	// Consume frames until the jellyfin node is RUNNING and the app-status
+	// delta for running has arrived. Fresh VMs may pull
 	// the image, so the budget matches TestJellyfinInstallViaAPI.
 	sawSnapshot, snapshotBeforeNode, sawNode, sawPull, nodeRunning := false, true, false, false, false
+	var addedRecord map[string]any
+	statusRunning := false
 	timeout := time.After(10 * time.Minute)
-	for !nodeRunning {
+	for !nodeRunning || !statusRunning {
 		select {
 		case f, ok := <-frames:
 			if !ok {
@@ -122,9 +127,26 @@ func TestInstallLiveStateStream(t *testing.T) {
 				if json.Unmarshal(f.data, &p) == nil && p.App == "jellyfin" {
 					sawPull = true
 				}
+			case "element-added":
+				var e struct {
+					Type string         `json:"type"`
+					ID   string         `json:"id"`
+					App  map[string]any `json:"app"`
+				}
+				if json.Unmarshal(f.data, &e) == nil && e.Type == "app" && e.ID == "jellyfin" {
+					addedRecord = e.App
+				}
+			case "app-status":
+				var s struct {
+					CatalogID string `json:"catalog_id"`
+					Status    string `json:"status"`
+				}
+				if json.Unmarshal(f.data, &s) == nil && s.CatalogID == "jellyfin" && s.Status == "running" {
+					statusRunning = true
+				}
 			}
 		case <-timeout:
-			t.Fatalf("timed out waiting for apps-jellyfin RUNNING on the event stream (sawSnapshot=%v sawNode=%v sawPull=%v)", sawSnapshot, sawNode, sawPull)
+			t.Fatalf("timed out waiting for apps-jellyfin RUNNING on the event stream (sawSnapshot=%v sawNode=%v sawPull=%v nodeRunning=%v statusRunning=%v)", sawSnapshot, sawNode, sawPull, nodeRunning, statusRunning)
 		}
 	}
 
@@ -137,5 +159,10 @@ func TestInstallLiveStateStream(t *testing.T) {
 	if !sawNode {
 		t.Error("expected node events for apps-jellyfin on the stream")
 	}
-	t.Logf("live-state stream: snapshot=%v node=%v pull=%v (pull absent if the image was already local)", sawSnapshot, sawNode, sawPull)
+	if addedRecord == nil {
+		t.Error("expected an element-added event carrying the jellyfin record")
+	} else if addedRecord["catalog_id"] != "jellyfin" {
+		t.Errorf("element-added record catalog_id = %v, want jellyfin", addedRecord["catalog_id"])
+	}
+	t.Logf("live-state stream: snapshot=%v node=%v pull=%v element-added=%v app-status-running=%v (pull absent if the image was already local)", sawSnapshot, sawNode, sawPull, addedRecord != nil, statusRunning)
 }
