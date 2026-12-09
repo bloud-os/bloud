@@ -5,7 +5,7 @@ description: Agent memory server that lets an AI agent retain facts, recall them
 category: infrastructure
 port: 9999
 # Measured by summing the amd64 manifest layer sizes of the three images after
-# pulling: Hindsight 488 MB, pgvector/pgvector:pg16 159 MB, nginx:1.29-alpine
+# pulling: Hindsight 488 MB, pgvector/pgvector:0.8.7-pg16 159 MB, nginx:1.29-alpine
 # 55 MB. A registry publishes no uncompressed layer sizes, so this is a sum of
 # compressed bytes, the same basis every other app's estimate uses.
 #
@@ -166,7 +166,8 @@ containers:
   # and Immich already pull, so an install of several of these apps downloads one
   # image, not two.
   - name: apps-hindsight-postgres
-    image: docker.io/pgvector/pgvector:pg16
+    # Not the `pg16` channel tag: pgvector republishes it (see issue 21).
+    image: docker.io/pgvector/pgvector:0.8.7-pg16
     network: hindsight-internal
     restartPolicy: always
     environment:

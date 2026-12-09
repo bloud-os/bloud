@@ -240,7 +240,7 @@ being reproducible, a version bump stops being reviewable, and one bad upstream
 push lands on every Bloud install at once.
 
 Pinned means a version tag in whatever shape that registry uses (`1.2.3`, `v3.4`,
-`7-alpine`, `pg16`, `2.6.5.5623-ls161`), or an `@sha256:` digest. Rejected: no
+`7-alpine`, `2.6.5.5623-ls161`), or an `@sha256:` digest. Rejected: no
 tag at all (the runtime reads an untagged image as `:latest`), `:latest`, and the
 rolling channels (`stable`, `release`, `staging`, `edge`, `nightly`, `main`,
 `dev`, `canary`, `beta`, and prefixed variants like `release-cuda`).
