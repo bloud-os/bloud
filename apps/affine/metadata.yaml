@@ -85,7 +85,8 @@ sso:
 
 containers:
   - name: apps-affine-postgres
-    image: docker.io/pgvector/pgvector:pg16
+    # Not the `pg16` channel tag: pgvector republishes it (see issue 21).
+    image: docker.io/pgvector/pgvector:0.8.7-pg16
     network: affine-internal
     restartPolicy: always
     environment:

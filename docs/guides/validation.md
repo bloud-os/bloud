@@ -127,7 +127,7 @@ Image pins: every container image Bloud runs must name a specific version
 republished upstream, so `:release` today and `:release` next month are different
 bytes: a crash stops being reproducible, a bump stops being reviewable, and one bad
 upstream push lands on every install at once. Pinned means a version tag in any
-registry shape (`1.2.3`, `v3.4`, `7-alpine`, `pg16`, `2.6.5.5623-ls161`) or an
+registry shape (`1.2.3`, `v3.4`, `7-alpine`, `2.6.5.5623-ls161`) or an
 `@sha256:` digest. It rejects no tag at all (the runtime reads that as `:latest`),
 `:latest`, and the rolling channels (`stable`, `release`, `staging`, `edge`,
 `nightly`, `main`, `dev`, `canary`, `beta`, and friends, including prefixed

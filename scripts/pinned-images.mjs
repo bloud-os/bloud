@@ -11,7 +11,7 @@
 // install at once. Pinning is what turns "the app broke" into a diffable change.
 //
 // What counts as pinned: an explicit version tag in any registry's shape
-// (`1.2.3`, `v3.4`, `7-alpine`, `pg16`, `2.6.5.5623-ls161`), or an
+// (`1.2.3`, `v3.4`, `7-alpine`, `2.6.5.5623-ls161`), or an
 // `@sha256:` digest. What fails: no tag at all (the runtime reads that as
 // `:latest`), `:latest`, and the rolling channel tags in FLOATING.
 //
@@ -32,6 +32,8 @@ import { pathToFileURL } from 'node:url';
 // Rolling channel tags: words a registry republishes rather than versions.
 // Matched exactly, or as a channel prefix (`release-cuda`, `unstable-v1.103`),
 // so a variant of a rolling channel is caught with the channel.
+// `pg16` is here because pgvector republishes its PostgreSQL major tags with
+// new pgvector releases: the 1.0 republish of `pg16` broke immich (issue 21).
 const FLOATING = [
   'latest',
   'stable',
@@ -55,6 +57,7 @@ const FLOATING = [
   'production',
   'beta',
   'next',
+  'pg16',
 ];
 
 // Deliberate exceptions. Matching is by image ref; `file` narrows it to one
