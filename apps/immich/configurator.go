@@ -114,13 +114,15 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 // registration page until an admin exists, so SSO login would be unreachable
 // without this step. The sequence and the failure policy live in
 // pkg/bootstrap; this only maps them onto Immich's API, after the server is
-// reachable.
+// reachable. With a verified admin session it also mints the companion API
+// key a machine companion authenticates with (companion.go); that step is a
+// warning, not a failure, because the key serves consumers and nothing here.
 func (c *Configurator) PostStart(ctx context.Context, _ *configurator.AppState) error {
 	if err := c.api.waitServer(ctx); err != nil {
 		return fmt.Errorf("waiting for immich server: %w", err)
 	}
 
-	_, _, err := bootstrap.Ensure(ctx, c.logger, appName, c.secrets,
+	token, _, err := bootstrap.Ensure(ctx, c.logger, appName, c.secrets,
 		bootstrap.Account{FullName: bootstrapAdminName, Email: bootstrapAdminEmail},
 		bootstrap.Ops{
 			Login: func(ctx context.Context, acct bootstrap.Account, password string) (string, error) {
@@ -130,7 +132,17 @@ func (c *Configurator) PostStart(ctx context.Context, _ *configurator.AppState) 
 				return c.api.createAdmin(ctx, acct.FullName, acct.Email, password)
 			},
 		})
-	return err
+	if err != nil {
+		return err
+	}
+
+	// The token is empty when the admin account could not be verified: the
+	// bootstrap policy reports that as a retry, not a failure, and there is no
+	// session to mint a key with. The next reconciliation pass retries both.
+	if _, err := c.ensureCompanionKey(ctx, token); err != nil {
+		c.logger.Warn("the Immich companion key is not available yet; a consumer that needs it stays unresolved", "error", err)
+	}
+	return nil
 }
 
 // ensureMountMarkers creates the upload subfolders and .immich marker files
@@ -199,8 +211,10 @@ func renderConfigFile(oidc *configurator.OIDCOutput) string {
   # provider reports that role as "admin" or "user" in this claim, so an
   # operator who is an admin in Bloud is an admin in Immich after one sign-in.
   roleClaim: %q
-passwordLogin:
-  # SSO is the only login path.
-  enabled: false
+# Password login stays at Immich's default (enabled). The companion API key
+# mint authenticates as the internal admin over /api/auth/login, the only
+# programmatic sign-in path Immich has. The internal admin is the only
+# account with a password: SSO users are created by the provider and sign in
+# through it.
 `, oidc.IssuerURL, oidc.ClientID, oidc.ClientSecret, configurator.RoleClaimName)
 }

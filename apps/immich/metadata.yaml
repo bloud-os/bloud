@@ -37,6 +37,32 @@ integrations:
       - app: authentik
         default: true
 
+# The companion API key a machine companion (apps/immich-mcp) authenticates to
+# the Immich API with. Bloud mints it from the internal admin account and
+# publishes it, so the wrapper never holds the admin password. It is a
+# credential Immich issued and Immich validates, and it is revocable inside
+# Immich: Account Settings, API Keys, the key named "Bloud immich-mcp".
+provides:
+  appApi:
+    secrets: [password]
+    # The contract names its credential `password` because that is the field
+    # the consumer's binding carries. Immich's is an API key, not a password,
+    # so the offer renames the box: a field labeled "Password" invites the
+    # operator to type a string the API refuses on every call.
+    secretLabels:
+      password: API key
+    secretHelp:
+      password: >-
+        Bloud mints this key from the internal admin account so a machine
+        companion can call the Immich API. Revoke it in Immich under Account
+        Settings, API Keys.
+    # The username names the internal admin account, and it stays a static
+    # value: the key belongs to that account, and nothing in the catalog reads
+    # this field for Immich, so asking for an account name would be asking for
+    # decoration. The contract requires the key, so it is declared.
+    values:
+      username: bloud-bootstrap-admin
+
 containers:
   - name: apps-immich-postgres
     # Not the `pg16` channel tag: pgvector republishes it, and the 1.0 republish

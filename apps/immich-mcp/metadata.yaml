@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: immich-mcp
+displayName: Immich MCP
+description: MCP tool server over an Immich photo library, so an agent can search photos, curate albums, and tidy the collection
+category: productivity
+port: 8626
+# Measured by summing the amd64 manifest layer sizes of the two images:
+# immich-photo-manager 2.0.14 is 114 MB and nginx:1.31-alpine is 29 MB. A
+# registry publishes no uncompressed layer sizes, so this is a sum of
+# compressed bytes, the same basis every other app's estimate uses.
+estimatedSizeMB: 143
+
+# No browser UI: the wrapper serves an MCP endpoint and nothing to click, so the
+# dashboard draws no tile for it. It is otherwise an ordinary app: installed,
+# reconciled, and routed like every other.
+headless: true
+
+# A wrapper, not Immich itself. It ships no photo server of its own and exists
+# only to put a tool surface in front of one. The credential is an Immich API
+# key: the one Immich minted for its internal admin account and published under
+# its `appApi` offer, so the wrapper never holds the admin password. See
+# apps/immich/INTEGRATION.md for the mint and the revocation path.
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+  # Required, and for a reason the graph enforces: with no Immich the wrapper
+  # has nothing to dial, and every tool call carries the key. The binding is
+  # the whole configuration: the address is the Immich server node on the app
+  # network, and the credential is the published API key.
+  appApi:
+    required: true
+    multi: false
+    requires:
+      - password
+    compatible:
+      - app: immich
+        default: true
+
+# The `mcp` contract a harness (Hermes) consumes, under an `immich-mcp`
+# namespace. `httpToken` is the bearer the gate container compares: the image
+# has no bearer concept of its own, so the gate is where the contract's promise
+# is kept, the same shape as ha-mcp.
+provides:
+  mcp:
+    secrets: [httpToken]
+    values:
+      serverName: immich-mcp
+      path: /mcp
+
+containers:
+  # The MCP server. It publishes no port: the image has no notion of the
+  # bearer the `mcp` contract promises, so the gate below is the only door.
+  - name: apps-immich-mcp
+    # immich-photo-manager 2.0.14. Pinned by digest as well as by tag: the tag
+    # carries the intent and the digest carries the evidence. Multi-arch
+    # (amd64 and arm64). Upstream live-tests every release against real Immich
+    # 2.7.5 and 3.1.0 over all 94 tools, so a bump is a review of the tool
+    # surface rather than a dependency refresh.
+    image: ghcr.io/drolosoft/immich-photo-manager:2.0.14@sha256:7486f483c9d47563aa4167d00dfaf901c71aa85cb214239da98764154b0264e1
+    network: apps-net
+    restartPolicy: always
+    environment:
+      # The Host header the gate presents to this container, and the only
+      # non-loopback host the image's DNS-rebinding check accepts. The gate
+      # replaces whatever Host a client sent, so this is the one value the
+      # server ever needs to allow.
+      MCP_ALLOWED_HOSTS: apps-immich-mcp
+    # Written by the configurator on every pass: the resolved Immich address
+    # and the API key from the `appApi` binding. These are a resolved binding
+    # and a published secret, so `environment:` cannot carry them. The image
+    # reads its whole configuration from process environment, so a change is a
+    # recreate rather than a reload. The file is not mounted: the runtime
+    # reads it on the host and passes the values in at create time.
+    envFile: "{{appDataDir}}/config/env"
+    volumes:
+      # The image's own declared shape: the tools that write files
+      # (export_pdf, download_archive) drop them in /data, and the image keeps
+      # its runtime credential cache there too. The directory is
+      # world-writable because the image runs as a uid Bloud cannot set on a
+      # bind mount.
+      - source: "{{appDataDir}}/data"
+        destination: /data
+    healthCheck:
+      # The image's own HEALTHCHECK, restated. It is liveness only: /health
+      # answers without credentials and without touching Immich, which is what
+      # makes it safe as a probe and useless as a readiness one. The
+      # functional gate is the gate node's PostStart, where the MCP handshake
+      # through the bearer check fails against a broken config.
+      #
+      # Exec form: the image is a python image, and the interpreter that runs
+      # the server makes the request.
+      test:
+        [
+          "CMD",
+          "python",
+          "-c",
+          "import sys,urllib.request;sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8626/health',timeout=5).status==200 else 1)",
+        ]
+      interval: 10
+      timeout: 10
+      # The socket binds without touching Immich, so a slow first pass is a
+      # healthy one. The retries cover process start, not a dependency.
+      retries: 6
+
+  # The bearer gate. The image's security model is a DNS-rebinding check on the
+  # Host header, which is a coherent posture for a tool that sits behind an
+  # operator's proxy, and it is not what Bloud promises. The `mcp` contract
+  # requires a provider to publish `httpToken`, and Hermes sends one on every
+  # call, so the promise has to be kept somewhere, and the image is not that
+  # somewhere. This container is where the bearer is real: it rejects anything
+  # that does not present the published token, and it is the only container
+  # that publishes the app's port, so nothing reaches the server around it.
+  #
+  # nginx rather than a purpose-built proxy because Bloud ships no images of
+  # its own, and this is the smallest upstream artifact that does exactly one
+  # thing: one header comparison and one proxy. See INTEGRATION.md.
+  - name: apps-immich-mcp-gate
+    image: docker.io/library/nginx:1.31-alpine
+    network: apps-net
+    # The server's bearer is minted by the server node's PreStart, so the gate
+    # is ordered after it.
+    dependsOn: [apps-immich-mcp]
+    restartPolicy: always
+    ports:
+      # The app's port, and the only published one: Traefik's generated service
+      # is http://localhost:<app port>, so whatever answers the app's URL has
+      # to be this container.
+      - host: 8626
+        container: 8626
+    volumes:
+      - source: "{{appDataDir}}/config/nginx.conf"
+        destination: /etc/nginx/immich-mcp-gate.conf.in
+        options: [ro]
+    # The generated config carries one placeholder: the address of the DNS
+    # resolver nginx must use. nginx resolves a literal upstream name once, at
+    # config load, and then never again, so a static `proxy_pass` would pin
+    # the server's container IP and answer 502 forever the moment that
+    # container is recreated with a new one. A variable upstream plus a
+    # `resolver` makes nginx re-resolve every few seconds instead, which is
+    # the difference between a self-healing pair and a manual restart. The
+    # resolver address is only knowable from inside the container: podman
+    # puts its per-network DNS at that network's gateway, and the gateway
+    # address depends on how many networks already exist. So the entrypoint
+    # reads it out of the container's own resolv.conf and substitutes it, then
+    # runs nginx from the result. The mounted file is read-only, hence the
+    # copy to /tmp.
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        sed "s|@RESOLVER@|$(awk '/^nameserver/{print $2; exit}' /etc/resolv.conf)|" \
+          /etc/nginx/immich-mcp-gate.conf.in > /tmp/nginx.conf
+        exec nginx -g 'daemon off;' -c /tmp/nginx.conf
+    healthCheck:
+      # BusyBox wget, in the image for exactly this. Proves nginx is up and its
+      # config parsed; it deliberately does not touch the server, because a
+      # server mid-restart is not a dead gate. Whether the whole path serves
+      # MCP is what the gate's PostStart checks, where the answer can be
+      # reported.
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8626/healthz"]
+      interval: 10
+      timeout: 10
+      retries: 6

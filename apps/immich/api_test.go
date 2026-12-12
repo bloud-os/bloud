@@ -56,3 +56,31 @@ func TestCreateAdmin_OtherBadRequestIsAnError(t *testing.T) {
 
 	require.Error(t, api.createAdmin(context.Background(), bootstrapAdminName, bootstrapAdminEmail, "pw"))
 }
+
+// TestLogin_AcceptsCreated pins the status Immich actually answers: NestJS's
+// POST default is 201, and a login that succeeds on 201 is what lets the
+// bootstrap admin verify and the companion key mint. Expecting only 200 left
+// every install reporting "admin created but not verified" (issue #25).
+func TestLogin_AcceptsCreated(t *testing.T) {
+	api := newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		require.Equal(t, "/api/auth/login", r.URL.Path)
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"accessToken":"tok-1","userId":"u-1"}`))
+	})
+
+	token, err := api.login(context.Background(), "admin@example.com", "pw")
+	require.NoError(t, err)
+	require.Equal(t, "tok-1", token)
+}
+
+// TestLogin_RejectsUnauthorized keeps the matcher narrow: a wrong password
+// must surface as an error, not as an empty token that reads as "verified".
+func TestLogin_RejectsUnauthorized(t *testing.T) {
+	api := newTestAPI(t, func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusUnauthorized)
+		_, _ = w.Write([]byte(`{"message":"Incorrect email or password"}`))
+	})
+
+	_, err := api.login(context.Background(), "admin@example.com", "wrong")
+	require.Error(t, err)
+}

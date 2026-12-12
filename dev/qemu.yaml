@@ -53,6 +53,7 @@ portForwards:
   - guestPort: 8180 # Calino
   - guestPort: 8222 # Vaultwarden
   - guestPort: 8282 # Cinny
+  - guestPort: 8626 # Immich MCP
   - guestPort: 8686 # Lidarr
   - guestPort: 8787 # Hermes Web UI
   - guestPort: 8989 # Sonarr

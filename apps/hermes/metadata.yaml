@@ -100,6 +100,12 @@ integrations:
       # long-lived token Bloud minted for the owner account. Same shape as the
       # other wrappers: Hermes changes nothing when the app appears.
       - app: ha-mcp
+      # The photo library. Immich holds the photos and `apps/immich-mcp`
+      # exposes them as a tool namespace over an API key Immich minted for the
+      # internal admin account, which is what answers "find the photos from the
+      # beach trip" and builds the album the answer suggests. Same shape as the
+      # other wrappers: Hermes changes nothing when the app appears.
+      - app: immich-mcp
       # The music library. Navidrome holds the collection and `apps/navidrome-mcp`
       # exposes it as a tool namespace over one Navidrome account, which is what
       # answers "what have I actually been listening to" and builds the playlist

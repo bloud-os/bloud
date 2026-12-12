@@ -142,6 +142,50 @@ store. It is never shown to a user. Immich answers 400 when an admin already
 exists, and the message wording changed across releases, so `api.go` accepts
 both known wordings as "already done".
 
+## The companion API key
+
+Machine companions authenticate to the Immich API with an API key, never with
+the internal admin password. `PostStart` mints one from the admin's session and
+publishes it under the `appApi` contract; `apps/immich-mcp` is the consumer
+today. The mint is `POST /api/api-keys` (the global `/api` prefix plus the
+controller's own name; `/api-keys` answers 404), which returns the secret
+exactly once;
+Immich stores only its hash. The key is named "Bloud immich-mcp" so it is
+recognizable in the admin's API Keys screen.
+
+The mint needs `/api/auth/login`, the only programmatic sign-in path Immich
+has, so the generated config no longer sets `passwordLogin.enabled: false`.
+That is a deliberate policy change, and it is safe in shape: the internal admin
+is the only account with a password. SSO users are created by the provider and
+have no password to type, so re-opening the login endpoint does not open a
+second way into anyone's account; it re-enables the one credential Bloud holds
+itself. Immich's own default is enabled; Bloud used to narrow it.
+
+The rules the mint follows, the same ones Home Assistant's companion token set:
+
+- **Mint once, reuse.** Every pass that finds the stored key valid is a read. A
+  mint per pass would leave a new row on the admin's key list every
+  reconciliation cycle.
+- **Verify every pass.** `GET /api/api-keys/me` with the stored key answers 200
+  while the key exists and 401 after it was deleted. A 401 replaces the key on
+  the next pass. An unreachable server is inconclusive, and the stored key is
+  kept rather than replaced: a brief outage must not churn the key list.
+- **A failure is a warning.** The key serves consumers only, so an install with
+  no companion does not fail over a missing key. The next pass retries.
+
+**Revocation** is Immich's own: Account Settings, API Keys, delete the key
+named "Bloud immich-mcp". The wrapper then re-mints on its next pass, because
+the verification step sees the 401.
+
+**There is no revoke-on-uninstall step, and that is deliberate.** Immich is a
+four-container app, and the removal path deletes containers in declaration
+order: the postgres container is gone before the server node's teardown hook
+runs, so an API call at that point cannot authenticate anywhere. The key's
+lifecycle is tied to Immich's data instead: the key row lives in the same
+database as the library it unlocks, and a data-dir wipe leaves a stored secret
+that no longer authenticates, which the verification step replaces on the next
+pass.
+
 ## Verified constants
 
 | Fact | Where it was read |
@@ -152,6 +196,8 @@ both known wordings as "already done".
 | The ML image ships no `curl` | `command -v curl` in `apps-immich-ml` |
 | The ML image ships `/opt/venv/bin/python3` | same container |
 | Every ML sub-feature defaults to enabled | `config.dto.js` in `immich-server:v3.3.3` |
+| `POST /api/api-keys` mints a key and returns the secret once | `api-key.controller.ts` and `api-key.dto.ts` in the immich source; stable since v2; the path is the global `/api` prefix plus the controller name, read off the running server 2026-12-11 |
+| `GET /api/api-keys/me` answers with the key used to access it | same controller; `permission: false`, so the key authenticates its own check |
 
 The health probe uses `python3` for that reason. A `curl` probe would fail on an
 image that has no curl, and the node would never promote.

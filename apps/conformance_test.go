@@ -75,6 +75,12 @@ var conformanceTable = []appSpec{
 	{Dir: "ha-mcp", Node: "apps-ha-mcp", WithAppAPI: true},
 	{Dir: "ha-mcp", Node: "apps-ha-mcp-gate", WithAppAPI: true},
 	{Dir: "immich", Node: "apps-immich-server", WithSSO: true},
+	// Both halves of the MCP wrapper. The server node writes the env file its
+	// container is created from and mints the bearer; the gate writes the nginx
+	// config it mounts and proves the endpoint. Only the gate publishes the app
+	// port, so only it reports one.
+	{Dir: "immich-mcp", Node: "apps-immich-mcp", WithAppAPI: true},
+	{Dir: "immich-mcp", Node: "apps-immich-mcp-gate", WithAppAPI: true},
 	{Dir: "jellyfin", Node: "apps-jellyfin"},
 	{Dir: "lidarr", Node: "apps-lidarr"},
 	{Dir: "tuwunel", Node: "apps-tuwunel", WithSSO: true},
