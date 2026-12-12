@@ -46,6 +46,8 @@ func TestNodeNamesStable(t *testing.T) {
 		"apps-hindsight",
 		"apps-hindsight-gate",
 		"apps-homeassistant",
+		"apps-immich-mcp",
+		"apps-immich-mcp-gate",
 		"apps-immich-server",
 		"apps-jellyfin",
 		"apps-lidarr",

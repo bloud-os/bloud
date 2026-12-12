@@ -112,14 +112,20 @@ see [apps/authentik/integration.md](../../apps/authentik/integration.md).
 
 ### Bloud needs a credential that survives its own hardening
 
-Bloud sets `passwordLogin.enabled: false`. That closes `/api/auth/login`, which
-is how `PostStart` authenticates today. So the config `PUT` cannot ride the
-password session on the second and later passes.
+The config `PUT` cannot ride the password session on the second and later
+passes if a pass closes it. It shipped a different way than this plan first
+wrote: `apps/immich` now mints an API key for the bootstrap admin, stores it in
+the secrets provider (`AppSecretsProvider.SetAppSecret`), verifies it on every
+pass, and publishes it under the `appApi` contract for machine companions
+(`apps/immich-mcp` consumes it). Immich API keys carry permissions, and the
+admin account holds `adminConfig.update`.
 
-Answer: create an API key for the bootstrap admin on first run, store it in the
-secrets provider (`AppSecretsProvider.SetAppSecret`), and use it thereafter.
-Immich API keys carry permissions, and the admin account holds
-`adminConfig.update`.
+The mint needs `/api/auth/login`, the only programmatic sign-in path Immich
+has, so Bloud no longer sets `passwordLogin.enabled: false`: the internal admin
+is the only account with a password, SSO users sign in through the provider,
+and the login endpoint being open is Immich's own default. See
+[apps/immich/INTEGRATION.md](../../apps/immich/INTEGRATION.md#the-companion-api-key)
+for the mint, the verification rule, and the revocation path.
 
 ## What Bloud should own, and what it should not
 

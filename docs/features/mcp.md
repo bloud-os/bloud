@@ -1,10 +1,10 @@
 # Bloud MCP
 
-**Status:** Shipped. Six providers today: `apps/affine-mcp`, `apps/dav-mcp`,
-`apps/arr-mcp`, `apps/ha-mcp`, `apps/navidrome-mcp`, and `apps/penpot` (the app's
-own server), all consumed by Hermes. AFFiNE's own MCP server is deliberately not
-exposed.
-**Last updated:** 2026-10-26
+**Status:** Shipped. Seven providers today: `apps/affine-mcp`, `apps/dav-mcp`,
+`apps/arr-mcp`, `apps/ha-mcp`, `apps/navidrome-mcp`, `apps/immich-mcp`, and
+`apps/penpot` (the app's own server), all consumed by Hermes. AFFiNE's own MCP
+server is deliberately not exposed.
+**Last updated:** 2026-12-11
 **Roadmap:** [plans/native-mcp-endpoint.md](../plans/native-mcp-endpoint.md) for the tools a
 wrapper cannot write
 
@@ -22,6 +22,7 @@ dav-mcp  (provides mcp)    <──┼──  hermes (integrates mcp, optional + 
 arr-mcp  (provides mcp)    <──┤
 ha-mcp   (provides mcp)    <──┤
 navidrome-mcp  (provides mcp) <──┤
+immich-mcp  (provides mcp) <──┤
 penpot   (provides mcp)    <──┘
 ```
 
@@ -198,6 +199,25 @@ five took for granted.
   a Navidrome on another box registers it once, and the wrapper binds that origin
   and that account with no branch in its configurator. See
   [apps/navidrome-mcp/INTEGRATION.md](../../apps/navidrome-mcp/INTEGRATION.md).
+
+### What the seventh provider added
+
+`apps/immich-mcp` wraps Immich, and it changed nothing structurally: it is the
+second application of the `ha-mcp` shape (a provider-minted `appApi`
+credential plus a bearer gate, because the image has no bearer concept), and
+the first whose target mints the credential over a plain REST call instead of a
+WebSocket round trip. Two things it does state for the record:
+
+- **The target can mint the companion credential itself.** Immich has a stable
+  `POST /api-keys`, so `apps/immich` mints the key from its internal admin
+  account, verifies it on every pass, and publishes it under `appApi`. The
+  wrapper consumes the published key and never sees the admin password. See
+  [apps/immich/INTEGRATION.md](../../apps/immich/INTEGRATION.md#the-companion-api-key).
+- **A gate can serve a fixed path.** `ha-mcp`'s gate maps a public path onto a
+  generated internal path; immich-mcp's image serves `/mcp` and nothing
+  else, so its gate maps `/mcp` onto `/mcp` and carries the Host header the
+  image's DNS-rebinding check accepts. The shape is the same; only the mapping
+  differs. See [apps/immich-mcp/INTEGRATION.md](../../apps/immich-mcp/INTEGRATION.md).
 
 ### What removing the built-in server also removed
 

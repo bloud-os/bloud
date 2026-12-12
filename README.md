@@ -141,6 +141,12 @@ flowchart TD
         c_immich_server --> c_immich_ml
     end
 
+    subgraph app_immich_mcp["Immich MCP"]
+        c_immich_mcp["immich-mcp"]
+        c_immich_mcp_gate["gate"]
+        c_immich_mcp_gate --> c_immich_mcp
+    end
+
     subgraph app_jellyfin["Jellyfin"]
         c_jellyfin["jellyfin"]
     end
@@ -262,6 +268,7 @@ flowchart TD
     app_hermes -->|mcp| app_dav_mcp
     app_hermes -->|mcp| app_ha_mcp
     app_hermes -->|memory| app_hindsight
+    app_hermes -->|mcp| app_immich_mcp
     app_hermes -->|mcp| app_navidrome_mcp
     app_hermes -->|mcp| app_penpot
     app_hermes -->|inference| ai_model
@@ -273,6 +280,7 @@ flowchart TD
     app_hindsight -->|inference| ai_model
     app_homeassistant -->|native-oidc| app_authentik
     app_immich -->|native-oidc| app_authentik
+    app_immich_mcp -->|appApi| app_immich
     app_jellyfin -->|ldap| app_authentik
     app_lidarr -->|forward-auth| app_authentik
     app_lidarr -->|downloadClient| app_qbittorrent
@@ -312,6 +320,7 @@ flowchart TD
     app_traefik -->|proxy| app_hindsight
     app_traefik -->|proxy| app_homeassistant
     app_traefik -->|proxy| app_immich
+    app_traefik -->|proxy| app_immich_mcp
     app_traefik -->|proxy| app_jellyfin
     app_traefik -->|proxy| app_lidarr
     app_traefik -->|proxy| app_navidrome
@@ -355,6 +364,7 @@ removal.
 - **Home Assistant**: Open-source home automation platform
 - **Home Assistant MCP**: MCP tool server for Home Assistant, so an agent can search entities and design automations against the instance Bloud already runs
 - **Immich**: Self-hosted photo and video management
+- **Immich MCP**: MCP tool server over an Immich photo library, so an agent can search photos, curate albums, and tidy the collection
 - **Jellyfin**: Free software media system for streaming movies, TV, and music
 - **Lidarr**: Music collection manager for Usenet and BitTorrent users
 - **Matrix (Tuwunel)**: Matrix homeserver, so your agent has a chat server it can be reached on
@@ -394,7 +404,7 @@ It's built for things you have the right to use.
 | **LDAP** | Jellyfin, Radicale, Seerr |
 | **Forward auth** | Calino, Lidarr, Navidrome, Prowlarr, qBittorrent, Radarr, Sonarr |
 | **Native OIDC** | AFFiNE, Cinny, Forgejo, Hermes, Hermes Web UI, Home Assistant, Immich, Matrix (Tuwunel), Paperless-ngx, Penpot, Vaultwarden |
-| **App-local accounts** | AFFiNE MCP, Arr MCP, DAV MCP, Hindsight, Home Assistant MCP, Navidrome MCP, Podly, Terminus |
+| **App-local accounts** | AFFiNE MCP, Arr MCP, DAV MCP, Hindsight, Home Assistant MCP, Immich MCP, Navidrome MCP, Podly, Terminus |
 <!-- END GENERATED LOGIN TABLE -->
 
 Clients that speak a native protocol, a Subsonic player or a TV app talking to Jellyfin, keep

@@ -34,6 +34,7 @@ import (
 	_ "github.com/bloud-os/bloud/apps/hindsight"
 	_ "github.com/bloud-os/bloud/apps/homeassistant"
 	_ "github.com/bloud-os/bloud/apps/immich"
+	_ "github.com/bloud-os/bloud/apps/immich-mcp"
 	_ "github.com/bloud-os/bloud/apps/jellyfin"
 	_ "github.com/bloud-os/bloud/apps/lidarr"
 	_ "github.com/bloud-os/bloud/apps/navidrome"
@@ -78,6 +79,8 @@ func NodeNames() []string {
 		"apps-hindsight",
 		"apps-hindsight-gate",
 		"apps-homeassistant",
+		"apps-immich-mcp",
+		"apps-immich-mcp-gate",
 		"apps-immich-server",
 		"apps-jellyfin",
 		"apps-lidarr",

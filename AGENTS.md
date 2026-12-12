@@ -219,6 +219,7 @@ Every other row is a debug port, and the table is generated from `apps/*/metadat
 | 8180 | Calino | debugging |
 | 8222 | Vaultwarden | debugging |
 | 8282 | Cinny | debugging |
+| 8626 | Immich MCP | debugging |
 | 8686 | Lidarr | debugging |
 | 8787 | Hermes Web UI | debugging |
 | 8989 | Sonarr | debugging |
