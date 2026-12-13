@@ -101,7 +101,7 @@ func TestDeclaredProviders_RealCatalogDeclaresEveryMcpProvider(t *testing.T) {
 		require.False(t, p.IsSetting(), "hermes' mcp contract declares no instance provider")
 		names = append(names, p.App)
 	}
-	assert.Equal(t, []string{"affine-mcp", "arr-mcp", "dav-mcp", "ha-mcp", "navidrome-mcp", "penpot"}, names)
+	assert.Equal(t, []string{"affine-mcp", "arr-mcp", "dav-mcp", "ha-mcp", "immich-mcp", "navidrome-mcp", "penpot"}, names)
 }
 
 // TestDeclaredProviders_RealCatalogDeclaresTheMemoryProvider pins the other half

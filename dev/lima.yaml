@@ -39,6 +39,7 @@ portForwards:
   - guestPort: 6060 # Arr MCP
   - guestPort: 6636 # Authentik (ldap)
   - guestPort: 6881 # qBittorrent
+  - guestPort: 7080 # Coder
   - guestPort: 7878 # Radarr
   - guestPort: 8000 # Paperless-ngx
   - guestPort: 8008 # Matrix (Tuwunel)
