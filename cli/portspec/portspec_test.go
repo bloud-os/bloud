@@ -240,6 +240,7 @@ func TestDeriveRealCatalog(t *testing.T) {
 		"8180 Calino",
 		"8222 Vaultwarden",
 		"8282 Cinny",
+		"8626 Immich MCP",
 		"8686 Lidarr",
 		"8787 Hermes Web UI",
 		"8989 Sonarr",
