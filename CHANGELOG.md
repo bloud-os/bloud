@@ -1,5 +1,26 @@
 # Changelog
 
+## [v0.2.13] - 2026-12-13
+
+### Added
+
+- The agent can search your Immich photo library, create and curate albums, fix photo metadata, and manage people and tags through a new Immich MCP app. (#26)
+- Coder, a self-hosted platform for remote development environments, joins the app catalog and signs in with your Bloud account. Building workspaces is not wired up yet. (#32)
+
+### Changed
+
+- The home grid packs tiles upward, so a hole left by a moved or removed tile closes instead of staying open. (#20)
+- An app's status change now updates just that tile instead of refreshing the whole grid, so the dashboard stays smooth while apps install, stop, or fail. (#20)
+
+### Fixed
+
+- The arr-mcp app now reaches a healthy state when its MCP server keeps the connection open after answering. The health check no longer stalls, and the app no longer looks broken while it serves. (#27)
+- A slow identity provider no longer fails a test run with a false "app not installed" result; the test now waits for the sign-in page and completes the login. (#24)
+- Immich no longer crash-loops on a new install: the database image is pinned to a version Immich supports. An Immich install that already updated its database to the new extension version needs a reinstall, because the database cannot downgrade that change. (#22)
+- Changing the AI model in Settings now updates the model Hermes uses. (#19)
+- Home screen tiles stay where you drop them. Moving a tile no longer snaps back to an old position when the page refreshes its data in the background. (#18)
+- Uninstalling an app now removes its saved home screen position. Reinstalling the app places the tile fresh instead of returning it to an old spot. (#18)
+
 ## [v0.2.12] - 2026-12-07
 
 ### Changed
