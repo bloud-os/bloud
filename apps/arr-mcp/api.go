@@ -5,6 +5,7 @@ package arrmcp
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"time"
 
@@ -85,7 +86,11 @@ func (a *mcpAPI) openSession(ctx context.Context, bearer string) (string, error)
 	if bearer != "" {
 		note = note.Header("Authorization", "Bearer "+bearer)
 	}
-	if err := note.Exec(ctx); err != nil {
+	// The notification's answer is its status, not its body: a server may
+	// answer it with an SSE stream that stays open, and reading that stream to
+	// EOF would block until the request deadline. Stream classifies on the
+	// status alone and closes the body without reading it.
+	if err := note.Stream(ctx, func(io.Reader) error { return nil }); err != nil {
 		return "", fmt.Errorf("completing the %s MCP session: %w", appName, err)
 	}
 	return session, nil

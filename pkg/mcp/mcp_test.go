@@ -12,6 +12,79 @@ import (
 	"github.com/bloud-os/bloud/pkg/appclient"
 )
 
+// TestProbeStreamedHandshakeWithoutEOF pins the shape a streamable-HTTP
+// server uses and the probe must survive: the initialize answer arrives as an
+// SSE frame, then the server keeps the stream open for later notifications.
+// Waiting for the body to reach EOF would sit on the request deadline forever
+// and a healthy server would never be reported ready.
+func TestProbeStreamedHandshakeWithoutEOF(t *testing.T) {
+	held := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("event: message\n" +
+			`data: {"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"held-open"}}}` + "\n\n"))
+		if f, ok := w.(http.Flusher); ok {
+			f.Flush()
+		}
+		<-held
+	}))
+	defer srv.Close()
+	defer close(held)
+
+	cl := appclient.New(appclient.Spec{Name: "probe", BaseURL: srv.URL})
+	cl.WithSleeper(func(time.Duration) {})
+
+	start := time.Now()
+	if err := Probe(context.Background(), cl, "/mcp", "", 5*time.Second); err != nil {
+		t.Fatalf("Probe against a server that holds the stream open: %v", err)
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("Probe took %v; it must return when the frame lands, not when the stream closes", elapsed)
+	}
+}
+
+// TestProbeBareJSONAnswer is the other legal answer shape: one JSON body,
+// then the connection ends. The probe must read it exactly as before.
+func TestProbeBareJSONAnswer(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"bare"}}}`))
+	}))
+	defer srv.Close()
+
+	cl := appclient.New(appclient.Spec{Name: "probe", BaseURL: srv.URL})
+	if err := Probe(context.Background(), cl, "/mcp", "", 5*time.Second); err != nil {
+		t.Fatalf("Probe against a bare-JSON server: %v", err)
+	}
+}
+
+// TestProbeNeverAnsweringFailsAtTheDeadline is the timeout path: a server
+// that accepts the connection and never sends an answer must still fail the
+// probe at the declared budget, not hang past it.
+func TestProbeNeverAnsweringFailsAtTheDeadline(t *testing.T) {
+	held := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.WriteHeader(http.StatusOK)
+		<-held
+	}))
+	defer srv.Close()
+	defer close(held)
+
+	cl := appclient.New(appclient.Spec{Name: "probe", BaseURL: srv.URL, Timeout: 300 * time.Millisecond})
+	cl.WithSleeper(func(time.Duration) {})
+
+	start := time.Now()
+	err := Probe(context.Background(), cl, "/mcp", "", 2*time.Second)
+	if err == nil {
+		t.Fatal("Probe against a server that never answers must fail")
+	}
+	if elapsed := time.Since(start); elapsed > 5*time.Second {
+		t.Fatalf("Probe took %v; the deadline path must not outlive the budget by much", elapsed)
+	}
+}
+
 // TestProbePresentsTheBearer is the regression guard for a failure a live
 // install actually hit: the server came up healthy while every probe was
 // refused with 401, because the probe sent no credential and the server
