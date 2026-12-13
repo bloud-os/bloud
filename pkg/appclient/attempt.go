@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"time"
 )
@@ -61,12 +62,15 @@ func (x *Call) attemptOnce(ctx context.Context, attempt int, ready ReadyFunc) (r
 
 	resp, err := x.c.http.Do(req)
 	if err != nil {
-		// Transport-level failure: transient (retried) unless opted out.
+		// Transport-level failure: transient (retried) unless opted out. A
+		// failure that happened while dialing is classified further, so a
+		// caller can tell "nothing answered" from "the server answered and
+		// refused us".
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			return result{}, ctxErr
 		}
 		x.logAttempt("", 0, attempt, "transport-error")
-		return result{}, x.httpError(req, 0, []byte(err.Error()), attempt)
+		return result{}, classifyTransport(x, req, err, attempt)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -110,6 +114,35 @@ func (x *Call) attemptOnce(ctx context.Context, attempt int, ready ReadyFunc) (r
 		he.retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), nowFunc())
 		return result{}, he
 	}
+}
+
+// classifyTransport turns one transport failure into the error the call
+// returns. A failure that happened while dialing the target (a refused
+// connection, a connect timeout, or a DNS lookup failure) becomes an
+// *UnreachableError, which wraps the transport error and reads exactly like
+// it. Any other transport failure (a read error after the connection was
+// established, a cancelled context) stays a plain transport HTTPError.
+func classifyTransport(x *Call, req *http.Request, err error, attempt int) error {
+	he := x.httpError(req, 0, []byte(err.Error()), attempt)
+	if isDialPhase(err) {
+		return &UnreachableError{Transport: he}
+	}
+	return he
+}
+
+// isDialPhase reports whether err is a failure that happened while dialing
+// the target. A failure after the connection was established is not
+// dial-phase: the target answered, and the fault is elsewhere.
+func isDialPhase(err error) bool {
+	var dnsErr *net.DNSError
+	if errors.As(err, &dnsErr) {
+		return true
+	}
+	var opErr *net.OpError
+	if errors.As(err, &opErr) {
+		return opErr.Op == "dial"
+	}
+	return false
 }
 
 // httpError builds the error for one failed attempt against req. The body is
@@ -192,7 +225,7 @@ func (x *Call) attemptStream(ctx context.Context, attempt int, consume func(io.R
 			return ctxErr
 		}
 		x.logAttempt("", 0, attempt, "transport-error")
-		return &HTTPError{Name: x.c.name, Method: x.method, URL: req.URL.String(), Status: 0, Body: []byte(err.Error()), Attempt: attempt}
+		return classifyTransport(x, req, err, attempt)
 	}
 	defer func() { _ = resp.Body.Close() }()
 

@@ -18,6 +18,7 @@ package arrmcp
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -27,6 +28,7 @@ import (
 
 	"github.com/bloud-os/bloud/apps/jellyfin"
 	"github.com/bloud-os/bloud/apps/seerr"
+	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/pkg/managedfile"
@@ -261,13 +263,26 @@ func (c *Configurator) buildConfig(ctx context.Context, state *configurator.AppS
 func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppState) error {
 	bearer := c.currentBearer()
 	if err := c.api.waitServing(ctx, bearer); err != nil {
+		c.announceIfUnreachable(err)
 		return fmt.Errorf("waiting for the arr-mcp server: %w", err)
 	}
 	if err := c.api.waitStackHealthy(ctx, bearer); err != nil {
+		c.announceIfUnreachable(err)
 		return fmt.Errorf("asking arr-mcp to reach its services: %w", err)
 	}
 	c.logger.Info("arr-mcp is serving MCP with its services healthy")
 	return nil
+}
+
+// announceIfUnreachable turns a connect-phase probe failure into a loud
+// warning: the endpoint never answered at all, which is an infrastructure
+// fault, and consumer tool calls will fail until it answers.
+func (c *Configurator) announceIfUnreachable(err error) {
+	var ue *appclient.UnreachableError
+	if errors.As(err, &ue) {
+		c.logger.Warn("the arr-mcp endpoint is not reachable; tool calls from consumers will fail until it answers",
+			"url", ue.Transport.URL, "detail", err)
+	}
 }
 
 // ensureJellyfinAPIKey returns the API key this app calls Jellyfin with,

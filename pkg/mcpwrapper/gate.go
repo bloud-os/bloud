@@ -123,6 +123,7 @@ func (g *Gate) PostStart(ctx context.Context, _ *configurator.AppState) error {
 		return nil
 	}
 	if err := g.cfg.Probe(ctx, g.api, bearer); err != nil {
+		announceIfUnreachable(g.logger, g.cfg.App, err)
 		return fmt.Errorf("waiting for the %s endpoint: %w", g.cfg.App, err)
 	}
 	g.logger.Info(g.cfg.App + " is serving its API through the gate")

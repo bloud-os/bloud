@@ -19,6 +19,31 @@ import (
 // binary error page cannot balloon logs and error strings.
 const maxErrorBody = 512
 
+// UnreachableError marks a request that never reached its server: the dial
+// failed before any HTTP exchange happened (connection refused, connect
+// timeout, or a DNS failure). The type is the signal: the target did not
+// answer at all, which is a different fault from the target answering with a
+// refusal. It wraps the transport failure, so the request coordinates, the
+// message, and the retry classification are unchanged.
+type UnreachableError struct {
+	// Transport is the transport failure this error classifies.
+	Transport *HTTPError
+}
+
+// Error renders as the transport failure it wraps.
+func (e *UnreachableError) Error() string { return e.Transport.Error() }
+
+// Unwrap returns the transport failure, so errors.As still finds an
+// *HTTPError in the chain and the retry machinery is unchanged.
+func (e *UnreachableError) Unwrap() error { return e.Transport }
+
+// IsUnreachable reports whether err is, or wraps, an *UnreachableError: a
+// request that never reached its server.
+func IsUnreachable(err error) bool {
+	var ue *UnreachableError
+	return errors.As(err, &ue)
+}
+
 // HTTPError is the error type for a non-success HTTP outcome. It carries the
 // request coordinates, the status, a capped body, and the 1-based attempt
 // number that produced it (Attempt > 1 means the call was retried).

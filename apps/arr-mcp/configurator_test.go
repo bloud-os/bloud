@@ -5,6 +5,7 @@ package arrmcp
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -535,4 +536,23 @@ func TestPostStartPassesWithNothingWired(t *testing.T) {
 	c.SetBaseURL(srv.URL)
 
 	require.NoError(t, c.PostStart(t.Context(), state))
+}
+
+// TestAnnounceIfUnreachable pins which probe failures get the loud warning:
+// a request that never reached the server at all. A probe that got an answer
+// is an application fault, and the error text already tells that story.
+func TestAnnounceIfUnreachable(t *testing.T) {
+	var logs bytes.Buffer
+	c := &Configurator{logger: slog.New(slog.NewTextHandler(&logs, nil))}
+
+	unreachable := fmt.Errorf("wrapped: %w", &appclient.UnreachableError{Transport: &appclient.HTTPError{
+		Name: appName, Method: "POST", URL: "http://localhost:6060/mcp", Status: 0, Attempt: 1,
+	}})
+	c.announceIfUnreachable(unreachable)
+	require.Contains(t, logs.String(), "not reachable")
+	require.Contains(t, logs.String(), "http://localhost:6060/mcp")
+
+	logs.Reset()
+	c.announceIfUnreachable(fmt.Errorf("the server answered 503"))
+	require.Empty(t, logs.String())
 }

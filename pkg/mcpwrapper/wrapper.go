@@ -15,6 +15,7 @@ package mcpwrapper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"os"
@@ -23,6 +24,19 @@ import (
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/pkg/managedfile"
 )
+
+// announceIfUnreachable turns a connect-phase probe failure into a loud
+// warning: the endpoint never answered at all, which is an infrastructure
+// fault, and consumer tool calls will fail until it answers. A probe failure
+// that got an answer is an application fault, and the error text already
+// tells that story, so it is not announced.
+func announceIfUnreachable(logger *slog.Logger, app string, err error) {
+	var ue *appclient.UnreachableError
+	if errors.As(err, &ue) {
+		logger.Warn("the "+app+" endpoint is not reachable; tool calls from consumers will fail until it answers",
+			"url", ue.Transport.URL, "detail", err)
+	}
+}
 
 // Config declares the app-specific half of one MCP wrapper.
 type Config struct {
@@ -145,6 +159,7 @@ func (w *Wrapper) PostStart(ctx context.Context, _ *configurator.AppState) error
 		bearer = w.secrets.GetAppSecret(w.cfg.App, w.cfg.TokenKey)
 	}
 	if err := w.cfg.Probe(ctx, w.api, bearer); err != nil {
+		announceIfUnreachable(w.logger, w.cfg.App, err)
 		return fmt.Errorf("waiting for the %s server: %w", w.cfg.App, err)
 	}
 	w.logger.Info(w.cfg.App + " is serving MCP")

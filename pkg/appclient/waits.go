@@ -238,13 +238,15 @@ func (w *Wait) conclude(sawGood bool, attempt, lastStatus int, lastBody []byte, 
 }
 
 // waitError builds the terminal wait error naming the probe, attempt count, and
-// last observation.
+// last observation. The last attempt's error is named and also wrapped, so its
+// type (a connect-phase failure, say) survives to the caller.
 func (w *Wait) waitError(attempt, lastStatus int, lastBody []byte, lastErr error, cause error) error {
 	x := w.call
 	msg := fmt.Sprintf("%s: wait %s %s did not become ready after %d attempts", x.c.name, x.method, x.path, attempt)
 	if lastErr != nil {
-		msg += fmt.Sprintf(" (last error: %v)", lastErr)
-	} else if lastStatus != 0 {
+		return fmt.Errorf("%s (last error: %w): %w", msg, lastErr, cause)
+	}
+	if lastStatus != 0 {
 		msg += fmt.Sprintf(" (last status %d: %s)", lastStatus, truncate(lastBody, 120))
 	}
 	return fmt.Errorf("%s: %w", msg, cause)
