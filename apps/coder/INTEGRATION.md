@@ -59,6 +59,13 @@ Coder requires the `email_verified` claim and takes the username from
 `CODER_OIDC_IGNORE_EMAIL_VERIFIED` or field override is declared. The default
 scopes (`openid,profile,email`) are what Coder sends, and they are enough.
 
+Coder's first-run wizard intercepts the login page while no account exists, and
+it offers only the built-in GitHub provider and the email form. It never shows
+the OpenID Connect button; the button appears on the login page only after the
+first account exists. On a fresh install, the operator reaches the SSO sign-in
+by opening `GET /api/v2/users/oidc/callback` directly, which starts the OIDC
+flow.
+
 **The first account to sign in becomes the deployment's Owner.** On a fresh
 install, the operator should sign in first: an account that signs in later is a
 Member, and only an Owner can administer templates and users. Password sign-up
