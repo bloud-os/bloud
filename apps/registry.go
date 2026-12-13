@@ -26,6 +26,7 @@ import (
 	_ "github.com/bloud-os/bloud/apps/arr-mcp"
 	_ "github.com/bloud-os/bloud/apps/calino"
 	_ "github.com/bloud-os/bloud/apps/cinny"
+	_ "github.com/bloud-os/bloud/apps/coder"
 	_ "github.com/bloud-os/bloud/apps/dav-mcp"
 	_ "github.com/bloud-os/bloud/apps/forgejo"
 	_ "github.com/bloud-os/bloud/apps/ha-mcp"
@@ -70,6 +71,7 @@ func NodeNames() []string {
 		"apps-arr-mcp",
 		"apps-calino",
 		"apps-cinny",
+		"apps-coder",
 		"apps-dav-mcp",
 		"apps-forgejo",
 		"apps-ha-mcp",
