@@ -209,6 +209,7 @@ Every other row is a debug port, and the table is generated from `apps/*/metadat
 | 6060 | Arr MCP | debugging |
 | 6636 | Authentik (ldap) | debugging |
 | 6881 | qBittorrent | debugging |
+| 7080 | Coder | debugging |
 | 7878 | Radarr | debugging |
 | 8000 | Paperless-ngx | debugging |
 | 8008 | Matrix (Tuwunel) | debugging |

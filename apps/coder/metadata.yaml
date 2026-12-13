@@ -1,0 +1,99 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: coder
+displayName: Coder
+description: Self-hosted platform that gives every developer a cloud development environment
+category: productivity
+port: 7080
+estimatedSizeMB: 600
+
+integrations:
+  proxy:
+    required: true
+    multi: false
+    compatible:
+      - app: traefik
+        default: true
+  sso:
+    required: false
+    multi: false
+    compatible:
+      - app: authentik
+        default: true
+
+# SSO through Coder's own OpenID Connect client. The client credentials are
+# per install, so the configurator writes them, and the access URL Coder builds
+# its sign-in routes from, into an env file the runtime reads at create time
+# instead of declaring them here. What is declared is the half the host reads:
+# the callback path Coder derives from its access URL, and the fact that
+# accounts arrive on first sign-in.
+#
+# Coder requires the email_verified claim. Bloud's native-oidc scope mapping
+# publishes it as true, so no ignore switch is declared.
+sso:
+  strategy: native-oidc
+  callbackPath: /api/v2/users/oidc/callback
+  userCreation: true
+
+containers:
+  - name: apps-coder-postgres
+    image: docker.io/library/postgres:18
+    network: coder-internal
+    restartPolicy: always
+    environment:
+      POSTGRES_DB: coder
+      POSTGRES_USER: coder
+      POSTGRES_PASSWORD: "{{postgresPassword}}"
+    volumes:
+      # PostgreSQL 18 keeps its cluster in a versioned subdirectory of
+      # /var/lib/postgresql, which is therefore the volume path (not
+      # /var/lib/postgresql/data as in earlier images).
+      - source: "{{appDataDir}}/postgres"
+        destination: /var/lib/postgresql
+    healthCheck:
+      test: ["CMD-SHELL", "pg_isready -U coder -d coder"]
+      interval: 5
+      timeout: 5
+      retries: 10
+
+  - name: apps-coder
+    image: ghcr.io/coder/coder:v2.39.6
+    networks:
+      - coder-internal
+      - apps-net
+    restartPolicy: always
+    environment:
+      # The image default binds 127.0.0.1, which Traefik cannot reach: it
+      # dials the published port through the container's own address.
+      CODER_HTTP_ADDRESS: "0.0.0.0:3000"
+      # Coder needs a PostgreSQL 13+ database. The built-in one downloads
+      # itself at boot, so the sidecar above is the database instead.
+      CODER_PG_CONNECTION_URL: "postgresql://coder:{{postgresPassword}}@apps-coder-postgres:5432/coder?sslmode=disable"
+      # Telemetry is on by default upstream. A home server does not report
+      # home unless the operator asks it to.
+      CODER_TELEMETRY_ENABLE: "false"
+    # The settings that differ per install: the access URL Coder builds its
+    # sign-in and workspace routes from, and the OIDC client the identity
+    # provider mints for this install. The configurator writes this file; the
+    # runtime reads it on the host and passes the values in at create time.
+    envFile: "{{appDataDir}}/config/env"
+    ports:
+      # The container listens on 3000, the image's own port, and the host
+      # publishes 7080, because 3000 is the host-agent API. Traefik dials the
+      # published port on the host.
+      - host: 7080
+        container: 3000
+    # sso.localhost resolves to the host gateway inside the VM, letting the
+    # server reach the OIDC provider (traefik) by the same name browsers use
+    # (any *.localhost resolves to 127.0.0.1 on the host, port-forwarded).
+    extraHosts:
+      - sso.localhost:host-gateway
+    healthCheck:
+      # The image ships curl. /healthz is the unauthenticated deployment
+      # health endpoint: it answers 200 once the server is up and its
+      # database migrations are done.
+      test: ["CMD-SHELL", "curl -fsS --max-time 5 -o /dev/null http://localhost:3000/healthz"]
+      interval: 5
+      timeout: 10
+      retries: 90
+    dependsOn:
+      - apps-coder-postgres
