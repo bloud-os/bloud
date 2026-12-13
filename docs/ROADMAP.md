@@ -36,7 +36,7 @@ superseded plans is a place where stale documents go unread.
 | Plan | Status | What it decides |
 |---|---|---|
 | [plans/configurator-executables.md](plans/configurator-executables.md) | draft | Configurators as signed out-of-process executables: the RPC boundary, signing, permissions. A proof of concept works. |
-| [plans/native-mcp-endpoint.md](plans/native-mcp-endpoint.md) | draft | The tools an agent asks Bloud itself, and where a wrapper stops. Deferred on purpose. |
+| [plans/native-mcp-endpoint.md](plans/native-mcp-endpoint.md) | draft | A native MCP endpoint: read-only diagnostics, a control plane that mirrors the dashboard, and a per-app target config the reconciler holds. |
 
 ### Dashboard and install experience
 
