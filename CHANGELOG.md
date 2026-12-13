@@ -5,6 +5,7 @@
 ### Added
 
 - The agent can search your Immich photo library, create and curate albums, fix photo metadata, and manage people and tags through a new Immich MCP app. (#26)
+- Coder, a self-hosted platform for remote development environments, joins the app catalog and signs in with your Bloud account. Building workspaces is not wired up yet. (#32)
 
 ### Changed
 
