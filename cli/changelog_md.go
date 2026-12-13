@@ -367,8 +367,12 @@ func validateChangelog(doc *changelogDoc, newestTag string) []string {
 		}
 	}
 	if newestTag != "" {
-		head, ok := doc.newest()
-		if ok && head.Version != newestTag {
+		// The rule is the tag's own section, not the document's head. A
+		// release branch carries a section for the version its merge will
+		// tag, so a head newer than the newest tag is a pending release,
+		// not a gap. The gap this catches is the one that produces
+		// placeholder notes: a tag whose section was never cut.
+		if _, ok := doc.find(newestTag); !ok {
 			problems = append(problems, fmt.Sprintf("the newest tag is %s but %s has no section for it. The release notes come from this file, so cut the section before the tag.", newestTag, changelogFile))
 		}
 	}

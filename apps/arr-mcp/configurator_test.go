@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -535,4 +536,52 @@ func TestPostStartPassesWithNothingWired(t *testing.T) {
 	c.SetBaseURL(srv.URL)
 
 	require.NoError(t, c.PostStart(t.Context(), state))
+}
+
+// TestOpenSessionAgainstHeldOpenStreams pins the streamable-HTTP behavior an
+// EOF read breaks: the server answers both `initialize` and
+// `notifications/initialized` with an SSE stream and keeps it open, because
+// the stream carries later notifications. A client that waits for a response
+// body to reach EOF blocks on the request deadline even though every step of
+// the handshake already succeeded.
+func TestOpenSessionAgainstHeldOpenStreams(t *testing.T) {
+	held := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != mcpEndpoint {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		raw, _ := io.ReadAll(r.Body)
+		body := string(raw)
+		switch {
+		case strings.Contains(body, `"initialize"`):
+			w.Header().Set(sessionHeader, "sess-held")
+			sseMessage(w, `{"jsonrpc":"2.0","id":1,"result":{"serverInfo":{"name":"arr-mcp","version":"1.41.1"}}}`)
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			<-held
+		case strings.Contains(body, `"notifications/initialized"`):
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(": keepalive\n\n"))
+			if f, ok := w.(http.Flusher); ok {
+				f.Flush()
+			}
+			<-held
+		default:
+			w.WriteHeader(http.StatusBadRequest)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(held) })
+
+	api := newAPI(appclient.Factory{}, func() string { return srv.URL })
+
+	start := time.Now()
+	session, err := api.openSession(t.Context(), "the-bearer")
+	require.NoError(t, err)
+	require.Equal(t, "sess-held", session)
+	require.Less(t, time.Since(start), 2*time.Second,
+		"openSession must return when each answer lands, not when a held-open stream closes")
 }
