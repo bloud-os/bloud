@@ -351,8 +351,14 @@ func integrationArtifacts(root, tmpDir, rt string) []integrationArtifact {
 // runtime dir and initializes runtime secrets (idempotent product command;
 // the tests read the real values from secrets.json).
 func integrationDeploy(ctx context.Context, ex executor.Executor, root, tmpDir, rt string) error {
+	// The catalog directory is deliberately not pre-created. `limactl copy -r`
+	// nests the source inside an existing destination directory, so a created
+	// rt/apps would receive the catalog as rt/apps/apps and the loader would
+	// find no apps. A missing destination gets the source's contents under it
+	// on every executor: limactl copies it that way, rsync with the trailing
+	// slash does, and the local executor's copyDir does.
 	if _, err := ex.Run(ctx, executor.RunSpec{
-		Command: fmt.Sprintf("rm -rf %s/host-agent %s/apps && mkdir -p %s/host-agent %s/apps %s/data %s/bin", rt, rt, rt, rt, rt, rt),
+		Command: fmt.Sprintf("rm -rf %s/host-agent %s/apps && mkdir -p %s/host-agent %s/data %s/bin", rt, rt, rt, rt, rt),
 	}); err != nil {
 		return fmt.Errorf("failed to prepare runtime dir: %w", err)
 	}

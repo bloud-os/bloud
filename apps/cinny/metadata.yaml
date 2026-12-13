@@ -44,7 +44,7 @@ sso:
 
 containers:
   - name: apps-cinny
-    image: ghcr.io/cinnyapp/cinny:v4.12.8
+    image: ghcr.io/cinnyapp/cinny:v5.0.2
     network: apps-net
     restartPolicy: always
     ports:

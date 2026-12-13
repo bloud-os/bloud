@@ -62,7 +62,7 @@ provides:
 
 containers:
   - name: apps-lidarr
-    image: lscr.io/linuxserver/lidarr:3.1.0.4875-ls45
+    image: lscr.io/linuxserver/lidarr:3.1.6.5079-ls52
     network: apps-net
     restartPolicy: always
     environment:

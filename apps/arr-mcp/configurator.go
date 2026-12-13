@@ -257,7 +257,7 @@ func (c *Configurator) buildConfig(ctx context.Context, state *configurator.AppS
 // broken config answers 503 on /mcp in repair mode, and a missing or wrong
 // bearer answers 401). It does not prove a service credential is correct: a
 // wrong Seerr key parses fine and only shows up when a tool call reaches the
-// service. stack_health is the tool that reports that, so the gate ends on it.
+// service. get_stack_health is the tool that reports that, so the gate ends on it.
 func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppState) error {
 	bearer := c.currentBearer()
 	if err := c.api.waitServing(ctx, bearer); err != nil {

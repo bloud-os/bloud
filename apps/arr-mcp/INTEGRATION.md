@@ -114,7 +114,7 @@ env var nobody remembers setting is a default nobody can reason about.
 `/healthz` is liveness only: it answers 200 even when the config failed
 validation. The functional gate is `PostStart`, which completes the MCP
 handshake with the bearer (a broken config answers 503 on `/mcp`, a missing
-bearer 401) and then calls `stack_health`, which reports a service whose
+bearer 401) and then calls `get_stack_health`, which reports a service whose
 credential was refused as a degraded entry.
 
 ## Icon

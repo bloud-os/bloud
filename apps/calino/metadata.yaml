@@ -52,7 +52,7 @@ sso:
 
 containers:
   - name: apps-calino
-    image: ghcr.io/ivan-malinovski/calino:0.39.1
+    image: ghcr.io/ivan-malinovski/calino:0.43.0
     network: apps-net
     restartPolicy: always
     ports:

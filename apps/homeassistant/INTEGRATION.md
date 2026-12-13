@@ -4,7 +4,7 @@ Home Assistant (https://www-home-assistant.io/) is an open-source home
 automation platform. Bloud installs the official Home Assistant container and
 wires its SSO to Bloud's identity provider (Authentik).
 
-- Image: `docker.io/homeassistant/home-assistant:2026.10.1` (pinned)
+- Image: `docker.io/homeassistant/home-assistant:2026.12.2` (pinned)
 - Port: 8123
 - Public URL: `http://homeassistant.localhost:8080` (direct `:8123` for debugging)
 
@@ -177,18 +177,21 @@ spoofing; the SSO decision above still holds.
 
 ## Verified constants (hass-oidc-auth)
 
-Verified against upstream source at tag `v1.2.1`:
+Verified against upstream source at tag `v1.4.0`:
 
 | Constant | Value |
 |---|---|
-| Version | `v1.2.1` |
-| Asset URL | `https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.2.1/hass-oidc-auth.zip` |
-| sha256 | `e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd` |
+| Version | `v1.4.0` |
+| Asset URL | `https://github.com/christiaangoossens/hass-oidc-auth/releases/download/v1.4.0/hass-oidc-auth.zip` |
+| sha256 | `b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb` |
 | Zip layout | **flat**: files at zip root (`__init__.py`, `manifest.json`, …); NO top-level dir to strip. Extract *into* `custom_components/auth_oidc/`. |
 | Component domain | `auth_oidc` (manifest `domain: auth_oidc`) → config key `auth_oidc:` |
-| Callback route | `/auth/oidc/callback` (confirmed in source) |
+| Callback route | `/auth/oidc/callback` (confirmed in source: `PATH = "/auth/oidc/callback"`) |
 
 ### Verified upstream behavior (v1.2.1 source)
+
+Re-checked against v1.4.0: schema keys, `discovery_url` passthrough, strict
+`extra=REMOVE_EXTRA`, flat zip layout, callback route.
 
 - `discovery_url` is fetched **verbatim** as the well-known URL: the
   integration does **not** append `/.well-known/openid-configuration` itself.

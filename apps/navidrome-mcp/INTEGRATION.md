@@ -8,7 +8,7 @@ below about what the image does come from upstream's own documentation and its
 published image, not from a boot.
 
 Upstream: [Blakeem/Navidrome-MCP](https://github.com/Blakeem/Navidrome-MCP),
-AGPL-3.0. Image: `ghcr.io/blakeem/navidrome-mcp`, pinned to 2.6.0 by tag and by
+AGPL-3.0. Image: `ghcr.io/blakeem/navidrome-mcp`, pinned to 3.1.0 by tag and by
 digest.
 
 ## What this app is

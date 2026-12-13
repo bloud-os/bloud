@@ -100,11 +100,11 @@ containers:
   # it fills instead of reaching into the storage layer to place one.
   - name: apps-radicale-pimsync
     # Upstream pimsync publishes no container image. This is
-    # Bleala/Pimsync-DOCKERIZED 1.0.9, which packages upstream pimsync
-    # 0.6.0, pinned by the multi-arch index digest so the bytes are fixed
-    # regardless of how the tags move. See the Image provenance section of
-    # INTEGRATION.md.
-    image: docker.io/bleala/pimsync@sha256:0a92e4a733a101daf8ccd141e84894908791f831f7b7b7f067e357bcee48171b
+    # Bleala/Pimsync-DOCKERIZED 1.0.12, which packages upstream pimsync
+    # 0.7.2. Pinned by tag and by the multi-arch index digest: the tag carries
+    # the intent and the digest carries the evidence. See the Image provenance
+    # section of INTEGRATION.md.
+    image: docker.io/bleala/pimsync:1.0.12@sha256:37d6bd1755443bd4b94f641d3e2656898691093732e92c387adc63daefce1a7b
     network: apps-net
     restartPolicy: always
     dependsOn:
@@ -158,7 +158,7 @@ containers:
     # The upstream image is built with the bcrypt, argon2, and ldap extras
     # (see .github/workflows/docker-publish.yml in Kozea/Radicale), which is
     # what puts ldap3 in the venv this app's auth backend imports.
-    image: ghcr.io/kozea/radicale:3.8.3
+    image: ghcr.io/kozea/radicale:3.9.3
     network: apps-net
     restartPolicy: always
     # Replaces the image's default `--hosts 0.0.0.0:5232,...`, so the bind

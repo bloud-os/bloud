@@ -56,10 +56,10 @@ provides:
 
 containers:
   - name: apps-dav-mcp
-    # dav-mcp 4.1.2, distroless (non-root uid 65532, no shell, no package
-    # manager). Pinned to the exact release rather than the `4.1` minor line or
+    # dav-mcp 6.0.0, distroless (non-root uid 65532, no shell, no package
+    # manager). Pinned to the exact release rather than the `6.0` minor line or
     # `latest` so the bytes are reviewable and a bump is a deliberate change.
-    image: ghcr.io/philflowio/dav-mcp:4.3.1
+    image: ghcr.io/philflowio/dav-mcp:6.0.0
     network: apps-net
     restartPolicy: always
     ports:

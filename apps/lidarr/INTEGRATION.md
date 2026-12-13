@@ -14,8 +14,8 @@ configurator carries only what differs: the port, the API root, the library
 mount, and the download-client category field. The lifecycle lives in
 `pkg/servarr`.
 
-- Image: `lscr.io/linuxserver/lidarr:3.1.0.4875-ls45` (pinned, verified on Docker
-  Hub; `latest` and `3.1.0` point at the same digest)
+- Image: `lscr.io/linuxserver/lidarr:3.1.6.5079-ls52` (pinned, verified on Docker
+  Hub)
 - SSO strategy: `forward-auth` (Authentik)
 - Route: `http://lidarr.<host>:<traefik port>` → `http://localhost:8686`
 - Node / container: `apps-lidarr`, network `apps-net`

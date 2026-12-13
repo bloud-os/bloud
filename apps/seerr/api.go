@@ -14,7 +14,7 @@ import (
 
 // Everything Seerr-specific about Bloud's HTTP conversation with the app lives
 // in this file: paths, payloads, field names. They are taken from
-// seerr-team/seerr v3.5.0 (the pinned image tag), cited per method, so a future
+// seerr-team/seerr v3.5.0 (the image tag these claims were read from), cited per method, so a future
 // version bump can re-verify each one against the same files. The v3.4.1 to
 // v3.5.0 bump was checked against this list: five of the eight files below
 // changed, and two of those changed a route Bloud calls.

@@ -101,7 +101,7 @@ containers:
   # does not exist yet is an error, not a no-op. Same for the admin console and
   # the frontend.
   - name: apps-penpot-exporter
-    image: docker.io/penpotapp/exporter:2.18.3
+    image: docker.io/penpotapp/exporter:2.20.0
     network: penpot-internal
     restartPolicy: always
     envFile: "{{appDataDir}}/config/penpot.env"
@@ -114,7 +114,7 @@ containers:
   # /mcp/ws to it, so it publishes no port of its own: the only way in is the
   # routed Penpot origin, behind the user's MCP key.
   - name: apps-penpot-mcp
-    image: docker.io/penpotapp/mcp:2.18.3
+    image: docker.io/penpotapp/mcp:2.20.0
     network: penpot-internal
     restartPolicy: always
     dependsOn:
@@ -141,7 +141,7 @@ containers:
   # documents it as becoming required, so Bloud installs it now rather than
   # making every existing install take a topology change later.
   - name: apps-penpot-admin-console
-    image: docker.io/penpotapp/admin-console:2.18.3
+    image: docker.io/penpotapp/admin-console:2.20.0
     network: penpot-internal
     restartPolicy: always
     # Not the shared file: this image reads PENPOT_ADMIN_CONSOLE_URI as its own
@@ -161,7 +161,7 @@ containers:
   # /admin-console. Everything a consumer or a harness dials on this app's
   # origin lands here.
   - name: apps-penpot-frontend
-    image: docker.io/penpotapp/frontend:2.18.3
+    image: docker.io/penpotapp/frontend:2.20.0
     networks:
       - apps-net
       - penpot-internal
@@ -201,7 +201,7 @@ containers:
   # This configurator also writes the env file every other Penpot container is
   # created from, which is what the dependsOn entries above point at.
   - name: apps-penpot-backend
-    image: docker.io/penpotapp/backend:2.18.3
+    image: docker.io/penpotapp/backend:2.20.0
     networks:
       - apps-net
       - penpot-internal

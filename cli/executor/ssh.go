@@ -178,9 +178,12 @@ func sshStrategies(newCmd cmdFn, conn SSHConn) strategySet {
 			if recursive {
 				args = append(args, "-r")
 				// Trailing slash makes rsync copy the directory's CONTENTS to
-				// `to` (creating `to` if missing), matching `limactl copy -r`
-				// semantics. Without it, rsync nests the source basename inside
-				// the destination (web/build -> web/build/build).
+				// `to` (creating `to` if missing). Without it, rsync nests the
+				// source basename inside the destination
+				// (web/build -> web/build/build). `limactl copy -r` does not
+				// share these semantics: it nests the source inside an existing
+				// destination, so callers that need contents there must leave
+				// the destination missing (integrationDeploy).
 				if !strings.HasSuffix(from, "/") {
 					from += "/"
 				}

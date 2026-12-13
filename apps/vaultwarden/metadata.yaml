@@ -50,7 +50,7 @@ e2e:
 
 containers:
   - name: apps-vaultwarden
-    image: docker.io/vaultwarden/server:1.37.4
+    image: docker.io/vaultwarden/server:1.37.5
     network: apps-net
     restartPolicy: always
     ports:
