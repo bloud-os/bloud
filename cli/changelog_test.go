@@ -160,6 +160,17 @@ func TestValidateChangelog(t *testing.T) {
 	} else if !strings.Contains(problems[0], "v0.3.0") {
 		t.Fatalf("problems = %v, want it to name v0.3.0", problems)
 	}
+
+	// A release branch carries the section for the version its merge will
+	// tag, so a head newer than the newest tag is a pending release, not a
+	// gap: the gate is for the tag's own section.
+	pending := &changelogDoc{Releases: []changelogRelease{
+		{Version: "v0.3.0", Date: "2026-02-20", Entries: []changelogEntry{{Category: "Added", Text: "z"}}},
+		{Version: "v0.2.0", Date: "2026-02-10", Entries: []changelogEntry{{Category: "Added", Text: "x"}}},
+	}}
+	if problems := validateChangelog(pending, "v0.2.0"); len(problems) != 0 {
+		t.Fatalf("problems = %v, want none: a pending section above the newest tag is a release branch", problems)
+	}
 }
 
 func TestRenderReleaseNotes(t *testing.T) {
