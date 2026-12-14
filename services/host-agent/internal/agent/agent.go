@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -205,18 +206,22 @@ func (c *Client) complete(ctx context.Context, msgs []Message) (chatResponse, er
 // bury the reply.
 type streamChunk struct {
 	Choices []struct {
-		Delta struct {
-			Content   string `json:"content"`
-			ToolCalls []struct {
-				Index    int    `json:"index"`
-				ID       string `json:"id"`
-				Function struct {
-					Name      string `json:"name"`
-					Arguments string `json:"arguments"`
-				} `json:"function"`
-			} `json:"tool_calls"`
-		} `json:"delta"`
+		Delta streamDelta `json:"delta"`
 	} `json:"choices"`
+}
+
+type streamDelta struct {
+	Content   string            `json:"content"`
+	ToolCalls []streamToolDelta `json:"tool_calls"`
+}
+
+type streamToolDelta struct {
+	Index    int    `json:"index"`
+	ID       string `json:"id"`
+	Function struct {
+		Name      string `json:"name"`
+		Arguments string `json:"arguments"`
+	} `json:"function"`
 }
 
 // completeStream sends one streaming chat-completions request, forwarding each
@@ -250,27 +255,33 @@ func (c *Client) completeStream(ctx context.Context, msgs []Message, onDelta fun
 	defer resp.Body.Close() //nolint:errcheck // read-only response body; nothing to act on
 
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		var parsed struct {
-			Error *struct {
-				Message string `json:"message"`
-			} `json:"error"`
-		}
-		_ = json.NewDecoder(resp.Body).Decode(&parsed)
-		if parsed.Error != nil && parsed.Error.Message != "" {
-			return Message{}, fmt.Errorf("the model endpoint returned %s: %s", resp.Status, parsed.Error.Message)
-		}
-		return Message{}, fmt.Errorf("the model endpoint returned %s", resp.Status)
+		return Message{}, streamError(resp)
 	}
+	return readStream(resp.Body, onDelta)
+}
 
+// streamError turns a non-2xx model response into an error, carrying the
+// endpoint's own message when it sent one.
+func streamError(resp *http.Response) error {
+	var parsed struct {
+		Error *struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	_ = json.NewDecoder(resp.Body).Decode(&parsed)
+	if parsed.Error != nil && parsed.Error.Message != "" {
+		return fmt.Errorf("the model endpoint returned %s: %s", resp.Status, parsed.Error.Message)
+	}
+	return fmt.Errorf("the model endpoint returned %s", resp.Status)
+}
+
+// readStream reads one server-sent-events body, folding each delta into the
+// assembled message and forwarding content deltas to onDelta as they arrive.
+func readStream(body io.Reader, onDelta func(string)) (Message, error) {
 	var acc Message
-	type accTool struct {
-		ID   string
-		Name string
-		Args string
-	}
-	var tools []accTool
+	var tools []streamTool
 
-	scanner := bufio.NewScanner(resp.Body)
+	scanner := bufio.NewScanner(body)
 	scanner.Buffer(make([]byte, 0, 64*1024), 1024*1024)
 	for scanner.Scan() {
 		line := scanner.Text()
@@ -296,16 +307,7 @@ func (c *Client) completeStream(ctx context.Context, msgs []Message, onDelta fun
 			}
 		}
 		for _, tc := range delta.ToolCalls {
-			for len(tools) <= tc.Index {
-				tools = append(tools, accTool{})
-			}
-			if tc.ID != "" {
-				tools[tc.Index].ID = tc.ID
-			}
-			if tc.Function.Name != "" {
-				tools[tc.Index].Name = tc.Function.Name
-			}
-			tools[tc.Index].Args += tc.Function.Arguments
+			tools = foldToolCall(tools, tc)
 		}
 	}
 	if err := scanner.Err(); err != nil {
@@ -323,6 +325,29 @@ func (c *Client) completeStream(ctx context.Context, msgs []Message, onDelta fun
 		})
 	}
 	return acc, nil
+}
+
+// streamTool is one tool call being reassembled from deltas that split it.
+type streamTool struct {
+	ID   string
+	Name string
+	Args string
+}
+
+// foldToolCall merges one tool-call delta into the reassembly list, growing the
+// list to reach the delta's index.
+func foldToolCall(tools []streamTool, tc streamToolDelta) []streamTool {
+	for len(tools) <= tc.Index {
+		tools = append(tools, streamTool{})
+	}
+	if tc.ID != "" {
+		tools[tc.Index].ID = tc.ID
+	}
+	if tc.Function.Name != "" {
+		tools[tc.Index].Name = tc.Function.Name
+	}
+	tools[tc.Index].Args += tc.Function.Arguments
+	return tools
 }
 
 // toolSchemas renders the tool list for the request. An empty list is omitted,

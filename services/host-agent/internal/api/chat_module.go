@@ -120,12 +120,9 @@ func (m *chatModule) ChatHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "could not open the chat session")
 			return
 		}
-		if _, err := m.chat.AddMessage(sess.ID, "user", message); err != nil {
+		if err := m.saveUserTurn(sess, message); err != nil {
 			respondError(w, http.StatusInternalServerError, "could not save the message")
 			return
-		}
-		if sess.Title == "" {
-			_ = m.chat.SetTitle(sess.ID, titleFromMessage(message))
 		}
 
 		history, err := m.chat.GetMessages(sess.ID)
@@ -134,11 +131,7 @@ func (m *chatModule) ChatHandler() http.HandlerFunc {
 			return
 		}
 
-		w.Header().Set("Content-Type", "text/event-stream")
-		w.Header().Set("Cache-Control", "no-cache")
-		w.Header().Set("Connection", "keep-alive")
-		w.Header().Set("X-Accel-Buffering", "no")
-		if _, ok := w.(http.Flusher); !ok {
+		if !setSSEHeaders(w) {
 			respondError(w, http.StatusInternalServerError, "streaming unsupported")
 			return
 		}
@@ -166,6 +159,30 @@ func (m *chatModule) ChatHandler() http.HandlerFunc {
 		_ = m.chat.Touch(sess.ID)
 		writeSSEEvent(w, map[string]string{"type": "done"})
 	}
+}
+
+// saveUserTurn saves the user message to the session and titles a session
+// that has no title yet.
+func (m *chatModule) saveUserTurn(sess *store.ChatSession, message string) error {
+	if _, err := m.chat.AddMessage(sess.ID, "user", message); err != nil {
+		return err
+	}
+	if sess.Title == "" {
+		_ = m.chat.SetTitle(sess.ID, titleFromMessage(message))
+	}
+	return nil
+}
+
+// setSSEHeaders writes the server-sent-events response headers. It reports
+// false when the ResponseWriter cannot flush, so the caller answers before any
+// event is written.
+func setSSEHeaders(w http.ResponseWriter) bool {
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	_, ok := w.(http.Flusher)
+	return ok
 }
 
 // resolveSession returns the named session, or creates a new one when no id was
@@ -303,55 +320,13 @@ func (m *chatModule) tools() []agent.Tool {
 			Name:        "list_installed_apps",
 			Description: "List the apps installed on this Bloud instance, with each app's lifecycle status and last error.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-			Fn: func(_ context.Context, _ json.RawMessage) (any, error) {
-				apps, err := m.apps.GetAll()
-				if err != nil {
-					return nil, err
-				}
-				out := make([]map[string]any, 0, len(apps))
-				for _, a := range apps {
-					out = append(out, map[string]any{
-						"name":         a.CatalogID,
-						"display_name": a.DisplayName,
-						"status":       string(a.Status),
-						"last_error":   a.LastError,
-						"is_system":    a.IsSystem,
-					})
-				}
-				return out, nil
-			},
+			Fn:          m.listInstalledAppsTool,
 		},
 		{
 			Name:        "list_catalog",
 			Description: "List the apps available in the Bloud catalog that are not installed yet, with a short description of each.",
 			InputSchema: map[string]any{"type": "object", "properties": map[string]any{}},
-			Fn: func(_ context.Context, _ json.RawMessage) (any, error) {
-				installed, err := m.apps.GetInstalledCatalogIDs()
-				if err != nil {
-					return nil, err
-				}
-				isInstalled := make(map[string]bool, len(installed))
-				for _, id := range installed {
-					isInstalled[id] = true
-				}
-				apps, err := m.catalog.GetUserApps()
-				if err != nil {
-					return nil, err
-				}
-				out := make([]map[string]any, 0, len(apps))
-				for _, a := range apps {
-					if isInstalled[a.CatalogID] {
-						continue
-					}
-					out = append(out, map[string]any{
-						"name":         a.CatalogID,
-						"display_name": a.DisplayName,
-						"description":  a.Description,
-						"category":     a.Category,
-					})
-				}
-				return out, nil
-			},
+			Fn:          m.listCatalogTool,
 		},
 		{
 			Name:        "read_app_logs",
@@ -363,64 +338,125 @@ func (m *chatModule) tools() []agent.Tool {
 					"tail": map[string]any{"type": "integer", "description": "how many recent lines to read; default 100"},
 				},
 			},
-			Fn: func(ctx context.Context, args json.RawMessage) (any, error) {
-				if m.logs == nil {
-					return nil, fmt.Errorf("container logs are unavailable: no podman socket")
-				}
-				var a struct {
-					App  string `json:"app"`
-					Tail int    `json:"tail"`
-				}
-				_ = json.Unmarshal(args, &a)
-				if a.Tail <= 0 {
-					a.Tail = 100
-				}
-				containers, err := m.logs.ListContainers(ctx)
-				if err != nil {
-					return nil, err
-				}
-				if a.App != "" {
-					name := bestContainer(containers, a.App)
-					if name == "" {
-						return nil, fmt.Errorf("no container found for %q", a.App)
-					}
-					text, err := m.logs.Logs(ctx, name, a.Tail)
-					if err != nil {
-						return nil, err
-					}
-					return map[string]any{"app": a.App, "logs": text}, nil
-				}
-				apps, err := m.apps.GetAll()
-				if err != nil {
-					return nil, err
-				}
-				out := make([]map[string]any, 0, len(apps))
-				for _, app := range apps {
-					name := bestContainer(containers, app.CatalogID)
-					if name == "" {
-						out = append(out, map[string]any{"app": app.CatalogID, "error": "no container"})
-						continue
-					}
-					text, err := m.logs.Logs(ctx, name, 200)
-					if err != nil {
-						out = append(out, map[string]any{"app": app.CatalogID, "error": err.Error()})
-						continue
-					}
-					lines := errorLines(text)
-					entry := map[string]any{"app": app.CatalogID, "error_lines": len(lines)}
-					if len(lines) > 0 {
-						sample := lines
-						if len(sample) > 3 {
-							sample = sample[:3]
-						}
-						entry["sample"] = sample
-					}
-					out = append(out, entry)
-				}
-				return out, nil
-			},
+			Fn: m.readAppLogsTool,
 		},
 	}
+}
+
+// listInstalledAppsTool is the list_installed_apps tool: the installed apps
+// with each one's lifecycle status and last error.
+func (m *chatModule) listInstalledAppsTool(_ context.Context, _ json.RawMessage) (any, error) {
+	apps, err := m.apps.GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(apps))
+	for _, a := range apps {
+		out = append(out, map[string]any{
+			"name":         a.CatalogID,
+			"display_name": a.DisplayName,
+			"status":       string(a.Status),
+			"last_error":   a.LastError,
+			"is_system":    a.IsSystem,
+		})
+	}
+	return out, nil
+}
+
+// listCatalogTool is the list_catalog tool: the catalog apps that are not
+// installed yet.
+func (m *chatModule) listCatalogTool(_ context.Context, _ json.RawMessage) (any, error) {
+	installed, err := m.apps.GetInstalledCatalogIDs()
+	if err != nil {
+		return nil, err
+	}
+	isInstalled := make(map[string]bool, len(installed))
+	for _, id := range installed {
+		isInstalled[id] = true
+	}
+	apps, err := m.catalog.GetUserApps()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(apps))
+	for _, a := range apps {
+		if isInstalled[a.CatalogID] {
+			continue
+		}
+		out = append(out, map[string]any{
+			"name":         a.CatalogID,
+			"display_name": a.DisplayName,
+			"description":  a.Description,
+			"category":     a.Category,
+		})
+	}
+	return out, nil
+}
+
+// readAppLogsTool is the read_app_logs tool. With an app name it reads that
+// app's recent log lines; without one it scans every installed app and reports
+// which ones have recent error-level lines.
+func (m *chatModule) readAppLogsTool(ctx context.Context, args json.RawMessage) (any, error) {
+	if m.logs == nil {
+		return nil, fmt.Errorf("container logs are unavailable: no podman socket")
+	}
+	var a struct {
+		App  string `json:"app"`
+		Tail int    `json:"tail"`
+	}
+	_ = json.Unmarshal(args, &a)
+	if a.Tail <= 0 {
+		a.Tail = 100
+	}
+	containers, err := m.logs.ListContainers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if a.App != "" {
+		name := bestContainer(containers, a.App)
+		if name == "" {
+			return nil, fmt.Errorf("no container found for %q", a.App)
+		}
+		text, err := m.logs.Logs(ctx, name, a.Tail)
+		if err != nil {
+			return nil, err
+		}
+		return map[string]any{"app": a.App, "logs": text}, nil
+	}
+	return m.scanAllAppLogs(ctx, containers)
+}
+
+// scanAllAppLogs reads a recent slice of every installed app's container and
+// reports the apps whose recent lines contain an error marker.
+func (m *chatModule) scanAllAppLogs(ctx context.Context, containers []podman.Container) (any, error) {
+	apps, err := m.apps.GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]map[string]any, 0, len(apps))
+	for _, app := range apps {
+		name := bestContainer(containers, app.CatalogID)
+		if name == "" {
+			out = append(out, map[string]any{"app": app.CatalogID, "error": "no container"})
+			continue
+		}
+		text, err := m.logs.Logs(ctx, name, 200)
+		if err != nil {
+			out = append(out, map[string]any{"app": app.CatalogID, "error": err.Error()})
+			continue
+		}
+		lines := errorLines(text)
+		entry := map[string]any{"app": app.CatalogID, "error_lines": len(lines)}
+		if len(lines) > 0 {
+			sample := lines
+			if len(sample) > 3 {
+				sample = sample[:3]
+			}
+			entry["sample"] = sample
+		}
+		out = append(out, entry)
+	}
+	return out, nil
 }
 
 // bestContainer returns the container name to read logs for, best match first:
