@@ -1,0 +1,20 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+name: bloud-mcp
+displayName: Bloud MCP
+description: Read-only MCP endpoint that answers questions about this instance, its apps, and its wiring
+category: infrastructure
+
+# No browser UI and no container: the endpoint runs in host-agent's own
+# listener, so the dashboard draws no tile and the graph converges the app
+# without a container phase.
+headless: true
+isSystem: true
+
+# The endpoint looks like every other MCP provider: it publishes the contract
+# with the bearer a harness presents and the address the consumer dials.
+provides:
+  mcp:
+    secrets: [httpToken]
+    values:
+      serverName: bloud
+      path: /mcp

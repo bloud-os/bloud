@@ -141,9 +141,27 @@ The orchestrator already tolerates an app with no containers:
 trivially (`status.go:154-157`). So the app converges without a node, and the
 contract resolves against host-agent's own listener.
 
-This needs verifying rather than assumed: the zero-container path exists in those
-two functions, but install, status and removal were not written with a
-container-less user app in mind. It is the first thing to test.
+This needed verifying rather than assumed: the zero-container path exists in
+those two functions, but install, status and removal were not written with a
+container-less user app in mind. The whole drive is now pinned by
+`internal/engine/orchestrator/zero_container_test.go`.
+
+### The server library
+
+The endpoint builds on the official Go SDK, `github.com/modelcontextprotocol/go-sdk`,
+maintained in collaboration with Google. It implements the full MCP spec and
+negotiates every protocol revision the SDK supports. It ships both
+server and client, the streamable-HTTP transport, and auth primitives, so the
+endpoint does not hand-roll protocol plumbing.
+
+The unofficial `mark3labs/mcp-go` was considered and rejected. The largest
+adopters, GitHub among them, are migrating to the official SDK, and the
+official SDK carries a migration guide from mcp-go. New work has no reason to
+start on the library the ecosystem is leaving.
+
+The readiness probe in `pkg/mcp` stays hand-written. It is one initialize
+handshake over plain HTTP, and a full SDK in the app-SDK module would add a
+dependency where a hundred-line probe works.
 
 ### The credential follows the same rule as every other provider
 

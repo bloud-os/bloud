@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"testing"
+
+	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/store"
+	"github.com/go-chi/chi/v5"
+	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const testBearer = "test-bearer-DO-NOT-LEAK"
+
+// newMCPTestServer wires the /mcp endpoint over fakes: the bearer stored in
+// the secret store, the catalog and installed set the wiring tool reads.
+func newMCPTestServer(t *testing.T, installed []string, apps []*catalog.App) *httptest.Server {
+	t.Helper()
+
+	secrets := newFakeSecrets()
+	require.NoError(t, secrets.SetAppSecret("bloud-mcp", "httpToken", testBearer))
+
+	cat := NewFakeCatalogCache()
+	for _, a := range apps {
+		cat.AddApp(a)
+	}
+	appStore := NewFakeAppStore()
+	for _, id := range installed {
+		appStore.AddApp(&store.InstalledApp{CatalogID: id, DisplayName: id, Status: "running"})
+	}
+
+	mod := &mcpModule{catalog: cat, apps: appStore, secrets: secrets}
+	r := chi.NewRouter()
+	NewMCPRouter(mod, r)
+	ts := httptest.NewServer(r)
+	t.Cleanup(ts.Close)
+	return ts
+}
+
+func bearerClient(token string) *http.Client {
+	return &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+		req.Header.Set("Authorization", "Bearer "+token)
+		return http.DefaultTransport.RoundTrip(req)
+	})}
+}
+
+type roundTripperFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// TestMCPEndpointRejectsMissingAndWrongBearer is the credential rule: no
+// bearer, or a wrong one, gets 401 and nothing else.
+func TestMCPEndpointRejectsMissingAndWrongBearer(t *testing.T) {
+	ts := newMCPTestServer(t, nil, nil)
+
+	for _, token := range []string{"", "wrong"} {
+		req, err := http.NewRequest(http.MethodPost, ts.URL+"/mcp", nil)
+		require.NoError(t, err)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "bearer %q", token)
+	}
+}
+
+// TestMCPBloudWiringAnswersOverTheWire drives a real MCP session against the
+// endpoint and asserts the wiring tool's answer: an installed provider makes
+// the contract satisfied, an unconfigured setting does not.
+func TestMCPBloudWiringAnswersOverTheWire(t *testing.T) {
+	hermes := &catalog.App{
+		CatalogID:   "hermes",
+		DisplayName: "Hermes",
+		Integrations: map[string]catalog.Integration{
+			"mcp":       {Compatible: []catalog.CompatibleApp{{App: "dav-mcp"}}},
+			"inference": {Compatible: []catalog.CompatibleApp{{Source: catalog.SettingProviderSource}}},
+		},
+	}
+	uninstalled := &catalog.App{
+		CatalogID:   "radarr",
+		DisplayName: "Radarr",
+		Integrations: map[string]catalog.Integration{
+			"pvr": {Compatible: []catalog.CompatibleApp{{App: "sonarr"}}},
+		},
+	}
+	ts := newMCPTestServer(t, []string{"hermes", "dav-mcp"}, []*catalog.App{hermes, uninstalled})
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil)
+	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint:   ts.URL + "/mcp",
+		HTTPClient: bearerClient(testBearer),
+	}, nil)
+	require.NoError(t, err)
+	defer func() { _ = session.Close() }()
+
+	tools, err := session.ListTools(context.Background(), nil)
+	require.NoError(t, err)
+	require.Len(t, tools.Tools, 1)
+	assert.Equal(t, "bloud_wiring", tools.Tools[0].Name)
+
+	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "bloud_wiring"})
+	require.NoError(t, err)
+	require.False(t, result.IsError)
+
+	var doc wiringDoc
+	raw, err := json.Marshal(result.StructuredContent)
+	require.NoError(t, err)
+	require.NoError(t, json.Unmarshal(raw, &doc))
+
+	// Only installed apps with declared integrations appear; radarr is not
+	// installed and hermes is the only consumer in the set.
+	require.Len(t, doc.Apps, 1)
+	assert.Equal(t, "hermes", doc.Apps[0].Name)
+
+	byContract := map[string]wiringContract{}
+	for _, c := range doc.Apps[0].Contracts {
+		byContract[c.Contract] = c
+	}
+	mcpContract, ok := byContract["mcp"]
+	require.True(t, ok)
+	assert.True(t, mcpContract.Satisfied, "dav-mcp is installed, so the mcp contract is satisfied")
+
+	inferenceContract, ok := byContract["inference"]
+	require.True(t, ok)
+	assert.False(t, inferenceContract.Satisfied, "the setting provider is unconfigured, so inference is not satisfied")
+	require.Len(t, inferenceContract.Providers, 1)
+	assert.Equal(t, catalog.SettingProviderSource, inferenceContract.Providers[0].Source)
+}
