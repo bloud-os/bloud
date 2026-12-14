@@ -185,6 +185,12 @@ the default is local. This also answers the reachability question in the first
 draft: the endpoint needs to be reachable from a container on `apps-net`, and the
 host-agent listener already is.
 
+The implementation does not apply the operator position gate to the route. A
+container on `apps-net` dials the listener from an address the trusted set
+does not carry by default, so the gate would refuse the consumer the contract
+exists for. The bearer is the credential, validated per request, and the
+listener stays off the public origin.
+
 ### Tools are derived from the graph, and that has a caching consequence
 
 An agent on a Bloud with only Seerr installed should not be offered the Radarr
