@@ -54,8 +54,8 @@ func TestMigrate_KeysOperationsByNode(t *testing.T) {
 		t.Fatalf("Migrate: %v", err)
 	}
 
-	if got := ledgerMaxVersion(t, db); got != 13 {
-		t.Fatalf("ledger top = %d, want 13", got)
+	if got := ledgerMaxVersion(t, db); got != LatestVersion() {
+		t.Fatalf("ledger top = %d, want %d", got, LatestVersion())
 	}
 
 	// The composite key is what the store's ON CONFLICT clause names. A

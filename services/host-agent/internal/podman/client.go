@@ -485,6 +485,31 @@ func (c *Client) InspectContainer(ctx context.Context, nameOrID string) (*Contai
 	}, nil
 }
 
+// Logs returns the last tail lines of a container's combined stdout/stderr.
+// Podman serves this as a raw stream, so the body is read as text. tail<=0 asks
+// for the whole log, which callers should avoid on large containers.
+func (c *Client) Logs(ctx context.Context, nameOrID string, tail int) (string, error) {
+	params := url.Values{}
+	params.Set("stdout", "1")
+	params.Set("stderr", "1")
+	if tail > 0 {
+		params.Set("tail", fmt.Sprintf("%d", tail))
+	}
+	resp, err := c.get(ctx, fmt.Sprintf("/libpod/containers/%s/logs?%s", url.PathEscape(nameOrID), params.Encode()))
+	if err != nil {
+		return "", fmt.Errorf("failed to read logs: %w", err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode != http.StatusOK {
+		return "", fmt.Errorf("logs returned status %d", resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+	if err != nil {
+		return "", fmt.Errorf("read logs: %w", err)
+	}
+	return string(body), nil
+}
+
 // HTTP helpers
 
 func (c *Client) get(ctx context.Context, path string) (*http.Response, error) {

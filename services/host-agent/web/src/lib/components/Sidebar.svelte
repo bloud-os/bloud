@@ -55,6 +55,7 @@
 	// behave like its siblings.
 	const allNavItems: NavItem[] = [
 		{ href: '/', label: 'Home', icon: 'home', adminOnly: false },
+		{ href: '/chat', label: 'Chat', icon: 'chat', adminOnly: false },
 		{ href: '/settings', label: 'Settings', icon: 'settings', adminOnly: true },
 		{ href: '/developer', label: 'Developer', icon: 'terminal', adminOnly: true }
 	];

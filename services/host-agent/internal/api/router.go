@@ -63,6 +63,7 @@ type routerDeps struct {
 	realOrch      *orchestrator.Orchestrator
 	secrets       configurator.AppSecretsProvider
 	settingsStore store.SettingsStoreInterface
+	chatStore     store.ChatStoreInterface
 }
 
 func buildRouterDeps(
@@ -87,6 +88,9 @@ func buildStoreDeps(d *routerDeps, db *sql.DB, cfg ServerConfig, options *router
 	d.appStore = options.appStore
 	if d.appStore == nil {
 		d.appStore = store.NewAppStore(db)
+	}
+	if d.chatStore == nil {
+		d.chatStore = store.NewChatStore(db)
 	}
 
 	// Event bus: broadcasts app-store changes and orchestrator events to the
@@ -237,8 +241,15 @@ type routerModules struct {
 	// store, and it is the only surface in the API whose whole job is to hand
 	// out a secret under a policy.
 	clientCreds *clientCredentialsModule
+	// chat is the built-in assistant: a chat route that runs the agent loop
+	// against the instance's inference endpoint. It is read-only in this
+	// version, and it reads the endpoint pool, the app store, and the catalog.
+	chat *chatModule
 
 	requestTimeout func(http.Handler) http.Handler
+	// chatTimeout bounds the chat route, which runs an agent loop that makes
+	// several model calls and so outlives the default request budget.
+	chatTimeout    func(http.Handler) http.Handler
 	authMiddleware func(http.Handler) http.Handler
 	realOrch       *orchestrator.Orchestrator
 }
@@ -310,6 +321,9 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// so the graph reads the same live host set the address setting writes.
 	systemMod.SetHostSet(cfg.Hosts)
 
+	// The chat module reads container logs through the podman socket.
+	chatLogs, _ := podman.NewClient()
+
 	return &routerModules{
 		apps: appsMod,
 		auth: NewAuthModule(deps.authentik, deps.authRef, deps.prefsStore, deps.sessionStore,
@@ -330,6 +344,9 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		},
 		external: newExternalAppsModule(deps, logger),
 		system:   systemMod,
+		chat: NewChatModule(
+			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
+			deps.appStore, deps.catalogCache, deps.chatStore, chatLogs, logger),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,
@@ -337,6 +354,10 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		// No global request timeout on the router: SSE streams must outlive a
 		// single request. Non-streaming routes opt in explicitly via With().
 		requestTimeout: middleware.Timeout(60 * time.Second),
+		// The chat route is the one non-streaming route that can run long: the
+		// agent loop makes several model calls. Five minutes is a ceiling, not a
+		// target; a healthy reply lands in seconds.
+		chatTimeout: middleware.Timeout(5 * time.Minute),
 	}
 }
 
@@ -448,6 +469,12 @@ func (m *routerModules) registerRoutes(r chi.Router) {
 		// User-accessible routes (registered directly)
 		NewAppsRouter(m.apps, auth)
 		NewHomeRouter(m.home, auth)
+
+		// The chat route is authenticated like the user routes but is not
+		// admin-only: reading instance state is something any signed-in user may
+		// do. It gets its own, longer timeout because the agent loop makes
+		// several model calls.
+		NewChatRouter(m.chat, api.With(m.chatTimeout, m.authMiddleware))
 
 		// Admin-only routes
 		admin := auth.With(adminMiddlewareFn)
