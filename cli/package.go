@@ -3,6 +3,7 @@
 package main
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"io"
 	"io/fs"
@@ -90,6 +91,9 @@ func runPackage(cfg packageConfig) error {
 	if err := stageCatalog(filepath.Join(cfg.root, "apps"), filepath.Join(stageDir, "apps")); err != nil {
 		return fmt.Errorf("stage catalog: %w", err)
 	}
+	if err := stagePasta(cfg, stageDir); err != nil {
+		return fmt.Errorf("stage pasta backend: %w", err)
+	}
 
 	configPath, err := renderPackageConfig(cfg)
 	if err != nil {
@@ -132,6 +136,108 @@ func stageFrontend(cfg packageConfig, stageDir string) error {
 		return fmt.Errorf("stage frontend: %w", err)
 	}
 	return nil
+}
+
+// stagePasta stages the fixed rootless network backend. The binary is
+// extracted from the pinned Debian package committed in packaging/pasta/,
+// and the package's sha256 is checked against SHA256SUMS first, so a
+// corrupted or substituted file fails the build instead of shipping. See
+// packaging/pasta/README.md for the provenance.
+func stagePasta(cfg packageConfig, stageDir string) error {
+	debDir := filepath.Join(cfg.root, "packaging", "pasta")
+	deb, err := findPastaDeb(debDir, cfg.arch)
+	if err != nil {
+		return err
+	}
+	expected, err := pastaExpectedSHA256(filepath.Join(debDir, "SHA256SUMS"), filepath.Base(deb))
+	if err != nil {
+		return err
+	}
+	actual, err := sha256File(deb)
+	if err != nil {
+		return err
+	}
+	if actual != expected {
+		return fmt.Errorf("pasta package %s: sha256 %s, want %s", filepath.Base(deb), actual, expected)
+	}
+
+	tmp, err := os.MkdirTemp("", "bloud-pasta-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.RemoveAll(tmp) }()
+
+	unar := exec.Command("ar", "x", deb)
+	unar.Dir = tmp
+	if err := unar.Run(); err != nil {
+		return fmt.Errorf("open the pasta package with ar (part of the binutils): %w", err)
+	}
+	archives, err := filepath.Glob(filepath.Join(tmp, "data.tar.*"))
+	if err != nil || len(archives) != 1 {
+		return fmt.Errorf("the pasta package holds no single data archive")
+	}
+	// Extract the regular files only, never the member that is a hard
+	// link: inside the package pasta is a hard link to passt, and the
+	// link entry makes tar order-dependent (bsdtar resolves it before it
+	// has extracted the target). The payload ships the passt bytes under
+	// the name podman looks for.
+	untar := exec.Command("tar", "-xf", archives[0], "-C", tmp,
+		"./usr/bin/passt", "./usr/share/doc/passt/copyright")
+	if out, err := untar.CombinedOutput(); err != nil {
+		return fmt.Errorf("extract the pasta payload (needs tar with xz support): %w: %s", err, out)
+	}
+	if err := copyFile(filepath.Join(tmp, "usr/bin/passt"), filepath.Join(stageDir, "pasta")); err != nil {
+		return fmt.Errorf("stage pasta: %w", err)
+	}
+	if err := copyFile(filepath.Join(tmp, "usr/share/doc/passt/copyright"), filepath.Join(stageDir, "pasta-copyright")); err != nil {
+		return fmt.Errorf("stage pasta copyright: %w", err)
+	}
+	return nil
+}
+
+// findPastaDeb returns the vendored pasta package for one architecture.
+func findPastaDeb(debDir, arch string) (string, error) {
+	matches, err := filepath.Glob(filepath.Join(debDir, "passt_*_"+arch+".deb"))
+	if err != nil {
+		return "", err
+	}
+	switch len(matches) {
+	case 1:
+		return matches[0], nil
+	case 0:
+		return "", fmt.Errorf("no vendored pasta package for %s: run packaging/scripts/fetch-pasta.sh %s and add its hash to packaging/pasta/SHA256SUMS", arch, arch)
+	default:
+		return "", fmt.Errorf("more than one vendored pasta package for %s", arch)
+	}
+}
+
+// pastaExpectedSHA256 reads the recorded sha256 of one package from a
+// SHA256SUMS file (sha256sum format: "<hash>  <name>").
+func pastaExpectedSHA256(sumsPath, name string) (string, error) {
+	raw, err := os.ReadFile(sumsPath)
+	if err != nil {
+		return "", fmt.Errorf("read pasta checksums: %w", err)
+	}
+	for _, line := range strings.Split(string(raw), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) >= 2 && fields[1] == name {
+			return fields[0], nil
+		}
+	}
+	return "", fmt.Errorf("no checksum recorded for %s in %s", name, sumsPath)
+}
+
+func sha256File(path string) (string, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = f.Close() }()
+	h := sha256.New()
+	if _, err := io.Copy(h, f); err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", h.Sum(nil)), nil
 }
 
 // buildDeb hands the staged payload to the pinned nfpm and reports the file it

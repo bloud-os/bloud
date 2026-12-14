@@ -29,6 +29,7 @@ guide stale.
 | Build the .deb release package | [operations/packaging.md](operations/packaging.md) |
 | Cut a release, and how its notes get written | [operations/releases.md](operations/releases.md) |
 | Back up, restore, and update an install | [operations/backup-restore.md](operations/backup-restore.md) |
+| Container network calls time out at random; the rootless network backend | [operations/network-backend.md](operations/network-backend.md) |
 | How MCP servers work in Bloud | [features/mcp.md](features/mcp.md) |
 | How the agent's long-term memory works (the `memory` contract) | [features/memory.md](features/memory.md) |
 | Dashboard layout + widgets | [features/dashboard.md](features/dashboard.md) |

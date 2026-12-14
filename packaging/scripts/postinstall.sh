@@ -50,4 +50,13 @@ if [ -d /run/systemd/system ]; then
 	run_user restart "$BLOUD_UNIT" >/dev/null 2>&1 || true
 fi
 
+# Rootless network backend: the distro pasta on Debian 13 has the FIN bug
+# from bugs.passt.top#226. Replace it with the fixed build bloud ships
+# when the installed version is below the minimum. The agent repeats the
+# check at every start, so a failure here is a warning, not a stop.
+if [ -x /usr/lib/bloud/pasta-backend.sh ]; then
+	/usr/lib/bloud/pasta-backend.sh ensure ||
+		echo "bloud: could not check the rootless network backend; the agent warns at start if it is buggy" >&2
+fi
+
 exit 0

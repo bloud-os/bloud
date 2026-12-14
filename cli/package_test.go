@@ -242,3 +242,52 @@ func TestPackageTemplateRendersResolvedVersionAndArch(t *testing.T) {
 		t.Errorf("rendered version/arch = %s, want 1.2.3/arm64", got)
 	}
 }
+
+// The pasta payload is the one staged asset that is not built from this
+// tree: it is extracted from the pinned Debian package in
+// packaging/pasta/. Staging must check the recorded sha256 before it
+// extracts, so a corrupted or substituted file fails the build.
+func TestStagePastaVerifiesChecksumAndExtracts(t *testing.T) {
+	root, err := getProjectRoot()
+	if err != nil {
+		t.Fatalf("project root: %v", err)
+	}
+
+	t.Run("a checksum mismatch fails the build", func(t *testing.T) {
+		dir := t.TempDir()
+		pastaDir := filepath.Join(dir, "packaging", "pasta")
+		if err := os.MkdirAll(pastaDir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		name := "passt_0.0~git20261204.a39d958-1_amd64.deb"
+		if err := os.WriteFile(filepath.Join(pastaDir, name), []byte("not a real package"), 0644); err != nil {
+			t.Fatal(err)
+		}
+		sums := "0000000000000000000000000000000000000000000000000000000000000000  " + name + "\n"
+		if err := os.WriteFile(filepath.Join(pastaDir, "SHA256SUMS"), []byte(sums), 0644); err != nil {
+			t.Fatal(err)
+		}
+		err := stagePasta(packageConfig{root: dir, arch: "amd64"}, t.TempDir())
+		if err == nil || !strings.Contains(err.Error(), "sha256") {
+			t.Fatalf("stagePasta() = %v, want a sha256 mismatch error", err)
+		}
+	})
+
+	t.Run("the vendored package extracts", func(t *testing.T) {
+		stageDir := t.TempDir()
+		err := stagePasta(packageConfig{root: root, arch: "amd64"}, stageDir)
+		if err != nil {
+			t.Skipf("staging the vendored pasta package needs ar and tar: %v", err)
+		}
+		for _, name := range []string{"pasta", "pasta-copyright"} {
+			info, err := os.Stat(filepath.Join(stageDir, name))
+			if err != nil {
+				t.Errorf("staged %s: %v", name, err)
+				continue
+			}
+			if info.Size() == 0 {
+				t.Errorf("staged %s is empty", name)
+			}
+		}
+	})
+}

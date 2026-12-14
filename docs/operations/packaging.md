@@ -15,7 +15,8 @@ Hosts).
 ```
 
 The command builds the host-agent binary for `linux/<arch>`, builds the frontend
-static bundle, stages the on-disk catalog, and hands the payload to
+static bundle, stages the on-disk catalog, stages the fixed pasta backend from
+`packaging/pasta/` (hash-checked against `SHA256SUMS`), and hands the payload to
 [nfpm](https://nfpm.goreleaser.com/) through `packaging/nfpm.yaml.tmpl`. The
 output is `dist/bloud_<version>_<arch>.deb`.
 
@@ -124,7 +125,7 @@ directly; none of it is inherited.
 |---|---|---|
 | `podman` | `>= 5.0.0` | The container runtime, CLI and libpod socket. The floor is the API version host-agent calls: `internal/podman/client.go` addresses `/v5.0.0/...`, which podman 4.x (what Debian 12 ships) does not serve. |
 | `uidmap` | | `newuidmap` and `newgidmap` map the `bloud` user into its user namespace. Without them no rootless container starts. |
-| `passt \| slirp4netns` | | Rootless networking, as one alternative dependency. pasta (the `passt` binary) is podman 5's default rootless backend, and slirp4netns is the fallback netavark selects when pasta is absent, so either one satisfies the runtime. |
+| `passt \| slirp4netns` | | Rootless networking, as one alternative dependency. pasta (the `passt` binary) is podman 5's default rootless backend, and slirp4netns is the fallback netavark selects when pasta is absent, so either one satisfies the runtime. The package also carries a fixed pasta binary of its own and replaces a below-minimum distro pasta with it; see [network-backend.md](network-backend.md). |
 | `dbus-user-session` | | The per-user D-Bus session bus that rootless podman's systemd integration expects. |
 | `ca-certificates` | | App images come from `docker.io` and `ghcr.io` over TLS, validated against the system trust store. |
 | `adduser` | | `postinst` and `postrm` create and remove the `bloud` user with `adduser` and `deluser`. |
@@ -166,7 +167,10 @@ Two layers, one for the rendered control file and one for the real archive:
 |---|---|
 | `/usr/lib/bloud/host-agent` | host-agent binary |
 | `/usr/lib/bloud/web/build` | frontend static bundle served by host-agent |
+| `/usr/lib/bloud/pasta` | the fixed rootless network backend (see [network-backend.md](network-backend.md)) |
+| `/usr/lib/bloud/pasta-backend.sh` | replaces a below-minimum distro pasta with the bundled build |
 | `/usr/share/bloud/apps` | app catalog (`metadata.yaml` plus icons) |
+| `/usr/share/doc/bloud/pasta-copyright` | the license of the bundled pasta binary |
 | `/usr/lib/systemd/user/bloud-host-agent.service` | user service unit |
 | `/etc/sysctl.d/99-bloud-unprivileged-ports.conf` | lets the rootless Traefik container bind port 80 |
 | `/var/lib/bloud` | runtime data: SQLite database, `secrets.json`, Traefik dynamic config, and `apps/` (every app's private tree) |
