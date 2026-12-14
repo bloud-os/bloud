@@ -277,9 +277,10 @@ rather than with Go's `http.Client`, because Go manages `Connection` and
 The OIDC round trip does not land a brand-new person on the dashboard. Penpot's
 `callback-handler` (`app/auth/oidc.clj`, retrieved 2026-10-14) looks up the
 provider's email, finds no profile, and hands the browser a
-`prepared-register` token at `/#/auth/register/validate`. The page that renders
-is a single field, *Your name*, prefilled from the provider's claims, and a
-**Create an account** button.
+`prepared-register` token at `?screen=auth-register-validate` (Penpot 2.20
+routes by query string; the `screen` param carries the route name). The page
+that renders is a single field, *Your name*, prefilled from the provider's
+claims, and a **Create an account** button.
 
 That step is not an obstacle Bloud has to route around, and it is not the email
 verification step either. `register-profile` (`app/rpc/commands/auth.clj`) decides
