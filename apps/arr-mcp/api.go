@@ -32,8 +32,10 @@ const (
 	// stackHealthRequest is the functional gate: one read-only tool call that
 	// reports every configured service's health. A config that parses but holds
 	// a credential the service refuses only shows up here, as a degraded entry.
+	// arr-mcp 2.0 renamed the tool from stack_health; it takes the same
+	// arguments and answers the same shape.
 	stackHealthRequest = `{"jsonrpc":"2.0","id":2,"method":"tools/call",` +
-		`"params":{"name":"stack_health","arguments":{"detail":"minimal"}}}`
+		`"params":{"name":"get_stack_health","arguments":{"detail":"minimal"}}}`
 )
 
 // mcpAPI probes the MCP server over the endpoint its consumers use.
@@ -96,7 +98,7 @@ func (a *mcpAPI) openSession(ctx context.Context, bearer string) (string, error)
 	return session, nil
 }
 
-// waitStackHealthy opens a session and calls stack_health through it, polling
+// waitStackHealthy opens a session and calls get_stack_health through it, polling
 // until the tool answers with nothing in its degraded list. This is the gate
 // that catches a service credential the config parsed but the service refuses.
 // A config with no services wired is a valid empty answer, not a fault.
@@ -117,7 +119,7 @@ func (a *mcpAPI) waitStackHealthy(ctx context.Context, bearer string) error {
 	return call.Wait(stackHealthOK).Within(30 * time.Second).Do(ctx)
 }
 
-// stackHealthOK reports whether a `tools/call` of stack_health came back with
+// stackHealthOK reports whether a `tools/call` of get_stack_health came back with
 // nothing in the degraded list.
 //
 // `isError` is the part that matters most: a tool whose provider call failed

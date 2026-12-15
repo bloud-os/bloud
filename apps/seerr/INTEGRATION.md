@@ -7,7 +7,7 @@ drives its first-run wizard through its own API, and wires the PVRs (Sonarr,
 Radarr) that fulfil the requests, so users land on a usable request UI rather
 than a setup form.
 
-- Image: `ghcr.io/seerr-team/seerr:v3.5.0` (pinned; digest `sha256:27602401178d54f1964442287b9f23f67a3fa2252645ee8065839ea1c3f69e45`).
+- Image: `ghcr.io/seerr-team/seerr:v3.5.2` (pinned; digest `sha256:aadee014b40e28cf9aa4928bc9d1183a6eb08f8c44d543cddc9efdcb16549be2`).
   3.5.0 is a breaking release for this configurator and the client moved with
   it: it removes the `sync` and `enable` query parameters from
   `GET /settings/jellyfin/library` and replaces them with

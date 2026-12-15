@@ -9,7 +9,7 @@ configuration file it needs, wires django-allauth's OpenID Connect provider to
 the Bloud identity provider (Authentik), and creates the internal admin
 account.
 
-- Image: `ghcr.io/paperless-ngx/paperless-ngx:3.3.1` (pinned)
+- Image: `ghcr.io/paperless-ngx/paperless-ngx:3.6.0` (pinned)
 - Sidecars: `postgres:18`, `redis:7-alpine`, `gotenberg/gotenberg:8.38`,
   `apache/tika:3.3.1.0` (all pinned)
 - SSO strategy: `native-oidc` (callback `/accounts/oidc/bloud/login/callback/`)

@@ -57,7 +57,7 @@ containers:
   - name: apps-ha-mcp
     # ha-mcp 8.6.0. The image tag carries no `v` prefix: upstream publishes
     # `v8.6.0` on GitHub but the registry tag is the bare version.
-    image: ghcr.io/homeassistant-ai/ha-mcp:8.7.0
+    image: ghcr.io/homeassistant-ai/ha-mcp:9.5.0
     # The image's default command is the stdio server. `ha-mcp-web` is the
     # streamable-HTTP entry point, and it is the standard-mode one: the OAuth
     # entry point (`ha-mcp-oauth`) exists to collect a token from a human at a

@@ -32,7 +32,7 @@ sso:
 
 containers:
   - name: apps-qbittorrent
-    image: lscr.io/linuxserver/qbittorrent:5.2.4_v2.0.15-ls480
+    image: lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls493
     network: apps-net
     restartPolicy: always
     environment:

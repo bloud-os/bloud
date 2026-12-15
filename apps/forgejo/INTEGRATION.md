@@ -7,7 +7,7 @@ requests, a package registry, and CI actions. Bloud installs it as one container
 with no database sidecar, and makes the Bloud identity provider a Forgejo sign-in
 option.
 
-- Image: `codeberg.org/forgejo/forgejo:17.0.1-rootless` (pinned).
+- Image: `codeberg.org/forgejo/forgejo:17.0.3-rootless` (pinned).
 - SSO strategy: `native-oidc` (callback `/user/oauth2/bloud/callback`).
 - Public URL: `http://forgejo.localhost:8080`. Debug port: `localhost:9418`.
 - Database: Forgejo's own SQLite at `/var/lib/gitea/data/gitea.db`, inside the

@@ -40,7 +40,7 @@ containers:
     # The rootless image: it runs as uid 1000 and keeps its whole state under
     # /var/lib/gitea, which is what Bloud mounts. The rootful variant runs as
     # root, starts its own sshd, and wants a different data path.
-    image: codeberg.org/forgejo/forgejo:17.0.1-rootless
+    image: codeberg.org/forgejo/forgejo:17.0.3-rootless
     network: apps-net
     restartPolicy: always
     # SQLite is compiled into the image and is its default, so Forgejo brings no

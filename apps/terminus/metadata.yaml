@@ -4,7 +4,7 @@ displayName: Terminus
 description: Server for TRMNL e-ink desk displays, so the screens refresh from this instance
 category: productivity
 port: 2300
-# Summed from the compressed manifest of 0.78.0 (amd64): 0.65 GB across 11 layers.
+# Summed from the compressed manifest of 0.87.0 (amd64): 0.66 GB across 11 layers.
 # The unpacked figure is that sum times the ~2.7 factor measured for Podly, because
 # a registry publishes no uncompressed layer sizes. The image carries Chromium,
 # ImageMagick, a Ruby and a Node runtime, and a PostgreSQL client, so it is large
@@ -94,7 +94,7 @@ containers:
   # this app can open the port, and a shared secret with no peer to share it with
   # is one more value to rotate for no change in reach.
   - name: apps-terminus-valkey
-    image: docker.io/valkey/valkey:9.1.3-alpine
+    image: docker.io/valkey/valkey:9.2.2-alpine
     network: terminus-internal
     restartPolicy: always
     volumes:
@@ -107,7 +107,7 @@ containers:
       retries: 5
 
   - name: apps-terminus
-    image: ghcr.io/usetrmnl/terminus:0.78.0
+    image: ghcr.io/usetrmnl/terminus:0.87.0
     networks:
       - terminus-internal
       - apps-net
@@ -181,7 +181,7 @@ containers:
   # node, ordered after the web node because the migrations that create the tables
   # these jobs write run in the web container's entrypoint.
   - name: apps-terminus-worker
-    image: ghcr.io/usetrmnl/terminus:0.78.0
+    image: ghcr.io/usetrmnl/terminus:0.87.0
     network: terminus-internal
     restartPolicy: always
     command: ["bundle", "exec", "sidekiq", "-r", "./config/sidekiq.rb"]

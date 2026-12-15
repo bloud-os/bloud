@@ -56,7 +56,7 @@ sso:
 
 containers:
   - name: apps-tuwunel
-    image: ghcr.io/matrix-construct/tuwunel:v1.9.4
+    image: ghcr.io/matrix-construct/tuwunel:v2.1.0
     network: apps-net
     restartPolicy: always
     # Tuwunel keeps its store in RocksDB in this container. A SIGKILL during a

@@ -52,17 +52,17 @@ const (
 // the sha256 provenance. Fetched at PreStart; never vendored.
 const (
 	// oidcComponentTag is the GitHub release tag the asset URL points at.
-	oidcComponentTag = "v1.2.1"
+	oidcComponentTag = "v1.4.0"
 
 	// oidcComponentVersion is what the shipped manifest.json reports as its
 	// `version`, which is bare semver, not the tag. SkipIf compares against
 	// this value, so putting the tag here would never match: the component
 	// would re-download and PreStart would request a container recreate on
 	// every single reconciliation pass. The conformance harness caught this.
-	oidcComponentVersion = "1.2.1"
+	oidcComponentVersion = "1.4.0"
 
 	oidcComponentURL    = "https://github.com/christiaangoossens/hass-oidc-auth/releases/download/" + oidcComponentTag + "/hass-oidc-auth.zip"
-	oidcComponentSHA256 = "e5badaaacaa63cfd6fe733924a05e76d75058836190398598fb24de57cd47ccd"
+	oidcComponentSHA256 = "b0d27b8128ccc9bdca9f0962fd5fa44c5c790c34fa6c01851b73a8ac4b43a0fb"
 )
 
 // Marker comments delimiting Bloud's block inside the user-owned
@@ -341,7 +341,7 @@ func (c *Configurator) ensureOIDCComponent(ctx context.Context, configDir string
 // managedBlock renders the desired auth_oidc block. Fixed key order and always
 // double-quoted values keep the rendering deterministic across reconciliation
 // cycles. discovery_url must be the full well-known URL; the integration
-// fetches it verbatim (verified against v1.2.1 source).
+// fetches it verbatim (verified against v1.4.0 source).
 func managedBlock(oidc *configurator.OIDCOutput) string {
 	discovery := strings.TrimSuffix(oidc.IssuerURL, "/") + "/.well-known/openid-configuration"
 	return strings.Join([]string{

@@ -499,7 +499,7 @@ func TestPostStartToleratesStatelessServer(t *testing.T) {
 
 // TestPostStartPassesWithNothingWired pins that an arr-mcp installed without
 // Seerr (or any provider) still converges: the handshake proves the server is
-// serving, and stack_health answering with an empty services list is a valid
+// serving, and get_stack_health answering with an empty services list is a valid
 // empty state, not a fault.
 func TestPostStartPassesWithNothingWired(t *testing.T) {
 	secrets := newFakeSecrets()

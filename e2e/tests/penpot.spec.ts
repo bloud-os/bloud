@@ -56,13 +56,16 @@ describeApp('penpot', (app) => {
       // Authentik flow can stop on a prompt step that re-renders after load, so
       // poll for the form within a deadline rather than checking once.
       const loginPage = new LoginPage(penpot);
-      const backInPenpot = appUrlPattern('penpot', '/#/(?!auth/login)');
+      // Penpot 2.20 routes by query string: the `screen` param carries the
+      // route name, and the login screen is `?screen=auth-login`. Back in
+      // Penpot means a screen that is not the login screen.
+      const backInPenpot = appUrlPattern('penpot', '/\\?screen=(?!auth-login)');
 
       // Every way Penpot's callback can fail ends the same way: a 302 back to
-      // /#/auth/login with ?error=...&hint=... . A browser test that reports
-      // only "still on the login page" throws away the half sentence Penpot
-      // wrote to explain itself, so keep the callback response, where it
-      // pointed the browser, and any provider-side error along the way.
+      // the login screen with ?screen=auth-login&error=...&hint=... . A browser
+      // test that reports only "still on the login page" throws away the half
+      // sentence Penpot wrote to explain itself, so keep the callback response,
+      // where it pointed the browser, and any provider-side error along the way.
       let callback = 'no /api/auth/oidc/callback response was observed';
       const failures: string[] = [];
       penpot.on('response', (res) => {
@@ -112,7 +115,7 @@ describeApp('penpot', (app) => {
       // the same call, so nothing asks anyone to check an inbox they do not have.
       // On a rerun against an install that already has the account, Penpot skips
       // this step and goes straight to the dashboard.
-      if (penpot.url().includes('/auth/register/validate')) {
+      if (penpot.url().includes('auth-register-validate')) {
         await expect(penpot.getByRole('heading', { name: /your name/i })).toBeVisible({
           timeout: 30_000,
         });
@@ -121,8 +124,8 @@ describeApp('penpot', (app) => {
 
       // Penpot created the account from the provider's claims (matched by
       // email) and landed the browser on the dashboard rather than back on the
-      // login page.
-      await expect(penpot).toHaveURL(/#\/dashboard/, { timeout: 60_000 });
+      // login page. The dashboard is the `dashboard-recent` screen.
+      await expect(penpot).toHaveURL(/screen=dashboard-recent/, { timeout: 60_000 });
 
       // The login affordance is gone: the session is Penpot's own now.
       await expect(penpot.getByText(PROVIDER_LABEL)).toHaveCount(0);
@@ -160,9 +163,9 @@ describeApp('penpot', (app) => {
 
 /**
  * Drive Penpot's unauthenticated UI to the OIDC redirect. An unauthenticated
- * visit lands on `#/auth/login`, whose provider button starts the
- * authorization-code flow at the issuer. Penpot's bundle is large, so wait
- * generously before clicking.
+ * visit lands on the login screen (`?screen=auth-login`), whose provider
+ * button starts the authorization-code flow at the issuer. Penpot's bundle
+ * is large, so wait generously before clicking.
  */
 async function launchOidcFlow(penpot: Page): Promise<void> {
   const providerButton = penpot.getByText(PROVIDER_LABEL);

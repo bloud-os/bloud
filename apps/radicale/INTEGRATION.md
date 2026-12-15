@@ -8,7 +8,7 @@ phone rather than by a browser. Bloud installs it as one container, generates
 its INI configuration, and wires authentication to the Bloud identity
 provider (Authentik) through the LDAP outpost.
 
-- Image: `ghcr.io/kozea/radicale:3.8.3` (pinned)
+- Image: `ghcr.io/kozea/radicale:3.9.3` (pinned)
 - SSO strategy: `ldap`
 - Public URL: `http://radicale.localhost:8080` (app subdomain on the Bloud
   base domain; `localhost:5232` direct for debugging)
@@ -373,15 +373,18 @@ key only when the consumer required it.
 
 ## Image provenance
 
-`docker.io/bleala/pimsync` at index digest
-`sha256:0a92e4a733a101daf8ccd141e84894908791f831f7b7b7f067e357bcee48171b`.
+`docker.io/bleala/pimsync:1.0.12` at index digest
+`sha256:37d6bd1755443bd4b94f641d3e2656898691093732e92c387adc63daefce1a7b`.
 
 Upstream [`pimsync`](https://pimsync.whynothugo.nl/) publishes no container
 image. This is [Bleala/Pimsync-DOCKERIZED](https://github.com/Bleala/Pimsync-DOCKERIZED)
-release `1.0.9`, which packages upstream pimsync `0.6.0`. The wrapper is
-multi-arch (`amd64`, `arm64`) and cosign-signed upstream.
+release `1.0.12`, which packages upstream pimsync `0.7.2`. The wrapper is
+multi-arch (`amd64`, `arm64`) and cosign-signed upstream. pimsync 0.7.0
+renamed the `auth` block to `credentials`; Bloud's rendered config carries
+inline `username`/`password` and uses no credential block, so the rename
+needs no change here.
 
-It is pinned by digest rather than by tag for the usual reason, and one that is
+It is pinned by tag and by digest for the usual reason, and one that is
 specific here: the tag tracks a wrapper release, and a wrapper release can move
 underneath us while the packaged pimsync version stays the same. The digest
 fixes both at once.

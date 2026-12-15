@@ -54,9 +54,9 @@ provides:
 
 containers:
   - name: apps-navidrome-mcp
-    # Navidrome MCP 2.6.0. Pinned by digest as well as by tag: the tag carries the
+    # Navidrome MCP 3.1.0. Pinned by digest as well as by tag: the tag carries the
     # intent and the digest carries the evidence. Multi-arch (amd64 and arm64).
-    image: ghcr.io/blakeem/navidrome-mcp:2.6.0@sha256:c1b7bc97e1c12cd6888ce66a01682d0958df8ee48624941448f9e4ea0ddc0f8b
+    image: ghcr.io/blakeem/navidrome-mcp:3.1.0@sha256:fcca3b5a98f3a5183654a78146dcffd13cdd0fd1128b6694e9b6e0f6d84ebab3
     network: apps-net
     restartPolicy: always
     environment:
