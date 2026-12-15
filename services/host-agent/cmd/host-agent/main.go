@@ -25,6 +25,7 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
 	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
 	"github.com/bloud-os/bloud/services/host-agent/internal/inference"
+	"github.com/bloud-os/bloud/services/host-agent/internal/netutil"
 	"github.com/bloud-os/bloud/services/host-agent/internal/podman"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/bloud-os/bloud/services/host-agent/internal/system"
@@ -60,6 +61,11 @@ func main() {
 func runServer() {
 	logger := setupLogging()
 	logger.Info("starting Bloud host agent")
+
+	// The rootless network backend decides whether container network
+	// calls are reliable. A buggy pasta surfaces as mystery timeouts
+	// months after install, so say so at startup instead.
+	netutil.CheckRootlessNetwork(logger)
 
 	// The signal context is created before the first convergence pass is waited
 	// on: a Ctrl-C during a slow boot has to stop the wait instead of being

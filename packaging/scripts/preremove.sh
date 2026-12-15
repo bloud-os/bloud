@@ -14,6 +14,11 @@ remove | purge)
 		runuser -u bloud -- env XDG_RUNTIME_DIR="/run/user/$uid" \
 			systemctl --user disable --now "$BLOUD_UNIT" >/dev/null 2>&1 || true
 	fi
+	# Put the distro pasta back when bloud replaced it, so the distro
+	# package cleans up cleanly.
+	if [ -x /usr/lib/bloud/pasta-backend.sh ]; then
+		/usr/lib/bloud/pasta-backend.sh restore || true
+	fi
 	;;
 esac
 

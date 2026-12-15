@@ -12,7 +12,7 @@
 #     debian:trixie \
 #     /bin/sh /scripts/verify-deps.sh "/deb/$(ls dist | grep '\.deb$')"
 #
-# Four checks that a rendered control file cannot make on its own:
+# Checks that a rendered control file cannot make on its own:
 #
 #   1. every declared dependency exists in the release archive, so a typo or a
 #      package that is not in Debian fails here instead of on a user's box
@@ -20,6 +20,8 @@
 #   3. apt resolves the whole set and its install plan pulls podman
 #   4. dpkg reads the relationships, so `dpkg -i` on a system without them
 #      reports podman and the rest as unmet
+#   5. the bundled pasta backend is at or above the fixed minimum that
+#      carries the bugs.passt.top#226 fix (see packaging/pasta/README.md)
 set -eu
 
 DEB="${1:?usage: verify-deps.sh /path/to/bloud_<version>_<arch>.deb}"
@@ -124,5 +126,23 @@ else
 		fail "dpkg -i failed for a reason other than unmet dependencies"
 	fi
 fi
+
+printf '\n== 6. the bundled pasta backend is at or above the fixed minimum ==\n'
+PASTA_MINIMUM="0.0~git20261204.a39d958-1"
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+dpkg-deb -x "$DEB" "$tmp/root"
+bundled="$tmp/root/usr/lib/bloud/pasta"
+if [ ! -f "$bundled" ]; then
+	fail "the package does not carry the bundled pasta backend at /usr/lib/bloud/pasta"
+fi
+version="$("$bundled" --version 2>/dev/null | head -1 | sed 's/^pasta //')"
+if [ -z "$version" ]; then
+	fail "the bundled pasta backend prints no version; this container cannot execute it"
+fi
+if ! dpkg --compare-versions "$version" ge "$PASTA_MINIMUM"; then
+	fail "bundled pasta $version is below the fixed minimum $PASTA_MINIMUM"
+fi
+ok "bundled pasta $version satisfies >= $PASTA_MINIMUM (bugs.passt.top#226 fix)"
 
 printf '\nPASS: %s declares the runtime dependency model\n' "$(basename "$DEB")"

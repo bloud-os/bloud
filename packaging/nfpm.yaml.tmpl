@@ -64,6 +64,22 @@ contents:
     dst: /usr/lib/bloud/host-agent
     file_info:
       mode: 0755
+  # The fixed rootless network backend, staged by `bloud package` from the
+  # pinned Debian package in packaging/pasta/. postinstall puts it in
+  # podman's path only when the distro pasta is below the fixed minimum.
+  # See packaging/pasta/README.md.
+  - src: ./dist/payload/pasta
+    dst: /usr/lib/bloud/pasta
+    file_info:
+      mode: 0755
+  - src: ./dist/payload/pasta-copyright
+    dst: /usr/share/doc/bloud/pasta-copyright
+    file_info:
+      mode: 0644
+  - src: ./packaging/scripts/pasta-backend.sh
+    dst: /usr/lib/bloud/pasta-backend.sh
+    file_info:
+      mode: 0755
   - src: ./dist/payload/web
     dst: /usr/lib/bloud/web
   - src: ./dist/payload/apps
