@@ -8,7 +8,7 @@
 // factory, which each app package registers from its own init() (see
 // apps/<name>/registration.go); the registry instantiates them lazily on first
 // lookup. This file wires only the system configurators (Traefik, Authentik
-// server), which are always needed and runtime-dependent.
+// server, and the bloud-mcp bearer mint), which are always needed.
 //
 // Adding an app therefore touches apps/registry.go only: never this file.
 package appconfig
@@ -21,6 +21,7 @@ import (
 
 	"github.com/bloud-os/bloud/apps"
 	"github.com/bloud-os/bloud/apps/authentik"
+	"github.com/bloud-os/bloud/apps/bloud-mcp"
 	"github.com/bloud-os/bloud/pkg/appasset"
 	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/pkg/configurator"
@@ -59,6 +60,12 @@ func RegisterSystem(
 			cfg.DataDir,
 			cfg.TrustedProxyNets,
 		), nil
+	})
+
+	// bloud-mcp is a system app too, but it needs no runtime: its configurator
+	// only mints the bearer the /mcp listener validates.
+	configurator.RegisterFactory("bloud-mcp", func(deps configurator.Deps) (configurator.NodeLifecycle, error) {
+		return bloudmcp.NewConfigurator(deps), nil
 	})
 
 	configurator.RegisterFactory("apps-authentik-server", func(deps configurator.Deps) (configurator.NodeLifecycle, error) {

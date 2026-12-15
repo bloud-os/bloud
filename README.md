@@ -69,6 +69,10 @@ flowchart TD
         c_authentik_ldap --> c_authentik_server
     end
 
+    subgraph app_bloud_mcp["Bloud MCP (system)"]
+        c_bloud_mcp["bloud-mcp"]
+    end
+
     subgraph app_traefik["Traefik (system)"]
         c_traefik["traefik"]
     end
@@ -391,7 +395,7 @@ removal.
 - **Terminus**: Server for TRMNL e-ink desk displays, so the screens refresh from this instance
 - **Vaultwarden**: Lightweight, Bitwarden-compatible password manager
 
-Plus the system apps: **Authentik** (security) and **Traefik** (network).
+Plus the system apps: **Authentik** (security), **Bloud MCP** (infrastructure), and **Traefik** (network).
 <!-- END GENERATED CATALOG LIST -->
 
 The media stack is where this shows up most. Sonarr, Radarr, Lidarr, Prowlarr, qBittorrent, and

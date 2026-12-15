@@ -337,7 +337,7 @@ func validateProvides(app *App) error {
 		if err != nil {
 			return err
 		}
-		if err := validateContractValues(name, contract, offer, resolvedPort); err != nil {
+		if err := validateContractValues(name, contract, offer, resolvedPort, len(app.Containers) > 0); err != nil {
 			return err
 		}
 	}
@@ -475,7 +475,7 @@ func validateClientAccess(name string, offer ContractProvides) error {
 // against its contract: that each required one has exactly one declared
 // source, that a value concatenated onto an address is an absolute path, and
 // that every `operatorValues` entry changes what a remote install asks for.
-func validateContractValues(name string, contract Contract, offer ContractProvides, port int) error {
+func validateContractValues(name string, contract Contract, offer ContractProvides, port int, hasContainers bool) error {
 	for _, runtimeKey := range offer.RuntimeValues {
 		if runtimeKey == "" || strings.ContainsAny(runtimeKey, " \t\n") {
 			return fmt.Errorf("provides.%s.runtimeValues entries must be single non-empty names (got %q)", name, runtimeKey)
@@ -507,10 +507,19 @@ func validateContractValues(name string, contract Contract, offer ContractProvid
 			return err
 		}
 	}
-	if port <= 0 && len(offer.Values) > 0 {
+	// The port rule exists so a consumer can dial the app's own address. A
+	// container-less app has none: its endpoint is host-agent's listener, so
+	// the declared values need no port of their own (the bloud-mcp shape).
+	if needsOwnPort(port, len(offer.Values) > 0, hasContainers) {
 		return fmt.Errorf("provides.%s declares values that are resolved against the app's address, so the app needs a port", name)
 	}
 	return nil
+}
+
+// needsOwnPort reports whether an offer's values must resolve against an
+// address the app owns. Only a container app has one.
+func needsOwnPort(port int, hasValues, hasContainers bool) bool {
+	return port <= 0 && hasValues && hasContainers
 }
 
 // validateOperatorValues holds every `operatorValues` entry to the one shape

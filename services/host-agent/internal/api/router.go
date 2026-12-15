@@ -212,6 +212,11 @@ func NewRouter(
 
 	mods.registerRoutes(r)
 
+	// The MCP endpoint is outside the /api subtree and outside the operator
+	// middleware: its credential is the bearer the bloud-mcp app publishes,
+	// and it is not on the public Traefik origin.
+	NewMCPRouter(mods.mcp, r)
+
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
 		respondError(w, http.StatusNotFound, "not found")
 	})
@@ -245,6 +250,10 @@ type routerModules struct {
 	// against the instance's inference endpoint. It is read-only in this
 	// version, and it reads the endpoint pool, the app store, and the catalog.
 	chat *chatModule
+	// mcp is the Bloud-native MCP endpoint on host-agent's own listener, gated
+	// on the bearer the bloud-mcp app publishes. It is read-only in this
+	// version, and it reads the catalog, the app store, and the endpoint pool.
+	mcp *mcpModule
 
 	requestTimeout func(http.Handler) http.Handler
 	// chatTimeout bounds the chat route, which runs an agent loop that makes
@@ -347,6 +356,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
 			deps.appStore, deps.catalogCache, deps.chatStore, chatLogs, logger),
+		mcp: newMCPModule(deps, cfg),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,
@@ -358,63 +368,6 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		// agent loop makes several model calls. Five minutes is a ceiling, not a
 		// target; a healthy reply lands in seconds.
 		chatTimeout: middleware.Timeout(5 * time.Minute),
-	}
-}
-
-// catalogLaunchPaths indexes each app's SSO launch path by catalog id, so the
-// home payload can hand the dashboard the right entry URL per app.
-func catalogLaunchPaths(cache catalog.CacheInterface) func() map[string]string {
-	return func() map[string]string {
-		paths := make(map[string]string)
-		if catalogApps, err := cache.GetAll(); err == nil {
-			for _, ca := range catalogApps {
-				if ca.SSO.LaunchPath != "" {
-					paths[ca.CatalogID] = ca.SSO.LaunchPath
-				}
-			}
-		}
-		return paths
-	}
-}
-
-// catalogHeadlessSet indexes the catalog ids of apps declared headless, so the
-// home payload can carry the flag without the frontend knowing where it comes
-// from. A missing catalog yields an empty set: nothing is hidden.
-func catalogHeadlessSet(cache catalog.CacheInterface) func() map[string]bool {
-	return func() map[string]bool {
-		headless := make(map[string]bool)
-		if cache == nil {
-			return headless
-		}
-		if catalogApps, err := cache.GetAll(); err == nil {
-			for _, ca := range catalogApps {
-				if ca.Headless {
-					headless[ca.CatalogID] = true
-				}
-			}
-		}
-		return headless
-	}
-}
-
-// catalogClientAccessSet indexes the catalog ids of apps that publish a
-// clientAccess credential, so the home payload can carry the flag and the
-// dashboard's right-click menu can offer the reveal surface only where it is
-// declared. A missing catalog yields an empty set: nothing is offered.
-func catalogClientAccessSet(cache catalog.CacheInterface) func() map[string]bool {
-	return func() map[string]bool {
-		set := make(map[string]bool)
-		if cache == nil {
-			return set
-		}
-		if catalogApps, err := cache.GetAll(); err == nil {
-			for _, ca := range catalogApps {
-				if ca.HasClientAccess() {
-					set[ca.CatalogID] = true
-				}
-			}
-		}
-		return set
 	}
 }
 
