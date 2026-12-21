@@ -34,10 +34,10 @@ func newMCPProviderServer(t *testing.T, token, toolName string) *httptest.Server
 			A string `json:"a"`
 		}, error) {
 			return &mcp.CallToolResult{
-				Content: []mcp.Content{&mcp.TextContent{Text: "answer: " + in.Q}},
-			}, struct {
-				A string `json:"a"`
-			}{A: "ok"}, nil
+					Content: []mcp.Content{&mcp.TextContent{Text: "answer: " + in.Q}},
+				}, struct {
+					A string `json:"a"`
+				}{A: "ok"}, nil
 		})
 	handler := mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return server }, nil)
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
