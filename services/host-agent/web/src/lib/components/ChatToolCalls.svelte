@@ -34,6 +34,13 @@
 				return 'Working…';
 		}
 	}
+
+	// humanize turns a provider's snake_case tool name into words for the chip;
+	// the raw name rides in the title attribute for anyone who needs it.
+	function humanize(name: string): string {
+		const words = name.replace(/_/g, ' ').trim();
+		return words.charAt(0).toUpperCase() + words.slice(1);
+	}
 </script>
 
 <div class="tool-calls" aria-label="Tool activity">
@@ -41,7 +48,7 @@
 		<div class="tool-call">
 			{#if tc.app}
 				<AppIcon appName={tc.app} displayName={tc.display} size="sm" />
-				<span>{tc.display || tc.app} · {tc.tool || tc.name}</span>
+				<span title={tc.tool}>{tc.display || tc.app} · {humanize(tc.tool || tc.name)}</span>
 			{:else}
 				<span class="pulse" aria-hidden="true"></span>
 				<span>{toolLabel(tc.name)}</span>
@@ -66,7 +73,9 @@
 		padding: 2px var(--space-sm) 2px 2px;
 		border-radius: var(--radius-lg);
 		border: 1px solid var(--color-border);
-		background: var(--color-bg-subtle);
+		/* Outline only: the answer bubble carries the fill, and a chip that
+		   matched it would flatten the transcript's hierarchy. */
+		background: transparent;
 		color: var(--color-text-secondary);
 		font-size: 0.8125rem;
 	}
