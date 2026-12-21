@@ -183,6 +183,51 @@ func TestConverge_AddExternalAppIntent_RecordsRowInDrain(t *testing.T) {
 	assert.Equal(t, "http://radarr.local", app.URL)
 }
 
+// TestConverge_InstallIntent_AppAddedAfterStartup_RecordsRow is the
+// regression test for the planner graph going stale. The planner's AppGraph
+// is built once from disk at startup, while the catalog cache is refreshed by
+// refresh-catalog, so an app added after startup lives in the cache and not in
+// the graph. The drain is the only row writer now, so it has to plan against
+// the cache: otherwise an install intent for a catalog entry added after
+// startup is dropped silently and the app never leaves "installing". The
+// integration tier caught this (TestCatalogUpdate_* timed out on a fixture
+// installed after the process had started).
+func TestConverge_InstallIntent_AppAddedAfterStartup_RecordsRow(t *testing.T) {
+	g := graph.New(graph.NewMapRepository())
+	appStore := NewFakeAppStore()
+	catalogCache := NewFakeCatalogCache()
+
+	// The real planner graph, built from the startup catalog. "latecomer"
+	// is not in it: it arrives later through the catalog refresh.
+	planGraph := catalog.NewGraph([]*catalog.App{
+		{CatalogID: "early", DisplayName: "Early", Version: "1.0.0", Port: 8095},
+	})
+
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", mock.Anything).Return(nil).Maybe()
+
+	orch := NewOrchestrator(
+		g,
+		registry,
+		catalogCache,
+		"/tmp/bloud-test",
+		newTestLogger(),
+		OrchestratorConfig{Stores: StoresConfig{AppStore: appStore}, CatalogGraph: planGraph},
+	)
+
+	// The refresh-catalog landing after startup: the cache now holds an app
+	// the planner graph has never seen.
+	catalogCache.AddApp(&catalog.App{CatalogID: "latecomer", DisplayName: "Latecomer", Version: "1.0.0", Port: 8096})
+
+	orch.converge(context.Background(), []Intent{NewInstallAppIntent("latecomer")})
+
+	app, err := appStore.GetByCatalogID("latecomer")
+	require.NoError(t, err)
+	require.NotNil(t, app, "the drain records the row for an app the startup graph never saw")
+	assert.Equal(t, "Latecomer", app.DisplayName)
+	assert.Equal(t, store.AppStatusRunning, app.Status, "the pass drives the node and the projection flushes it")
+}
+
 // ---- The race test: submissions during a running pass ----
 
 // blockingConfigurator holds its node in PreStart until the test releases it,

@@ -378,6 +378,13 @@ func (o *Orchestrator) converge(ctx context.Context, intents []Intent) {
 	start := time.Now()
 	pendingClearData := make(map[string]bool)
 
+	// The planner graph is a view of the catalog, and the catalog moves
+	// without telling the engine: a refresh-catalog adds apps the startup
+	// build never saw. Sync the definitions from the cache before the drain
+	// plans, so an install intent for a freshly added app plans against the
+	// catalog the instance actually serves.
+	o.syncCatalogGraph()
+
 	if len(intents) > 0 {
 		o.applyIntents(intents, pendingClearData)
 		o.recordActivity("drain_complete", fmt.Sprintf("%d", len(intents)))
@@ -387,6 +394,24 @@ func (o *Orchestrator) converge(ctx context.Context, intents []Intent) {
 	now := time.Now()
 	o.lastConverged.Store(&now)
 	o.recordActivity("converge_complete", fmt.Sprintf("%s, %s", intentCount(len(intents)), time.Since(start).Round(time.Millisecond)))
+}
+
+// syncCatalogGraph refreshes the planner graph's app definitions from the
+// catalog cache. The graph is built once from disk at startup, but the cache
+// is refreshed from disk on every refresh-catalog, so without this a plan
+// would run against a snapshot older than the catalog the API serves, and an
+// app added after startup could never be planned. A failed read leaves the
+// graph as it is: the next pass syncs again.
+func (o *Orchestrator) syncCatalogGraph() {
+	if o.catalogGraph == nil || o.catalog == nil {
+		return
+	}
+	apps, err := o.catalog.GetAll()
+	if err != nil {
+		o.logger.Warn("catalog graph sync: failed to read the catalog cache", "error", err)
+		return
+	}
+	o.catalogGraph.SyncApps(apps)
 }
 
 // intentCount words a batch size for the activity feed. The feed is the one
