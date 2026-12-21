@@ -4,16 +4,21 @@
 	// external agent dials, and the credential it authenticates with.
 	//
 	// The endpoint is host-agent's own listener, so it is not a routed app and
-	// draws no tile; the chat page hosts the panel instead. The bearer itself
-	// is rendered by ClientAccessPanel, entirely from the descriptor the
-	// client-credentials endpoint returns, so this file holds no per-app logic.
+	// draws no tile; the chat page hosts the panel below the composer instead.
+	// It is a collapsed card by default, so it never pushes the conversation,
+	// and the body scrolls inside its own cap when it is open on a short screen.
+	// The bearer itself is rendered by ClientAccessPanel, entirely from the
+	// descriptor the client-credentials endpoint returns, so this file holds no
+	// per-app logic.
 	import ClientAccessPanel from './ClientAccessPanel.svelte';
+	import Icon from './Icon.svelte';
 	import { fetchPublicURL } from '$lib/clients/settingsClient';
 	import { isAdmin, select } from '$lib/store';
 	import { mcpEndpointURL } from '$lib/utils/mcpEndpoint';
 
 	const admin = select(isAdmin);
 
+	let open = $state(false);
 	let mcpURL = $state('');
 	let urlCopied = $state(false);
 
@@ -39,42 +44,83 @@
 </script>
 
 {#if admin.current}
-	<details class="connect">
-		<summary>Connect an agent</summary>
-		<div class="connect-body">
-			<p>
-				Bloud serves a read-only MCP endpoint on its own listener. An agent on the
-				Bloud machine, or on a network allowed to reach it, can ask what is installed,
-				what is degraded, and how the apps are wired. It cannot change anything. The
-				copied address is the loopback form: on another machine, replace localhost
-				with the Bloud machine's address.
-			</p>
-			{#if mcpURL}
-				<div class="connect-url">
-					<code>{mcpURL}</code>
-					<button type="button" class="ghost" onclick={() => void copyURL()}>
-						{urlCopied ? 'Copied' : 'Copy'}
-					</button>
-				</div>
-			{/if}
-			<ClientAccessPanel appName="bloud-mcp" />
-		</div>
-	</details>
+	<section class="connect">
+		<button
+			class="connect-toggle"
+			type="button"
+			aria-expanded={open}
+			aria-controls="connect-agent-body"
+			onclick={() => (open = !open)}
+		>
+			<span class="connect-title">Connect an agent</span>
+			<span class="chevron" class:open>
+				<Icon name="chevron-left" size={16} />
+			</span>
+		</button>
+
+		{#if open}
+			<div class="connect-body" id="connect-agent-body">
+				<p>
+					Bloud serves a read-only MCP endpoint on its own listener. An agent on the
+					Bloud machine, or on a network allowed to reach it, can ask what is installed,
+					what is degraded, and how the apps are wired. It cannot change anything. The
+					copied address is the loopback form: on another machine, replace localhost
+					with the Bloud machine's address.
+				</p>
+				{#if mcpURL}
+					<div class="connect-url">
+						<code>{mcpURL}</code>
+						<button type="button" class="copy-btn" onclick={() => void copyURL()}>
+							{urlCopied ? 'Copied' : 'Copy'}
+						</button>
+					</div>
+				{/if}
+				<ClientAccessPanel appName="bloud-mcp" />
+			</div>
+		{/if}
+	</section>
 {/if}
 
 <style>
 	.connect {
 		border: 1px solid var(--color-border);
-		border-radius: var(--radius-md);
-		background: var(--color-bg-subtle);
+		border-radius: var(--radius-lg);
+		background: var(--color-bg-elevated);
+		overflow: hidden;
 	}
 
-	.connect summary {
-		cursor: pointer;
-		padding: var(--space-xs) var(--space-md);
-		font-size: 0.875rem;
+	.connect-toggle {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: var(--space-sm);
+		width: 100%;
+		padding: var(--space-sm) var(--space-md);
+		border: none;
+		background: transparent;
 		color: var(--color-text-secondary);
-		user-select: none;
+		font-family: var(--font-sans);
+		font-size: 0.875rem;
+		cursor: pointer;
+		transition: color 0.15s ease;
+	}
+
+	.connect-toggle:hover {
+		color: var(--color-text);
+	}
+
+	.chevron {
+		display: inline-flex;
+		color: var(--color-text-muted);
+		transition: transform 0.15s ease;
+		/* The set carries one chevron and points it left. Rotated, it is the
+		   accordion glyph: down while the card is closed, up while it stands
+		   open. */
+		transform: rotate(-90deg);
+	}
+
+	.chevron.open {
+		transform: rotate(90deg);
 	}
 
 	.connect-body {
@@ -82,9 +128,8 @@
 		display: flex;
 		flex-direction: column;
 		gap: var(--space-sm);
-		/* The open panel is the one block tall enough to push the composer off a
-		   phone screen, so it scrolls inside its own cap and the composer stays
-		   pinned at every width. */
+		/* The open panel is the one block tall enough to crowd a phone screen,
+		   so it scrolls inside its own cap and the composer stays pinned. */
 		max-height: 40dvh;
 		overflow-y: auto;
 	}
@@ -104,6 +149,7 @@
 
 	.connect-url code {
 		flex: 1;
+		min-width: 0;
 		padding: var(--space-xs) var(--space-sm);
 		border-radius: var(--radius-sm);
 		background: color-mix(in srgb, var(--color-text) 6%, transparent);
@@ -113,7 +159,8 @@
 		white-space: nowrap;
 	}
 
-	.ghost {
+	.copy-btn {
+		flex-shrink: 0;
 		padding: var(--space-xs) var(--space-md);
 		border-radius: var(--radius-md);
 		border: 1px solid var(--color-border);
@@ -123,7 +170,7 @@
 		font-size: 0.875rem;
 	}
 
-	.ghost:not(:disabled):hover {
+	.copy-btn:hover {
 		color: var(--color-text);
 		border-color: var(--color-border-strong);
 	}

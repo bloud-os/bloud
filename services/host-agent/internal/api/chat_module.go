@@ -57,13 +57,15 @@ func NewChatModule(
 }
 
 // NewChatRouter registers the chat and session routes. The chat route streams;
-// the session routes are plain JSON.
+// the session routes are plain JSON, except regenerate, which streams the same
+// events as the chat route.
 func NewChatRouter(mod *chatModule, r chi.Router) {
 	r.Post("/chat", mod.ChatHandler())
 	r.Get("/chat/sessions", mod.ListSessionsHandler())
 	r.Post("/chat/sessions", mod.CreateSessionHandler())
 	r.Get("/chat/sessions/{id}", mod.GetSessionHandler())
 	r.Delete("/chat/sessions/{id}", mod.DeleteSessionHandler())
+	r.Post("/chat/sessions/{id}/regenerate", mod.RegenerateHandler())
 }
 
 // chatRequest is the body the dashboard posts: the session to continue and the
@@ -144,30 +146,101 @@ func (m *chatModule) ChatHandler() http.HandlerFunc {
 			return
 		}
 		writeSSEEvent(w, map[string]string{"type": "session", "id": sess.ID})
-
-		ep, sel, ok := m.ai.Resolve(endpoints.ContractInference)
-		if !ok {
-			writeSSEEvent(w, map[string]string{"type": "error", "message": "no AI provider is configured for inference; add an endpoint and point the inference capability at it under Settings, then AI"})
-			return
-		}
-
-		tools, mcpMeta := m.toolSet(r.Context())
-		client := agent.NewClient(chatBaseURL(ep.BaseURL), m.ai.APIKey(ep.ID), chatModel(ep, sel), tools)
-		reply, err := client.RunStream(r.Context(), chatSystemPrompt, toAgentMessages(history),
-			func(text string) { writeSSEEvent(w, map[string]string{"type": "delta", "text": text}) },
-			func(name string) { writeSSEEvent(w, toolEvent(name, mcpMeta)) },
-		)
-		if err != nil {
-			m.logger.Warn("chat: agent run failed", "error", err)
-			writeSSEEvent(w, map[string]string{"type": "error", "message": "the model endpoint failed: " + err.Error()})
-			return
-		}
-		if _, err := m.chat.AddMessage(sess.ID, "assistant", reply); err != nil {
-			m.logger.Warn("chat: could not save the reply", "error", err)
-		}
-		_ = m.chat.Touch(sess.ID)
-		writeSSEEvent(w, map[string]string{"type": "done"})
+		m.streamTurn(w, r, sess, history)
 	}
+}
+
+// RegenerateHandler re-answers the last turn of a session. It deletes the
+// trailing assistant message, then streams the same events the chat route sends
+// for a fresh answer to the user message that preceded it. The session id is
+// unchanged, so a client that just re-reads the stream sees the same shape as
+// a new turn.
+func (m *chatModule) RegenerateHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		id := chi.URLParam(r, "id")
+		sess, err := m.chat.GetSession(id)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "could not read session")
+			return
+		}
+		if sess == nil {
+			respondError(w, http.StatusNotFound, "no such session")
+			return
+		}
+
+		messages, err := m.chat.GetMessages(id)
+		if err != nil {
+			respondError(w, http.StatusInternalServerError, "could not read messages")
+			return
+		}
+		last := lastAssistantMessage(messages)
+		if last == nil {
+			respondError(w, http.StatusConflict, "this session has no assistant answer to regenerate")
+			return
+		}
+		if err := m.chat.DeleteMessage(last.ID); err != nil {
+			respondError(w, http.StatusInternalServerError, "could not remove the previous answer")
+			return
+		}
+
+		// The history without the deleted answer. The turn it answered is the
+		// last message that is left, and the agent path answers it again.
+		history := make([]*store.ChatMessage, 0, len(messages))
+		for _, msg := range messages {
+			if msg.ID != last.ID {
+				history = append(history, msg)
+			}
+		}
+
+		if !setSSEHeaders(w) {
+			respondError(w, http.StatusInternalServerError, "streaming unsupported")
+			return
+		}
+		writeSSEEvent(w, map[string]string{"type": "session", "id": sess.ID})
+		m.streamTurn(w, r, sess, history)
+	}
+}
+
+// lastAssistantMessage returns the newest assistant message of a session, or
+// nil when the session holds none. Messages arrive in insertion order.
+func lastAssistantMessage(messages []*store.ChatMessage) *store.ChatMessage {
+	var last *store.ChatMessage
+	for _, msg := range messages {
+		if msg.Role == "assistant" {
+			last = msg
+		}
+	}
+	return last
+}
+
+// streamTurn runs one agent turn over the stored history and streams it: a tool
+// event per call, delta events as the answer generates, then done, or one error
+// event when the turn cannot finish. The reply is persisted to the session when
+// the model answers. The caller has set the SSE headers and written the session
+// event; both the chat route and the regenerate route reach this.
+func (m *chatModule) streamTurn(w http.ResponseWriter, r *http.Request, sess *store.ChatSession, history []*store.ChatMessage) {
+	ep, sel, ok := m.ai.Resolve(endpoints.ContractInference)
+	if !ok {
+		writeSSEEvent(w, map[string]string{"type": "error", "message": "no AI provider is configured for inference; add an endpoint and point the inference capability at it under Settings, then AI"})
+		return
+	}
+
+	tools, mcpMeta := m.toolSet(r.Context())
+	client := agent.NewClient(chatBaseURL(ep.BaseURL), m.ai.APIKey(ep.ID), chatModel(ep, sel), tools)
+	reply, err := client.RunStream(r.Context(), chatSystemPrompt, toAgentMessages(history),
+		func(text string) { writeSSEEvent(w, map[string]string{"type": "delta", "text": text}) },
+		func(name string) { writeSSEEvent(w, toolEvent(name, mcpMeta)) },
+	)
+	if err != nil {
+		m.logger.Warn("chat: agent run failed", "error", err)
+		writeSSEEvent(w, map[string]string{"type": "error", "message": "the model endpoint failed: " + err.Error()})
+		return
+	}
+	if _, err := m.chat.AddMessage(sess.ID, "assistant", reply); err != nil {
+		m.logger.Warn("chat: could not save the reply", "error", err)
+	}
+	_ = m.chat.Touch(sess.ID)
+	writeSSEEvent(w, map[string]string{"type": "done"})
 }
 
 // saveUserTurn saves the user message to the session and titles a session

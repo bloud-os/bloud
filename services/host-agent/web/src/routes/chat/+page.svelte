@@ -8,19 +8,41 @@
 		type ChatMessage,
 		type ChatSession
 	} from '$lib/clients/chatClient';
-	import ChatToolCalls from '$lib/components/ChatToolCalls.svelte';
+	import ChatComposer from '$lib/components/ChatComposer.svelte';
+	import ChatSessions from '$lib/components/ChatSessions.svelte';
+	import ChatTranscript from '$lib/components/ChatTranscript.svelte';
+	import Icon from '$lib/components/Icon.svelte';
 	import McpConnectionPanel from '$lib/components/McpConnectionPanel.svelte';
-	import { renderMarkdown } from '$lib/utils/markdown';
 
 	// The transcript is the current session's messages. Sessions live on the
-	// server; switching loads one, and a reload keeps the thread.
+	// server; the sessions column lists them, switching loads one, and a reload
+	// keeps the thread. The page owns the sessions and the turn machinery; the
+	// transcript, the composer, and the sessions column own their own surfaces.
 	let messages = $state<ChatMessage[]>([]);
 	let sessions = $state<ChatSession[]>([]);
 	let currentId = $state('');
-	let input = $state('');
 	let pending = $state(false);
 	let error = $state<string | null>(null);
-	let transcriptEl = $state<HTMLElement | null>(null);
+
+	// The sessions column stands only when the operator opened it; below the
+	// breakpoint the same handle opens the drawer instead, and `isNarrow` says
+	// which of the two the handle means. The breakpoint matches the layout's.
+	let sessionsVisible = $state(false);
+	let sessionsOpen = $state(false);
+	let isNarrow = $state(false);
+
+	const conversationsHidden = $derived(isNarrow ? !sessionsOpen : !sessionsVisible);
+
+	function toggleSessions() {
+		if (isNarrow) sessionsOpen = !sessionsOpen;
+		else sessionsVisible = !sessionsVisible;
+	}
+
+	// The message index carrying the "Copied" badge, or -1 for none. One badge
+	// at a time: copying another answer retires this one, and a new turn or a
+	// session switch clears it. The page holds the value so the badge never
+	// needs a timer to retire itself.
+	let copiedIndex = $state(-1);
 
 	// The in-flight answer and the tool calls of the current turn. Each call
 	// carries the app identity an MCP-sourced tool reports, so the transcript
@@ -30,6 +52,14 @@
 		{ id: number; name: string; app?: string; display?: string; tool?: string }[]
 	>([]);
 	let toolSeq = 0;
+
+	// The live request, so the stop control can abort it. Plain state, not
+	// runes: the template never reads it, only the handlers do.
+	let controller: AbortController | null = null;
+
+	const currentTitle = $derived(
+		sessions.find((s) => s.id === currentId)?.title || 'New chat'
+	);
 
 	function errorMessage(e: unknown): string {
 		if (e && typeof e === 'object' && 'message' in e) {
@@ -49,6 +79,7 @@
 	async function switchSession(id: string) {
 		currentId = id;
 		streamText = '';
+		copiedIndex = -1;
 		if (!id) {
 			messages = [];
 			return;
@@ -61,15 +92,20 @@
 		}
 	}
 
-	async function removeCurrent() {
-		if (!currentId) return;
+	function newChat() {
+		sessionsOpen = false;
+		void switchSession('');
+	}
+
+	async function removeSession(id: string) {
 		try {
-			await deleteSession(currentId);
+			await deleteSession(id);
 		} catch (e) {
 			error = errorMessage(e);
+			return;
 		}
 		await refreshSessions();
-		await switchSession('');
+		if (id === currentId) await switchSession('');
 	}
 
 	// finishStream commits the streamed answer and refreshes the session list.
@@ -80,9 +116,9 @@
 		void refreshSessions();
 	}
 
-	// adoptSession makes the picker follow the session the server just minted.
-	// Until the list catches up the select has no option for its value and
-	// paints blank, so an unknown id refreshes the list at once.
+	// adoptSession makes the sessions column follow the session the server just
+	// minted. Until the list catches up it has no row for the id and paints
+	// nothing active, so an unknown id refreshes the list at once.
 	function adoptSession(id: string) {
 		currentId = id;
 		if (!sessions.some((s) => s.id === id)) void refreshSessions();
@@ -158,20 +194,23 @@
 		}
 	}
 
-	async function send() {
-		const text = input.trim();
-		if (!text || pending) return;
-		input = '';
+	// streamTurn carries one turn to its end: the request is live until the
+	// stream closes, the stop control can abort it, and an abort keeps whatever
+	// already arrived as the answer. Both the send and the regenerate paths
+	// run through here, so they stream the same events.
+	async function streamTurn(url: string, body: unknown) {
 		error = null;
 		streamText = '';
 		toolCalls = [];
-		messages = [...messages, { role: 'user', content: text }];
+		copiedIndex = -1;
 		pending = true;
+		controller = new AbortController();
 		try {
-			const res = await fetch('/api/chat', {
+			const res = await fetch(url, {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ session_id: currentId, message: text }),
+				body: JSON.stringify(body),
+				signal: controller.signal
 			});
 			if (!res.ok || !res.body) {
 				error = await errorFrom(res);
@@ -179,378 +218,196 @@
 			}
 			await readStream(res);
 		} catch (e) {
-			error = errorMessage(e);
-			toolCalls = [];
+			if (controller?.signal.aborted) {
+				// Stopped mid-turn: the text that arrived stays as the answer.
+				// The server never saw the turn through, so nothing else is
+				// committed and the next load will not show a half answer.
+				if (streamText) messages = [...messages, { role: 'assistant', content: streamText }];
+				toolCalls = [];
+				streamText = '';
+			} else {
+				error = errorMessage(e);
+				toolCalls = [];
+			}
 		} finally {
 			pending = false;
+			controller = null;
 		}
 	}
 
-	function onKeydown(e: KeyboardEvent) {
-		if (e.key === 'Enter' && !e.shiftKey) {
-			e.preventDefault();
-			send();
-		}
+	async function send(text: string) {
+		messages = [...messages, { role: 'user', content: text }];
+		await streamTurn('/api/chat', { session_id: currentId, message: text });
 	}
 
-	$effect(() => {
-		const count = messages.length;
-		const waiting = pending;
-		const live = streamText;
-		if (transcriptEl && (count > 0 || waiting || live)) {
-			transcriptEl.scrollTop = transcriptEl.scrollHeight;
-		}
-	});
+	async function regenerate() {
+		if (!currentId || pending) return;
+		const last = messages[messages.length - 1];
+		if (!last || last.role !== 'assistant') return;
+		// The server deletes the trailing answer and re-streams it, so the
+		// transcript drops it here and the new answer takes its place.
+		messages = messages.slice(0, -1);
+		await streamTurn(`/api/chat/sessions/${encodeURIComponent(currentId)}/regenerate`, {});
+	}
+
+	function stop() {
+		controller?.abort();
+	}
 
 	onMount(refreshSessions);
+
+	onMount(() => {
+		const mq = window.matchMedia('(max-width: 768px)');
+		isNarrow = mq.matches;
+		const onChange = (e: MediaQueryListEvent) => {
+			isNarrow = e.matches;
+		};
+		mq.addEventListener('change', onChange);
+		return () => mq.removeEventListener('change', onChange);
+	});
 </script>
 
 <svelte:head>
 	<title>Chat · Bloud</title>
 </svelte:head>
 
+<h1 class="visually-hidden">Chat</h1>
+
 <div class="chat">
-	<header class="chat-header">
-		<h1>Chat</h1>
-		<p class="subtitle">Ask about your Bloud instance. This version is read-only.</p>
-		<div class="session-controls">
-			<select
-				aria-label="Chat session"
-				bind:value={currentId}
-				onchange={() => void switchSession(currentId)}
+	<ChatSessions
+		sessions={sessions}
+		currentId={currentId}
+		visible={sessionsVisible}
+		open={sessionsOpen}
+		onselect={(id) => void switchSession(id)}
+		onnew={newChat}
+		ondelete={(id) => void removeSession(id)}
+		onclose={() => (sessionsOpen = false)}
+	/>
+
+	<div class="conversation">
+		<!-- The header carries the one handle for the sessions column and the
+		     drawer, plus the current conversation's name on narrow screens.
+		     It stays a sliver: the conversation is the page. -->
+		<header class="chat-header">
+			<button
+				class="sessions-toggle"
+				type="button"
+				aria-label={conversationsHidden ? 'Show conversations' : 'Hide conversations'}
+				aria-expanded={!conversationsHidden}
+				onclick={toggleSessions}
 			>
-				<option value="">New chat</option>
-				{#each sessions as s (s.id)}
-					<option value={s.id}>{s.title || 'Untitled'}</option>
-				{/each}
-			</select>
-			<button type="button" class="ghost" onclick={() => void switchSession('')}>New</button>
-			<button type="button" class="ghost" disabled={!currentId} onclick={() => void removeCurrent()}>
-				Delete
+				<Icon name="menu" size={20} />
 			</button>
+			<span class="current-title">{currentTitle}</span>
+		</header>
+
+		<ChatTranscript
+			{messages}
+			toolCalls={toolCalls}
+			{pending}
+			{streamText}
+			copiedIndex={copiedIndex}
+			oncopied={(index) => (copiedIndex = index)}
+			onregenerate={() => void regenerate()}
+			regenerateDisabled={pending}
+		/>
+
+		<div class="composer-area">
+			{#if error}
+				<div class="error" role="alert">{error}</div>
+			{/if}
+
+			<ChatComposer {pending} onsend={(text) => void send(text)} onstop={stop} />
+
+			<McpConnectionPanel />
 		</div>
-
-		<McpConnectionPanel />
-	</header>
-
-	<div class="transcript" bind:this={transcriptEl} role="log" aria-live="polite">
-		{#if messages.length === 0 && !pending}
-			<div class="empty">
-				<p>Ask what is installed, what is degraded, or what you could add next.</p>
-			</div>
-		{/if}
-
-		{#each messages as msg (msg)}
-			<div class="message {msg.role}">
-				<div class="bubble">
-					{#if msg.role === 'assistant'}
-						<!-- renderMarkdown escapes HTML first and emits a fixed tag set. -->
-						<!-- eslint-disable-next-line svelte/no-at-html-tags -->
-						{@html renderMarkdown(msg.content)}
-					{:else}
-						{msg.content}
-					{/if}
-				</div>
-			</div>
-		{/each}
-
-		{#if toolCalls.length > 0}
-			<ChatToolCalls calls={toolCalls} />
-		{/if}
-
-		{#if pending && !streamText && toolCalls.length === 0}
-			<div class="message assistant">
-				<div class="bubble thinking">
-					<span class="pulse" aria-hidden="true"></span>
-					Thinking…
-				</div>
-			</div>
-		{/if}
-
-		{#if streamText}
-			<div class="message assistant">
-				<div class="bubble streaming">{streamText}<span class="caret" aria-hidden="true"></span></div>
-			</div>
-		{/if}
 	</div>
-
-	{#if error}
-		<div class="error" role="alert">{error}</div>
-	{/if}
-
-	<form
-		class="composer"
-		onsubmit={(e) => {
-			e.preventDefault();
-			void send();
-		}}
-	>
-		<textarea
-			bind:value={input}
-			onkeydown={onKeydown}
-			placeholder="Ask about your Bloud instance…"
-			rows="2"
-			aria-label="Message"
-			disabled={pending}
-		></textarea>
-		<button type="submit" disabled={pending || input.trim() === ''}>Send</button>
-	</form>
 </div>
 
 <style>
 	.chat {
 		display: flex;
-		flex-direction: column;
 		height: 100dvh;
 	}
 
 	@media (max-width: 768px) {
+		/* Clear the fixed mobile bar, the same allowance the layout makes. */
 		.chat {
 			height: calc(100dvh - 56px);
 		}
 	}
 
-	.chat-header {
-		padding: var(--space-lg) var(--space-xl) var(--space-sm);
+	.conversation {
+		flex: 1;
+		min-width: 0;
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-sm);
 	}
 
-	.chat-header h1 {
-		margin: 0;
-		font-size: 1.5rem;
-		font-weight: 600;
-		color: var(--color-text);
-	}
-
-	.subtitle {
-		margin: 0;
-		color: var(--color-text-secondary);
-		font-size: 0.875rem;
-	}
-
-	.session-controls {
+	/* --- Header: the column handle, a sliver of chrome --------------------- */
+	.chat-header {
 		display: flex;
-		gap: var(--space-sm);
 		align-items: center;
-		flex-wrap: wrap;
-	}
-
-	.session-controls select {
-		flex: 1;
-		min-width: 10rem;
+		gap: var(--space-xs);
 		padding: var(--space-xs) var(--space-sm);
-		border-radius: var(--radius-md);
-		border: 1px solid var(--color-border);
-		background: var(--color-bg);
-		color: var(--color-text);
-		font-family: var(--font-sans);
-		font-size: 0.875rem;
+		border-bottom: 1px solid var(--color-border);
 	}
 
-	.ghost {
-		padding: var(--space-xs) var(--space-md);
-		border-radius: var(--radius-md);
-		border: 1px solid var(--color-border);
+	.sessions-toggle {
+		display: inline-flex;
+		align-items: center;
+		justify-content: center;
+		border: none;
+		border-radius: var(--radius-sm);
 		background: transparent;
 		color: var(--color-text-secondary);
 		cursor: pointer;
-		font-size: 0.875rem;
 	}
 
-	.ghost:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
+	/* The conversation's name is the drawer's context on a phone, where the
+	   column is out of sight. On desktop the column carries it when open. */
+	.current-title {
+		display: none;
 	}
 
-	.ghost:not(:disabled):hover {
-		color: var(--color-text);
-		border-color: var(--color-border-strong);
+	@media (max-width: 768px) {
+		.current-title {
+			display: block;
+			min-width: 0;
+			overflow: hidden;
+			text-overflow: ellipsis;
+			white-space: nowrap;
+			font-size: 0.9375rem;
+			color: var(--color-text-secondary);
+		}
 	}
 
-	.transcript {
-		flex: 1;
-		min-height: 0;
-		overflow-y: auto;
+	/* --- Composer area: the same centered column as the transcript -------- */
+	.composer-area {
+		width: 100%;
+		/* The transcript column plus its side padding, so the composer and the
+		   text above it share the same two edges. */
+		max-width: calc(48rem + 2 * var(--space-xl));
+		margin: 0 auto;
+		padding: var(--space-xs) var(--space-md) var(--space-md);
 		display: flex;
 		flex-direction: column;
-		gap: var(--space-md);
-		padding: var(--space-md) var(--space-xl);
-	}
-
-	.empty {
-		margin: auto;
-		text-align: center;
-		color: var(--color-text-muted);
-		max-width: 28rem;
-	}
-
-	.message {
-		display: flex;
-	}
-
-	.message.user {
-		justify-content: flex-end;
-	}
-
-	.message.assistant {
-		justify-content: flex-start;
-	}
-
-	.bubble {
-		max-width: min(42rem, 85%);
-		padding: var(--space-sm) var(--space-md);
-		border-radius: var(--radius-lg);
-		overflow-wrap: anywhere;
-		line-height: 1.5;
-		white-space: normal;
-	}
-
-	.message.user .bubble {
-		background: var(--color-accent);
-		color: var(--color-on-accent);
-		border-bottom-right-radius: var(--radius-sm);
-		white-space: pre-wrap;
-	}
-
-	.message.assistant .bubble {
-		background: var(--color-bg-subtle);
-		color: var(--color-text);
-		border: 1px solid var(--color-border);
-		border-bottom-left-radius: var(--radius-sm);
-	}
-
-	.thinking {
-		display: flex;
-		align-items: center;
 		gap: var(--space-sm);
-		color: var(--color-text-muted);
-		font-style: italic;
 	}
 
-	.pulse {
-		width: 8px;
-		height: 8px;
-		border-radius: 50%;
-		background: var(--color-accent);
-		animation: pulse 1s ease-in-out infinite;
-	}
-
-	@keyframes pulse {
-		0%,
-		100% {
-			opacity: 0.3;
-			transform: scale(0.8);
+	@media (min-width: 769px) {
+		.composer-area {
+			padding: var(--space-sm) var(--space-xl) var(--space-lg);
 		}
-		50% {
-			opacity: 1;
-			transform: scale(1);
-		}
-	}
-
-	.caret {
-		display: inline-block;
-		width: 2px;
-		height: 1em;
-		margin-left: 2px;
-		vertical-align: text-bottom;
-		background: var(--color-accent);
-		animation: blink 1s step-end infinite;
-	}
-
-	@keyframes blink {
-		50% {
-			opacity: 0;
-		}
-	}
-
-	.bubble :global(.md-heading) {
-		margin: 0.5em 0 0.2em;
-		font-weight: 600;
-	}
-
-	.bubble :global(.md-para) {
-		margin: 0.3em 0;
-	}
-
-	.bubble :global(.md-list) {
-		margin: 0.3em 0;
-		padding-left: 1.25em;
-	}
-
-	.bubble :global(.md-code-inline) {
-		background: color-mix(in srgb, var(--color-text) 10%, transparent);
-		padding: 0 4px;
-		border-radius: 4px;
-		font-family: var(--font-mono);
-		font-size: 0.9em;
-	}
-
-	.bubble :global(.md-code-block) {
-		background: color-mix(in srgb, var(--color-text) 8%, transparent);
-		padding: var(--space-sm);
-		border-radius: var(--radius-sm);
-		overflow-x: auto;
-		font-family: var(--font-mono);
-		font-size: 0.85em;
-		margin: 0.3em 0;
 	}
 
 	.error {
-		margin: 0 var(--space-xl) var(--space-sm);
 		padding: var(--space-sm) var(--space-md);
 		border-radius: var(--radius-md);
 		color: var(--color-error);
 		background: var(--color-error-bg);
 		border: 1px solid color-mix(in srgb, var(--color-error) 30%, transparent);
 		font-size: 0.875rem;
-	}
-
-	.composer {
-		display: flex;
-		gap: var(--space-sm);
-		align-items: stretch;
-		padding: var(--space-md) var(--space-xl);
-		border-top: 1px solid var(--color-border);
-	}
-
-	.composer textarea {
-		flex: 1;
-		resize: none;
-		padding: var(--space-sm) var(--space-md);
-		border-radius: var(--radius-md);
-		border: 1px solid var(--color-border);
-		background: var(--color-bg);
-		color: var(--color-text);
-		font-family: var(--font-sans);
-		font-size: 0.9375rem;
-		line-height: 1.5;
-	}
-
-	.composer textarea:focus {
-		outline: 2px solid var(--color-focus);
-		outline-offset: -1px;
-		border-color: var(--color-focus);
-	}
-
-	.composer button {
-		flex-shrink: 0;
-		padding: 0 var(--space-lg);
-		border-radius: var(--radius-md);
-		border: none;
-		background: var(--color-accent);
-		color: var(--color-on-accent);
-		font-weight: 600;
-		cursor: pointer;
-	}
-
-	.composer button:disabled {
-		opacity: 0.5;
-		cursor: not-allowed;
-	}
-
-	.composer button:not(:disabled):hover {
-		background: var(--color-accent-hover);
 	}
 </style>
