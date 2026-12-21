@@ -27,6 +27,18 @@ const SettingTimezone = "timezone"
 // the two rows is the work a convergence pass still owes.
 const SettingSSOProvisionedURL = "sso_provisioned_url"
 
+// UninstallClearDataPrefix is the settings key prefix holding the
+// data-deletion choice of each pending uninstall: one key per app,
+// "<prefix><catalogID>", valued "true" or "false". The uninstall path owns
+// it: the drain writes it when the operator submits the uninstall, the
+// convergence pass reads it on every retry, and the row delete clears it.
+//
+// This one is engine bookkeeping, not an operator setting, the same shape as
+// SettingSSOProvisionedURL. It lives in the settings table so the choice
+// survives a process restart: a removal failure defers the uninstall to the
+// next pass, and the retry must still honor what the operator picked.
+const UninstallClearDataPrefix = "uninstall_clear_data."
+
 // SettingsStore holds instance-level scalar settings as key/value rows.
 //
 // This is where an admin-editable single value goes, so one setting does not

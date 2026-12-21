@@ -411,14 +411,13 @@ func (o *Orchestrator) converge(ctx context.Context, intents []Intent) {
 	o.recordActivity("converge_start", intentCount(len(intents)))
 
 	start := time.Now()
-	pendingClearData := make(map[string]bool)
 
 	if len(intents) > 0 {
-		o.applyIntents(intents, pendingClearData)
+		o.applyIntents(intents)
 		o.recordActivity("drain_complete", fmt.Sprintf("%d", len(intents)))
 	}
 
-	o.convergeFromStores(ctx, pendingClearData)
+	o.convergeFromStores(ctx)
 	now := time.Now()
 	o.lastConverged.Store(&now)
 	o.recordActivity("converge_complete", fmt.Sprintf("%s, %s", intentCount(len(intents)), time.Since(start).Round(time.Millisecond)))

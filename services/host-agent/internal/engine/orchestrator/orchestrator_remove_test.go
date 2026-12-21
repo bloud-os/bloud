@@ -4,6 +4,7 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	containerruntime "github.com/bloud-os/bloud/services/host-agent/internal/container"
 	"github.com/bloud-os/bloud/services/host-agent/internal/dirs"
@@ -25,6 +27,9 @@ func newRemoveTestOrchestrator(t *testing.T, runtime containerruntime.Runtime) (
 	g := graph.New(graph.NewMapRepository())
 	registry := new(MockConfiguratorRegistry)
 	catalogCache := new(MockCatalogCache)
+	// The uninstall path reads the catalog to tell an app-owned network from
+	// a shared one; an empty catalog means nothing is shared.
+	catalogCache.On("GetAll").Return([]*catalog.App{}, nil).Maybe()
 	orch := NewOrchestrator(
 		g,
 		registry,
@@ -178,4 +183,146 @@ func TestRemoveMultiContainerApp_ClearData_IgnoresForeignVolumes(t *testing.T) {
 	assert.Equal(t, []string{"remove-host-path:" + dirs.AppDataDir(dataDir, "myapp")}, spy.events,
 		"only the app data directory is handed to the runtime")
 	mockRuntime.AssertExpectations(t)
+}
+
+// orderedRuntimeSpy records each container removal in a shared event list, so
+// a test can pin that a later cleanup step ran only after the containers were
+// gone.
+type orderedRuntimeSpy struct {
+	*MockContainerRuntime
+	events *[]string
+}
+
+func (s *orderedRuntimeSpy) Remove(ctx context.Context, name string) error {
+	*s.events = append(*s.events, "remove-container:"+name)
+	return s.MockContainerRuntime.Remove(ctx, name)
+}
+
+// orderedSecretsSpy records each secret-scope deletion in the same shared
+// event list the runtime spy writes to.
+type orderedSecretsSpy struct {
+	*fakeSecrets
+	events *[]string
+}
+
+func (s *orderedSecretsSpy) DeleteAppSecrets(appName string) error {
+	*s.events = append(*s.events, "delete-secrets:"+appName)
+	return s.fakeSecrets.DeleteAppSecrets(appName)
+}
+
+// newSecretsTestOrchestrator builds an orchestrator rooted at a temp data dir
+// with a secrets store wired, for the tests that assert what happens to the
+// app's secret scope on removal.
+func newSecretsTestOrchestrator(t *testing.T, runtime containerruntime.Runtime, secrets configurator.AppSecretsProvider) (*Orchestrator, *MockConfiguratorRegistry, string) {
+	t.Helper()
+	dataDir := t.TempDir()
+	g := graph.New(graph.NewMapRepository())
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", mock.Anything).Return(nil).Maybe()
+	orch := NewOrchestrator(
+		g,
+		registry,
+		NewFakeCatalogCache(),
+		dataDir,
+		newTestLogger(),
+		OrchestratorConfig{
+			Runtime: RuntimeConfig{Containers: runtime},
+			Stores:  StoresConfig{Secrets: secrets},
+		},
+	)
+	return orch, registry, dataDir
+}
+
+// TestRemoveMultiContainerApp_DeletesAppSecretsAfterRemoval covers the leak:
+// a removed app's credentials sat in the secrets file with nothing left to
+// own them. The scope is deleted once the containers are gone, because until
+// then a credential could still be read by a running container.
+func TestRemoveMultiContainerApp_DeletesAppSecretsAfterRemoval(t *testing.T) {
+	var events []string
+	mockRuntime := new(MockContainerRuntime)
+	mockRuntime.On("Remove", mock.Anything, "apps-affine-server").Return(nil)
+	runtimeSpy := &orderedRuntimeSpy{MockContainerRuntime: mockRuntime, events: &events}
+
+	secrets := &orderedSecretsSpy{fakeSecrets: newFakeSecrets(), events: &events}
+	secrets.publish("affine", "oauthClientSecret", "s3cret")
+
+	orch, _, _ := newSecretsTestOrchestrator(t, runtimeSpy, secrets)
+	require.NoError(t, orch.graph.AddNode("apps-affine-server"))
+
+	defs := []catalog.ContainerDef{{Name: "apps-affine-server", Image: "docker.io/authentik/authentik:2024.10"}}
+
+	require.NoError(t, orch.removeMultiContainerApp(context.Background(), "affine", defs, false))
+
+	assert.Equal(t, []string{"remove-container:apps-affine-server", "delete-secrets:affine"}, events,
+		"the secret scope is deleted only after its containers are gone")
+	assert.Empty(t, secrets.GetAppSecret("affine", "oauthClientSecret"), "the scope is gone")
+	mockRuntime.AssertExpectations(t)
+}
+
+// TestRemoveMultiContainerApp_RemovesAppNetworksAndKeepsSharedNet covers the
+// network half of the reclaim: an app-owned internal network goes with the
+// app, and a network another catalog app also declares (apps-net is the
+// standing case) is kept.
+func TestRemoveMultiContainerApp_RemovesAppNetworksAndKeepsSharedNet(t *testing.T) {
+	mockRuntime := new(MockContainerRuntime)
+	mockRuntime.On("Remove", mock.Anything, "apps-affine-server").Return(nil)
+	mockRuntime.On("RemoveNetwork", mock.Anything, "affine-internal").Return(nil)
+	mockRuntime.On("RemoveNetwork", mock.Anything, "apps-net").Return(nil)
+
+	cat := NewFakeCatalogCache()
+	// Another catalog app declares apps-net, which makes it shared: removing
+	// it on this app's uninstall would break that app.
+	cat.AddApp(&catalog.App{
+		CatalogID: "jellyfin",
+		Containers: []catalog.ContainerDef{
+			{Name: "apps-jellyfin", Image: "lscr.io/linuxserver/jellyfin:10.10", Network: "apps-net"},
+		},
+	})
+
+	orch, _, _ := newSecretsTestOrchestrator(t, mockRuntime, nil)
+	orch.catalog = cat
+	require.NoError(t, orch.graph.AddNode("apps-affine-server"))
+
+	defs := []catalog.ContainerDef{{
+		Name:     "apps-affine-server",
+		Image:    "docker.io/authentik/authentik:2024.10",
+		Network:  "apps-net",
+		Networks: []string{"affine-internal"},
+	}}
+
+	require.NoError(t, orch.removeMultiContainerApp(context.Background(), "affine", defs, false))
+
+	mockRuntime.AssertCalled(t, "RemoveNetwork", mock.Anything, "affine-internal")
+	mockRuntime.AssertNotCalled(t, "RemoveNetwork", mock.Anything, "apps-net")
+}
+
+// TestRemoveMultiContainerApp_NetworkRemoveFailureKeepsNetwork covers the
+// runtime's refusal: a network that still has containers attached (or that
+// cannot be read) is not removed, and the failed step defers the uninstall
+// instead of being logged and passed over. Nothing later in the removal runs:
+// the data directory survives the failed pass.
+func TestRemoveMultiContainerApp_NetworkRemoveFailureKeepsNetwork(t *testing.T) {
+	mockRuntime := new(MockContainerRuntime)
+	mockRuntime.On("Remove", mock.Anything, "apps-affine-server").Return(nil)
+	mockRuntime.On("RemoveNetwork", mock.Anything, "affine-internal").
+		Return(errors.New("network is being used"))
+
+	orch, _, dataDir := newSecretsTestOrchestrator(t, mockRuntime, nil)
+	require.NoError(t, orch.graph.AddNode("apps-affine-server"))
+
+	appData := dirs.AppDataDir(dataDir, "affine")
+	require.NoError(t, os.MkdirAll(appData, 0o755))
+
+	defs := []catalog.ContainerDef{{
+		Name:    "apps-affine-server",
+		Image:   "docker.io/authentik/authentik:2024.10",
+		Network: "affine-internal",
+	}}
+
+	err := orch.removeMultiContainerApp(context.Background(), "affine", defs, true)
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "affine-internal", "the failure names the network it could not remove")
+	_, statErr := os.Stat(appData)
+	assert.NoError(t, statErr, "the data directory is untouched when the network step fails")
 }

@@ -23,9 +23,20 @@ type convergeHarness struct {
 	appStore     *FakeAppStore
 	catalogCache *FakeCatalogCache
 	catalogGraph *FakeAppGraph
+	settings     *FakeSettingsStore
+	dataDir      string
 }
 
 func newConvergeHarness(t *testing.T) *convergeHarness {
+	return newConvergeHarnessIn(t, "/tmp/bloud-test")
+}
+
+// newConvergeHarnessIn builds the harness rooted at a real data directory,
+// which the uninstall path needs when a test asserts what happened to an
+// app's data tree. The settings store is always wired: the uninstall path
+// persists its data-deletion choice there, and a nil store would silently
+// read every retry as "keep the data".
+func newConvergeHarnessIn(t *testing.T, dataDir string) *convergeHarness {
 	t.Helper()
 
 	g := graph.New(graph.NewMapRepository())
@@ -37,14 +48,18 @@ func newConvergeHarness(t *testing.T) *convergeHarness {
 	appStore := NewFakeAppStore()
 	catalogCache := NewFakeCatalogCache()
 	catalogGraph := NewFakeAppGraph()
+	settings := NewFakeSettingsStore()
 
 	orch := NewOrchestrator(
 		g,
 		registry,
 		catalogCache,
-		"/tmp/bloud-test",
+		dataDir,
 		newTestLogger(),
-		OrchestratorConfig{Stores: StoresConfig{AppStore: appStore}, CatalogGraph: catalogGraph},
+		OrchestratorConfig{
+			Stores:       StoresConfig{AppStore: appStore, Settings: settings},
+			CatalogGraph: catalogGraph,
+		},
 	)
 
 	return &convergeHarness{
@@ -54,6 +69,8 @@ func newConvergeHarness(t *testing.T) *convergeHarness {
 		appStore:     appStore,
 		catalogCache: catalogCache,
 		catalogGraph: catalogGraph,
+		settings:     settings,
+		dataDir:      dataDir,
 	}
 }
 

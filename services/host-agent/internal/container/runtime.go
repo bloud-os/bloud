@@ -96,6 +96,11 @@ type ContainerInfo struct {
 // Runtime converges container desired state without exposing Podman-specific operations.
 type Runtime interface {
 	EnsureNetwork(ctx context.Context, name string) error
+	// RemoveNetwork deletes a user-defined network. The runtime refuses a
+	// network that still has containers attached, so "still in use" is an
+	// error here and not a silent success. Uninstall calls it after the
+	// app's containers are gone; see the orchestrator's removeAppNetworks.
+	RemoveNetwork(ctx context.Context, name string) error
 	Ensure(ctx context.Context, spec Spec) (EnsureResult, error)
 	Remove(ctx context.Context, name string) error
 	Inspect(ctx context.Context, name string) (State, error)
@@ -145,6 +150,7 @@ type podmanClient interface {
 	InspectContainer(ctx context.Context, nameOrID string) (*podman.ContainerDetails, error)
 	ListContainers(ctx context.Context) ([]podman.Container, error)
 	EnsureNetwork(ctx context.Context, name string) error
+	RemoveNetwork(ctx context.Context, name string) error
 	Exec(ctx context.Context, containerName string, cmd []string) ([]byte, error)
 	RemoveHostPath(ctx context.Context, path string) error
 }
@@ -258,6 +264,18 @@ func (r *PodmanRuntime) EnsureNetwork(ctx context.Context, name string) error {
 		return nil
 	}
 	return r.client.EnsureNetwork(ctx, name)
+}
+
+// RemoveNetwork deletes a user-defined network. An empty name is a no-op,
+// the same convention EnsureNetwork uses.
+func (r *PodmanRuntime) RemoveNetwork(ctx context.Context, name string) error {
+	if name == "" {
+		return nil
+	}
+	if !validContainerName(name) {
+		return fmt.Errorf("invalid network name %q", name)
+	}
+	return r.client.RemoveNetwork(ctx, name)
 }
 
 func (r *PodmanRuntime) Remove(ctx context.Context, name string) error {

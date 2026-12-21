@@ -97,7 +97,7 @@ func TestConvergeUninstalls_RegeneratesRoutesBeforeResync(t *testing.T) {
 	apps, err := appStore.GetAll()
 	require.NoError(t, err)
 	appMap := map[string]*store.InstalledApp{"jellyfin": apps[0]}
-	orch.convergeUninstalls(context.Background(), apps, appMap, map[string]bool{"jellyfin": true})
+	orch.convergeUninstalls(context.Background(), apps, appMap)
 
 	assert.Contains(t, tr.calls, "generate",
 		"routes are regenerated in the uninstall step, before the resync runs")

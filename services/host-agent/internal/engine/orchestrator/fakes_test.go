@@ -356,7 +356,10 @@ func (f *FakeCatalogCache) Get(name string) (*catalog.App, error) {
 	if app, ok := f.apps[name]; ok {
 		return app, nil
 	}
-	return nil, nil
+	// The real MemoryCache.Get reports a miss as an error, and callers lean
+	// on that: a fake that answers (nil, nil) lets a nil dereference through
+	// code the real cache never reaches.
+	return nil, fmt.Errorf("app not found: %s", name)
 }
 
 func (f *FakeCatalogCache) GetAll() ([]*catalog.App, error) {
@@ -565,3 +568,122 @@ func (f *FakeAppStore) AddApp(app *store.InstalledApp) {
 var _ store.AppStoreInterface = (*FakeAppStore)(nil)
 var _ catalog.AppGraphInterface = (*FakeAppGraph)(nil)
 var _ catalog.CacheInterface = (*FakeCatalogCache)(nil)
+
+// ============================================================================
+// FakeSettingsStore - In-memory settings rows for testing
+// ============================================================================
+
+// FakeSettingsStore is an in-memory SettingsStoreInterface. The uninstall
+// path persists its data-deletion choice here, so tests that drive an
+// uninstall across passes (or across two orchestrators, which is how a restart
+// reads) need a real store behind the orchestrator, not a nil one.
+type FakeSettingsStore struct {
+	mu     sync.RWMutex
+	values map[string]string
+	// setErr, when set, makes every Set fail, so a test can pin what a
+	// settings outage costs.
+	setErr error
+}
+
+func NewFakeSettingsStore() *FakeSettingsStore {
+	return &FakeSettingsStore{values: make(map[string]string)}
+}
+
+func (f *FakeSettingsStore) Get(key string) (string, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.values[key], nil
+}
+
+func (f *FakeSettingsStore) Set(key, value string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.setErr != nil {
+		return f.setErr
+	}
+	if value == "" {
+		delete(f.values, key)
+		return nil
+	}
+	f.values[key] = value
+	return nil
+}
+
+// SetErr makes every Set fail with err.
+func (f *FakeSettingsStore) SetErr(err error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.setErr = err
+}
+
+// Compile-time assertion.
+var _ store.SettingsStoreInterface = (*FakeSettingsStore)(nil)
+
+// ============================================================================
+// FakePositionStore - In-memory grid positions for testing
+// ============================================================================
+
+// FakePositionStore is an in-memory PositionStoreInterface. Uninstall deletes
+// an app's saved grid position, so a test that asserts what happened to that
+// row needs a store that records the rows and the deletes.
+type FakePositionStore struct {
+	mu        sync.Mutex
+	positions []store.Position
+	deleted   []string // "type:id" for each DeleteForElement call
+}
+
+func NewFakePositionStore() *FakePositionStore {
+	return &FakePositionStore{}
+}
+
+// Seed adds position rows as if users had saved them.
+func (f *FakePositionStore) Seed(positions ...store.Position) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.positions = append(f.positions, positions...)
+}
+
+func (f *FakePositionStore) GetForUser(string) ([]store.Position, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]store.Position{}, f.positions...), nil
+}
+
+func (f *FakePositionStore) SetForUser(_ string, positions []store.Position) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.positions = positions
+	return nil
+}
+
+func (f *FakePositionStore) DeleteForElement(elementID, elementType string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleted = append(f.deleted, elementType+":"+elementID)
+	kept := make([]store.Position, 0, len(f.positions))
+	for _, p := range f.positions {
+		if p.ElementID == elementID && p.ElementType == elementType {
+			continue
+		}
+		kept = append(kept, p)
+	}
+	f.positions = kept
+	return nil
+}
+
+// Deletes returns the element keys deleted so far, in call order.
+func (f *FakePositionStore) Deletes() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string{}, f.deleted...)
+}
+
+// Rows returns the position rows still stored.
+func (f *FakePositionStore) Rows() []store.Position {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]store.Position{}, f.positions...)
+}
+
+// Compile-time assertion.
+var _ store.PositionStoreInterface = (*FakePositionStore)(nil)

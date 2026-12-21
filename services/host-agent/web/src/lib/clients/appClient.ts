@@ -26,10 +26,13 @@ export function installApp(name: string): Promise<IntentResponse> {
 }
 
 /**
- * Uninstall an app (returns immediately with an intent ID; reconciler handles the rest)
+ * Uninstall an app (returns immediately with an intent ID; reconciler handles the rest).
+ *
+ * `clearData` is the operator's data-deletion choice, carried on the request
+ * so the orchestrator can honor it on every retry of the uninstall.
  */
-export function uninstallApp(name: string): Promise<IntentResponse> {
-	return post<IntentResponse>(`/api/apps/${name}/uninstall`);
+export function uninstallApp(name: string, clearData: boolean): Promise<IntentResponse> {
+	return post<IntentResponse>(`/api/apps/${name}/uninstall`, { clearData });
 }
 
 /**

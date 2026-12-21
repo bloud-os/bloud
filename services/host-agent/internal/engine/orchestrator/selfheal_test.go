@@ -111,6 +111,8 @@ func (r *liveRuntime) resetCounts() {
 
 func (r *liveRuntime) EnsureNetwork(_ context.Context, _ string) error { return nil }
 
+func (r *liveRuntime) RemoveNetwork(_ context.Context, _ string) error { return nil }
+
 func (r *liveRuntime) Ensure(_ context.Context, spec containerruntime.Spec) (containerruntime.EnsureResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -573,7 +575,7 @@ func TestApplyIntents_ReconcileIntentIsNotUnhandled(t *testing.T) {
 	f := newHealFixture(t, 0)
 	f.orch.logger = slog.New(slog.NewTextHandler(&log, &slog.HandlerOptions{Level: slog.LevelInfo}))
 
-	f.orch.applyIntents([]Intent{NewReconcileIntent()}, map[string]bool{})
+	f.orch.applyIntents([]Intent{NewReconcileIntent()})
 
 	assert.NotContains(t, log.String(), "unhandled intent type")
 	assert.Equal(t, "Reconcile", intentTypeName(NewReconcileIntent()))
@@ -586,14 +588,12 @@ func TestApplyIntents_ReconcileIntentWritesNoStores(t *testing.T) {
 	before, err := f.apps.GetAll()
 	require.NoError(t, err)
 
-	pending := map[string]bool{}
-	f.orch.applyIntents([]Intent{NewReconcileIntent()}, pending)
+	f.orch.applyIntents([]Intent{NewReconcileIntent()})
 
 	after, err := f.apps.GetAll()
 	require.NoError(t, err)
 	require.Len(t, after, len(before))
 	assert.Equal(t, store.AppStatusRunning, after[0].Status)
-	assert.Empty(t, pending, "a reconcile intent must not queue any data clearing")
 }
 
 // A reconcile intent that cannot be retried must not error the drain: the
@@ -604,7 +604,7 @@ func TestApplyIntents_SurvivesAnOperationReadFailure(t *testing.T) {
 
 	// No Operations store wired: the retry step is a no-op, not a crash.
 	require.NotPanics(t, func() {
-		f.orch.applyIntents([]Intent{NewReconcileIntent(), NewRenameAppIntent(healApp, "Media")}, map[string]bool{})
+		f.orch.applyIntents([]Intent{NewReconcileIntent(), NewRenameAppIntent(healApp, "Media")})
 	})
 	row, err := f.apps.GetByCatalogID(healApp)
 	require.NoError(t, err)

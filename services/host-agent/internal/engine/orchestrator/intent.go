@@ -36,7 +36,11 @@ func NewInstallAppIntent(appName string) InstallAppIntent {
 	return InstallAppIntent{intentBase: newIntentBase(), AppName: appName}
 }
 
-// UninstallAppIntent requests removal of an app.
+// UninstallAppIntent requests removal of an app. ClearData is the
+// operator's data-deletion choice. The drain persists it to the settings
+// table (store.UninstallClearDataPrefix) instead of keeping it only for this
+// pass: a removal failure defers the uninstall to the next pass, and the
+// retry must still honor the choice.
 type UninstallAppIntent struct {
 	intentBase
 	AppName   string
@@ -60,18 +64,6 @@ func (RenameAppIntent) intentMarker() {}
 
 func NewRenameAppIntent(appName string, displayName string) RenameAppIntent {
 	return RenameAppIntent{intentBase: newIntentBase(), AppName: appName, DisplayName: displayName}
-}
-
-// ClearAppDataIntent requests clearing an app's data directory.
-type ClearAppDataIntent struct {
-	intentBase
-	AppName string
-}
-
-func (ClearAppDataIntent) intentMarker() {}
-
-func NewClearAppDataIntent(appName string) ClearAppDataIntent {
-	return ClearAppDataIntent{intentBase: newIntentBase(), AppName: appName}
 }
 
 // RevokeClientSessionsIntent asks the orchestrator to end every live session
@@ -188,7 +180,6 @@ var (
 	_ Intent = InstallAppIntent{}
 	_ Intent = UninstallAppIntent{}
 	_ Intent = RenameAppIntent{}
-	_ Intent = ClearAppDataIntent{}
 	_ Intent = ReconcileIntent{}
 	_ Intent = AddExternalAppIntent{}
 	_ Intent = UpdateExternalAppIntent{}

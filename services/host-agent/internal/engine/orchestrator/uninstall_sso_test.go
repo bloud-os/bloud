@@ -45,7 +45,7 @@ func TestConvergeUninstalls_DeprovisionsTheAppsSSO(t *testing.T) {
 	require.NoError(t, err)
 	appMap := map[string]*store.InstalledApp{"hermes": appList[0]}
 
-	orch.convergeUninstalls(context.Background(), appList, appMap, map[string]bool{"hermes": true})
+	orch.convergeUninstalls(context.Background(), appList, appMap)
 
 	sso.AssertCalled(t, "Deprovision", "hermes", "Hermes", "native-oidc")
 	ids, err := apps.GetInstalledCatalogIDs()
@@ -80,7 +80,7 @@ func TestConvergeUninstalls_DeprovisionsStoredStrategyNotCatalogStrategy(t *test
 
 	appList, err := apps.GetAll()
 	require.NoError(t, err)
-	orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"demo": appList[0]}, nil)
+	orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"demo": appList[0]})
 
 	sso.AssertCalled(t, "Deprovision", "demo", "Demo", "forward-auth")
 	sso.AssertNotCalled(t, "Deprovision", "demo", "Demo", "native-oidc")
@@ -107,7 +107,7 @@ func TestConvergeUninstalls_FallsBackToStoreDisplayName(t *testing.T) {
 
 	appList, err := apps.GetAll()
 	require.NoError(t, err)
-	orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"orphan": appList[0]}, nil)
+	orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"orphan": appList[0]})
 
 	sso.AssertCalled(t, "Deprovision", "orphan", "Stored Name", "native-oidc")
 }
@@ -133,7 +133,7 @@ func TestConvergeUninstalls_NoStrategyMeansNoDeprovision(t *testing.T) {
 
 			appList, err := apps.GetAll()
 			require.NoError(t, err)
-			orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"plain": appList[0]}, nil)
+			orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"plain": appList[0]})
 
 			sso.AssertNotCalled(t, "Deprovision", mock.Anything, mock.Anything, mock.Anything)
 			ids, err := apps.GetInstalledCatalogIDs()
@@ -168,7 +168,7 @@ func TestConvergeUninstalls_DeprovisionFailureDefersTheUninstall(t *testing.T) {
 	appList, err := apps.GetAll()
 	require.NoError(t, err)
 	appMap := map[string]*store.InstalledApp{"stuck": appList[0]}
-	orch.convergeUninstalls(context.Background(), appList, appMap, map[string]bool{"stuck": true})
+	orch.convergeUninstalls(context.Background(), appList, appMap)
 
 	ids, err := apps.GetInstalledCatalogIDs()
 	require.NoError(t, err)
@@ -208,7 +208,7 @@ func TestConvergeUninstalls_RetriesAfterDeprovisionRecovers(t *testing.T) {
 	for pass := 1; pass <= 2; pass++ {
 		appList, err := apps.GetAll()
 		require.NoError(t, err)
-		orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"later": appList[0]}, nil)
+		orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"later": appList[0]})
 
 		ids, err := apps.GetInstalledCatalogIDs()
 		require.NoError(t, err)
@@ -235,7 +235,7 @@ func TestConvergeUninstalls_NoSSOProvisionerIsANoOp(t *testing.T) {
 
 	appList, err := apps.GetAll()
 	require.NoError(t, err)
-	orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"nosso": appList[0]}, nil)
+	orch.convergeUninstalls(context.Background(), appList, map[string]*store.InstalledApp{"nosso": appList[0]})
 
 	ids, err := apps.GetInstalledCatalogIDs()
 	require.NoError(t, err)

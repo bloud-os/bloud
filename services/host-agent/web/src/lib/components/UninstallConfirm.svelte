@@ -6,10 +6,16 @@
 	interface Props {
 		appName: string;
 		onclose: () => void;
-		onuninstall: (appName: string) => void;
+		onuninstall: (appName: string, clearData: boolean) => void;
 	}
 
 	let { appName, onclose, onuninstall }: Props = $props();
+
+	// Keep data is the default: removing the app stops its containers, and the
+	// data directory is deleted only when the operator picks that choice. The
+	// consequence sentence below follows the choice, so the Remove button
+	// always acts on what the sentence says.
+	let dataChoice = $state<'keep' | 'delete'>('keep');
 
 	let root = $state<HTMLDivElement>();
 
@@ -27,7 +33,7 @@
 	});
 
 	function doUninstall() {
-		onuninstall(appName);
+		onuninstall(appName, dataChoice === 'delete');
 		onclose();
 	}
 </script>
@@ -40,9 +46,25 @@
 
 	<div class="confirm-body">
 		<p id="uninstall-consequence">
-			Are you sure you want to remove <strong>{appName}</strong>? Its containers and
-			its data directory are deleted.
+			Are you sure you want to remove <strong>{appName}</strong>?
+			{#if dataChoice === 'delete'}
+				Its containers and its data directory are deleted.
+			{:else}
+				Its containers are deleted. Its data directory stays on disk.
+			{/if}
 		</p>
+
+		<fieldset class="data-choice">
+			<legend>App data</legend>
+			<label>
+				<input type="radio" bind:group={dataChoice} value="keep" />
+				Keep data
+			</label>
+			<label>
+				<input type="radio" bind:group={dataChoice} value="delete" />
+				Delete data
+			</label>
+		</fieldset>
 	</div>
 
 	<footer class="confirm-footer">
@@ -80,6 +102,27 @@
 
 	.confirm-body p {
 		margin: 0;
+	}
+
+	.data-choice {
+		margin: var(--space-md) 0 0;
+		padding: var(--space-sm) var(--space-md);
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius-md);
+		display: flex;
+		gap: var(--space-lg);
+	}
+
+	.data-choice legend {
+		padding: 0 var(--space-xs);
+		font-size: 0.875rem;
+	}
+
+	.data-choice label {
+		display: flex;
+		align-items: center;
+		gap: var(--space-sm);
+		cursor: pointer;
 	}
 
 	.confirm-footer {

@@ -173,8 +173,8 @@
 		if (!result.ok) console.error('Install failed:', result.error);
 	}
 
-	async function handleUninstall(appName: string) {
-		const result = await appActions.uninstall(appName);
+	async function handleUninstall(appName: string, clearData: boolean) {
+		const result = await appActions.uninstall(appName, clearData);
 		if (!result.ok) console.error('Uninstall failed:', result.error);
 		// The detail describes an app that is no longer there, so fall back to the
 		// list whether the removal landed or the store reported the failure.

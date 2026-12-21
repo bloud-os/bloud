@@ -204,43 +204,6 @@ func sortedKeys(m map[string]string) []string {
 	return keys
 }
 
-// EnsureNetwork creates a network if it does not already exist.
-func (c *Client) EnsureNetwork(ctx context.Context, name string) error {
-	if !validPodmanName(name) {
-		return fmt.Errorf("invalid network name %q", name)
-	}
-	if c.runner == nil {
-		c.runner = execRunner{}
-	}
-	if _, err := c.runner.Run(ctx, "podman", "network", "exists", name); err == nil {
-		return nil
-	}
-	if output, err := c.runner.Run(ctx, "podman", "network", "create", name); err != nil {
-		if _, existsErr := c.runner.Run(ctx, "podman", "network", "exists", name); existsErr == nil {
-			return nil
-		}
-		return fmt.Errorf("podman network create %s failed: %w: %s", name, err, strings.TrimSpace(string(output)))
-	}
-	return nil
-}
-
-func validPodmanName(name string) bool {
-	if name == "" {
-		return false
-	}
-	for _, char := range name {
-		switch {
-		case char >= 'a' && char <= 'z':
-		case char >= 'A' && char <= 'Z':
-		case char >= '0' && char <= '9':
-		case char == '-', char == '_', char == '.':
-		default:
-			return false
-		}
-	}
-	return true
-}
-
 // ImageSize returns the on-disk size (bytes) of a local image and whether
 // the image exists locally. It is used for catalog size fallbacks when the
 // metadata does not declare an estimate.

@@ -13,15 +13,19 @@ import (
 )
 
 // applyIntents processes a batch of intents, mutating stores (drain phase).
-// pendingClearData accumulates the clearData flags for pending uninstalls.
-func (o *Orchestrator) applyIntents(intents []Intent, pendingClearData map[string]bool) {
+// It returns the names of intent types that have no drain arm. A sealed
+// intent type without an arm is a wiring bug: the type exists, a constructor
+// builds it, and nothing consumes it. The return makes that bug observable to
+// a test instead of only to the log line below.
+func (o *Orchestrator) applyIntents(intents []Intent) []string {
+	var unhandled []string
 	for _, intent := range intents {
 		o.logger.Info("applying intent", "type", intentTypeName(intent), "id", intent.IntentID())
 		switch i := intent.(type) {
 		case InstallAppIntent:
 			o.applyInstallIntent(i)
 		case UninstallAppIntent:
-			o.applyUninstallIntent(i, pendingClearData)
+			o.applyUninstallIntent(i)
 		case RenameAppIntent:
 			o.applyRenameAppIntent(i)
 		case RevokeClientSessionsIntent:
@@ -37,9 +41,11 @@ func (o *Orchestrator) applyIntents(intents []Intent, pendingClearData map[strin
 			o.retryErroredNodes()
 		default:
 			o.logger.Warn("unhandled intent type in drain phase", "type", intentTypeName(intent))
+			unhandled = append(unhandled, intentTypeName(intent))
 		}
 	}
 	o.logger.Info("drain phase complete", "applied", len(intents))
+	return unhandled
 }
 
 // applyInstallIntent resolves dependencies and records apps in the store.
@@ -149,8 +155,11 @@ func (o *Orchestrator) resetErroredNodes(appName string) {
 	}
 }
 
-// applyUninstallIntent marks an app as uninstalling and tracks its clearData flag.
-func (o *Orchestrator) applyUninstallIntent(intent UninstallAppIntent, pendingClearData map[string]bool) {
+// applyUninstallIntent marks an app as uninstalling and persists its
+// clearData choice. The choice lives in the settings table, not in this
+// pass: a removal failure defers the uninstall to the next pass, and the
+// retry reads the row back so the operator's choice survives the gap.
+func (o *Orchestrator) applyUninstallIntent(intent UninstallAppIntent) {
 	if o.appStore == nil {
 		return
 	}
@@ -159,7 +168,17 @@ func (o *Orchestrator) applyUninstallIntent(intent UninstallAppIntent, pendingCl
 		return
 	}
 	o.recordOpStart(intent.AppName, intent.AppName, store.OpTypeUninstall, store.OpPhaseTopology)
-	pendingClearData[intent.AppName] = intent.ClearData
+	if o.settings != nil {
+		value := "false"
+		if intent.ClearData {
+			value = "true"
+		}
+		if err := o.settings.Set(store.UninstallClearDataPrefix+intent.AppName, value); err != nil {
+			// The uninstall still proceeds; only the recorded choice is
+			// lost, and a retry then keeps the data, the safe direction.
+			o.logger.Warn("failed to record the uninstall data choice", "app", intent.AppName, "error", err)
+		}
+	}
 }
 
 // recordIntent writes an app to the store if it's not already running.
@@ -218,7 +237,7 @@ func (o *Orchestrator) ensureSystemAppsInstalled() {
 }
 
 // convergeFromStores reads all stores and drives the system toward the desired state.
-func (o *Orchestrator) convergeFromStores(ctx context.Context, pendingClearData map[string]bool) {
+func (o *Orchestrator) convergeFromStores(ctx context.Context) {
 	if o.appStore == nil {
 		return
 	}
@@ -248,7 +267,7 @@ func (o *Orchestrator) convergeFromStores(ctx context.Context, pendingClearData 
 	// Step 2: Handle uninstalls (apps with status "uninstalling").
 	o.logger.Info("convergence step", "step", "handle-uninstalls")
 	o.recordActivity("converge_step", "handle-uninstalls")
-	o.convergeUninstalls(ctx, apps, appMap, pendingClearData)
+	o.convergeUninstalls(ctx, apps, appMap)
 
 	// Step 3: Set graph targets to RUNNING so the Orchestrator drives app lifecycle.
 	// Nodes and edges are populated here so the Orchestrator enforces dependency ordering.
@@ -290,15 +309,19 @@ func (o *Orchestrator) convergeFromStores(ctx context.Context, pendingClearData 
 // convergeUninstalls tears down every app the store marks "uninstalling":
 // containers and graph nodes first, then the store row, then the entry in the
 // map the rest of the pass reads, so a removed app is never re-added as a
-// target. Each step logs and continues: a half-removed app is repaired on the
-// next pass rather than abandoning the rest of the list.
-func (o *Orchestrator) convergeUninstalls(ctx context.Context, apps []*store.InstalledApp, appMap map[string]*store.InstalledApp, pendingClearData map[string]bool) {
+// target. A removal that fails defers the uninstall: the row stays
+// "uninstalling", the grid position stays, and the next pass retries. The
+// row is the only anchor a retry can hang off, so deleting it on a failed
+// removal would orphan whatever the pass could not take down. A half-removed
+// app is repaired on the next pass rather than abandoning the rest of the
+// list.
+func (o *Orchestrator) convergeUninstalls(ctx context.Context, apps []*store.InstalledApp, appMap map[string]*store.InstalledApp) {
 	removedAny := false
 	for _, app := range apps {
 		if app.Status != store.AppStatusUninstalling {
 			continue
 		}
-		clearData := pendingClearData[app.CatalogID]
+		clearData := o.uninstallClearData(app.CatalogID)
 		// Deprovision the identity-provider objects first, before anything is
 		// torn down. If this fails the pass leaves reality as it was and
 		// retries on the next cycle: deleting the store row anyway would lose
@@ -312,12 +335,18 @@ func (o *Orchestrator) convergeUninstalls(ctx context.Context, apps []*store.Ins
 			continue
 		}
 		if err := o.RemoveApp(ctx, app.CatalogID, clearData); err != nil {
-			o.logger.Error("failed to remove app", "app", app.CatalogID, "error", err)
+			// The row stays "uninstalling" and the grid position stays: the
+			// next pass retries the removal. RemoveApp already recorded the
+			// failure on the operation row.
+			o.logger.Error("failed to remove app, deferring the uninstall for retry",
+				"app", app.CatalogID, "error", err)
+			continue
 		}
 		// Uninstall from store (RemoveApp handles container + graph; store is separate).
 		if err := o.removeAppRecord(app.CatalogID); err != nil {
 			o.logger.Error("failed to uninstall app from store", "app", app.CatalogID, "error", err)
 		}
+		o.clearUninstallData(app.CatalogID)
 		delete(appMap, app.CatalogID)
 		removedAny = true
 	}
@@ -351,6 +380,34 @@ func (o *Orchestrator) removeAppRecord(catalogID string) error {
 		}
 	}
 	return nil
+}
+
+// uninstallClearData reads back the operator's data-deletion choice for a
+// pending uninstall. The drain wrote it when the intent arrived, so the choice
+// survives the pass that recorded it and any restart between two attempts.
+// An unset key, a read error, or no settings store all read as "keep the
+// data", the safe direction.
+func (o *Orchestrator) uninstallClearData(catalogID string) bool {
+	if o.settings == nil {
+		return false
+	}
+	value, err := o.settings.Get(store.UninstallClearDataPrefix + catalogID)
+	if err != nil {
+		o.logger.Warn("failed to read the uninstall data choice, keeping the data", "app", catalogID, "error", err)
+		return false
+	}
+	return value == "true"
+}
+
+// clearUninstallData removes the data-deletion choice once the uninstall is
+// complete. An empty value clears the key (see SettingsStoreInterface.Set).
+func (o *Orchestrator) clearUninstallData(catalogID string) {
+	if o.settings == nil {
+		return
+	}
+	if err := o.settings.Set(store.UninstallClearDataPrefix+catalogID, ""); err != nil {
+		o.logger.Warn("failed to clear the uninstall data choice", "app", catalogID, "error", err)
+	}
 }
 
 // intentTypeName returns a human-readable name for an intent type, derived

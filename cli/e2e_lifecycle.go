@@ -286,7 +286,19 @@ func (r *lifecycle) run() (runErr error) {
 		return err
 	}
 
-	r.step("Uninstalling Jellyfin and asserting cleanup")
+	r.step("Uninstalling Jellyfin with keep-data and asserting cleanup")
+	if err := r.remoteRun(remoteKeepDataUninstallScript, r.cfg.remoteDir, r.cfg.traefikDir); err != nil {
+		return err
+	}
+
+	// The clear-data leg needs an installed app whose data directory exists,
+	// so reinstall before asking for the removal that deletes it.
+	r.step("Reinstalling Jellyfin for the clear-data leg")
+	if err := r.remoteRun(remoteInstallJellyfinScript, r.cfg.remoteDir); err != nil {
+		return err
+	}
+
+	r.step("Uninstalling Jellyfin with clear-data and asserting cleanup")
 	if err := r.remoteRun(remoteUninstallScript, r.cfg.remoteDir, r.cfg.traefikDir); err != nil {
 		return err
 	}

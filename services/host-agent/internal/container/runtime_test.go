@@ -26,6 +26,11 @@ type fakePodmanClient struct {
 	// removeForce records the force flag of each remove, in order with removed.
 	removeForce []bool
 	networks    []string
+	// removedNetworks records each network RemoveNetwork was asked to delete.
+	removedNetworks []string
+	// networkRemoveErr, when set, makes every RemoveNetwork fail, so a test
+	// can pin that the orchestrator sees a refused network removal.
+	networkRemoveErr error
 
 	// stopErr, when set, makes every stop fail, so a test can pin that removal
 	// still happens.
@@ -109,6 +114,12 @@ func (f *fakePodmanClient) EnsureNetwork(_ context.Context, name string) error {
 	return nil
 }
 
+func (f *fakePodmanClient) RemoveNetwork(_ context.Context, name string) error {
+	f.record("remove-network")
+	f.removedNetworks = append(f.removedNetworks, name)
+	return f.networkRemoveErr
+}
+
 func (f *fakePodmanClient) Exec(_ context.Context, _ string, _ []string) ([]byte, error) {
 	return nil, nil
 }
@@ -126,6 +137,36 @@ func TestPodmanRuntimeRemoveHostPathDelegates(t *testing.T) {
 	require.NoError(t, runtime.RemoveHostPath(context.Background(), "/var/tmp/bloud/data/affine"))
 	assert.Equal(t, []string{"remove-host-path"}, client.events)
 	assert.Equal(t, []string{"/var/tmp/bloud/data/affine"}, client.removed)
+}
+
+func TestPodmanRuntimeRemoveNetworkDelegates(t *testing.T) {
+	client := &fakePodmanClient{}
+	runtime := newPodmanRuntime(client)
+
+	require.NoError(t, runtime.RemoveNetwork(context.Background(), "affine-internal"))
+	assert.Equal(t, []string{"remove-network"}, client.events)
+	assert.Equal(t, []string{"affine-internal"}, client.removedNetworks)
+}
+
+// An empty network name is the same no-op EnsureNetwork uses: there is no
+// network to remove, and the uninstall pass must not treat it as a failure.
+func TestPodmanRuntimeRemoveNetworkEmptyNameIsNoOp(t *testing.T) {
+	client := &fakePodmanClient{}
+	runtime := newPodmanRuntime(client)
+
+	require.NoError(t, runtime.RemoveNetwork(context.Background(), ""))
+	assert.Empty(t, client.events)
+}
+
+// A refused removal reaches the caller as an error: the orchestrator defers
+// the uninstall instead of treating the network as gone.
+func TestPodmanRuntimeRemoveNetworkPropagatesRefusal(t *testing.T) {
+	client := &fakePodmanClient{networkRemoveErr: errors.New("network is being used")}
+	runtime := newPodmanRuntime(client)
+
+	err := runtime.RemoveNetwork(context.Background(), "affine-internal")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "network is being used")
 }
 
 func TestPodmanRuntimeEnsureIsIdempotentAndRecreatesChangedSpec(t *testing.T) {

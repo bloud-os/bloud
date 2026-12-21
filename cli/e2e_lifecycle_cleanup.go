@@ -60,5 +60,22 @@ until ! curl -sS -H "Authorization: Bearer $tok" http://localhost:3000/api/apps/
   sleep 2
 done
 ! podman container exists apps-jellyfin
-test ! -e "$1/data/jellyfin"
+test ! -e "$1/data/apps/jellyfin"
+! grep -q 'jellyfin' "$2/apps-routes.yml"`
+
+// The keep-data uninstall is the other half of the choice: the containers
+// and the routes go, and the app's private tree under the data directory
+// stays on disk. The path is $BLOUD_DATA_DIR/apps/jellyfin, the same tree
+// the clear-data script asserts is gone.
+var remoteKeepDataUninstallScript = `tok="$(cat ${1}/data/host-agent-api-token)"
+http_code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d '{"clearData":false}' http://localhost:3000/api/apps/jellyfin/uninstall)"
+printf 'keep-data uninstall response: %s\n' "$http_code"
+test "$http_code" -ge 200 && test "$http_code" -lt 300
+deadline=$((SECONDS + 300))
+until ! curl -sS -H "Authorization: Bearer $tok" http://localhost:3000/api/apps/installed | grep -q '"catalog_id":"jellyfin"'; do
+  if ((SECONDS >= deadline)); then echo "timed out waiting for jellyfin removal"; exit 1; fi
+  sleep 2
+done
+! podman container exists apps-jellyfin
+test -e "$1/data/apps/jellyfin"
 ! grep -q 'jellyfin' "$2/apps-routes.yml"`

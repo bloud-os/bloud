@@ -55,13 +55,16 @@ export function installApp(name: string): Promise<CommandResult<App>> {
  * The claim is a removal, so the tile goes now and the command is done when the
  * snapshot no longer has the record. That is the same rule as every other
  * convergence command: a command settles when its own claim is true.
+ *
+ * `clearData` is the data-deletion choice the confirmation dialog offered; it
+ * rides on the request so the orchestrator honors it on every retry.
  */
-export function uninstallApp(name: string): Promise<CommandResult<IntentResponse>> {
+export function uninstallApp(name: string, clearData: boolean): Promise<CommandResult<IntentResponse>> {
 	return runCommand({
 		key: commandKey('uninstall', name),
 		failure: `Could not uninstall ${name}`,
 		unconfirmed: `${name} is still installed`,
-		run: () => apiUninstall(name),
+		run: () => apiUninstall(name, clearData),
 		optimistic: { kind: 'apps.removed', key: name, value: { catalogId: name } },
 		read: streamIsTheRead,
 		window: SNAPSHOT_WINDOW

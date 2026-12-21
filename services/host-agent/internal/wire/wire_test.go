@@ -37,6 +37,11 @@ func (r *recordingRuntime) EnsureNetwork(_ context.Context, name string) error {
 	return nil
 }
 
+func (r *recordingRuntime) RemoveNetwork(_ context.Context, name string) error {
+	r.calls = append(r.calls, "RemoveNetwork:"+name)
+	return nil
+}
+
 func (r *recordingRuntime) Ensure(_ context.Context, _ containerruntime.Spec) (containerruntime.EnsureResult, error) {
 	r.calls = append(r.calls, "Ensure")
 	return containerruntime.EnsureResult{}, nil

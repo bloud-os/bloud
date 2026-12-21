@@ -274,6 +274,76 @@ func TestClient_EnsureNetworkRejectsUnsafeNetworkName(t *testing.T) {
 	require.ErrorContains(t, client.EnsureNetwork(context.Background(), "../apps-net"), "invalid network name")
 }
 
+func TestClient_RemoveNetworkDeletesTheNetwork(t *testing.T) {
+	var deletedPath string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/libpod/networks/affine-internal" && r.Method == http.MethodDelete {
+			deletedPath = r.URL.Path
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	require.NoError(t, client.RemoveNetwork(context.Background(), "affine-internal"))
+	assert.Equal(t, "/libpod/networks/affine-internal", deletedPath)
+}
+
+// A network that is already gone is success, not an error: an uninstall
+// retry that reaches the network step twice must not fail the second time.
+func TestClient_RemoveNetworkMissingIsSuccess(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/libpod/networks/gone" && r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	require.NoError(t, client.RemoveNetwork(context.Background(), "gone"))
+}
+
+// A network with attached containers is refused by podman, and the refusal
+// reaches the caller as an error: the uninstall defers and the network stays.
+func TestClient_RemoveNetworkInUseFails(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/libpod/networks/inuse" && r.Method == http.MethodDelete {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"cause":"network is being used"}`))
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	err = client.RemoveNetwork(context.Background(), "inuse")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "network is being used")
+}
+
+func TestClient_RemoveNetworkRejectsUnsafeNetworkName(t *testing.T) {
+	client := &Client{runner: &fakeCommandRunner{}}
+
+	require.ErrorContains(t, client.RemoveNetwork(context.Background(), "../apps-net"), "invalid network name")
+}
+
 func TestClient_PullImageUsesPodmanCLI(t *testing.T) {
 	runner := &fakeCommandRunner{}
 	client := &Client{runner: runner}

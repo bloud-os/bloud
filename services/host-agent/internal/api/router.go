@@ -281,7 +281,6 @@ func imageSizer(c *podman.Client) func(ctx context.Context, image string) (int64
 func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps *routerDeps) *routerModules {
 	appsMod := NewAppsModule(deps.catalogCache, deps.appStore, deps.orchCaller, logger)
 	appsMod.SetAppsDir(cfg.AppsDir)
-	appsMod.SetDataDir(cfg.DataDir)
 	appsMod.SetExternalAppStore(deps.externalApps)
 	// The pre-flight plans read the dependency graph the orchestrator owns,
 	// so the API answers against the same installed set the next install

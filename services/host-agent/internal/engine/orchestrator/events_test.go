@@ -130,6 +130,7 @@ func (r *pullTestRuntime) report(containerName, image string, p containerruntime
 }
 
 func (r *pullTestRuntime) EnsureNetwork(context.Context, string) error { return nil }
+func (r *pullTestRuntime) RemoveNetwork(context.Context, string) error { return nil }
 func (r *pullTestRuntime) Ensure(context.Context, containerruntime.Spec) (containerruntime.EnsureResult, error) {
 	return containerruntime.EnsureResult{}, nil
 }

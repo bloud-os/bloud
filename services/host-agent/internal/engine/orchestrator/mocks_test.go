@@ -382,6 +382,11 @@ func (m *MockContainerRuntime) EnsureNetwork(ctx context.Context, name string) e
 	return args.Error(0)
 }
 
+func (m *MockContainerRuntime) RemoveNetwork(ctx context.Context, name string) error {
+	args := m.Called(ctx, name)
+	return args.Error(0)
+}
+
 func (m *MockContainerRuntime) Ensure(ctx context.Context, spec containerruntime.Spec) (containerruntime.EnsureResult, error) {
 	args := m.Called(ctx, spec)
 	return args.Get(0).(containerruntime.EnsureResult), args.Error(1)
