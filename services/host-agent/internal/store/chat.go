@@ -35,6 +35,7 @@ type ChatStoreInterface interface {
 	Touch(id string) error
 	AddMessage(sessionID, role, content string) (*ChatMessage, error)
 	GetMessages(sessionID string) ([]*ChatMessage, error)
+	DeleteMessage(id int64) error
 }
 
 // ChatStore persists chat sessions and messages in SQLite.
@@ -129,6 +130,15 @@ func (s *ChatStore) AddMessage(sessionID, role, content string) (*ChatMessage, e
 	}
 	id, _ := res.LastInsertId()
 	return &ChatMessage{ID: id, SessionID: sessionID, Role: role, Content: content}, nil
+}
+
+// DeleteMessage removes one message by id. Regenerate uses it to drop the
+// trailing assistant answer before it re-runs the turn that produced it.
+func (s *ChatStore) DeleteMessage(id int64) error {
+	if _, err := s.db.Exec(`DELETE FROM chat_messages WHERE id = ?`, id); err != nil {
+		return fmt.Errorf("delete chat message: %w", err)
+	}
+	return nil
 }
 
 func (s *ChatStore) GetMessages(sessionID string) ([]*ChatMessage, error) {

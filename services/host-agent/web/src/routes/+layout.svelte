@@ -128,6 +128,11 @@
 		transition: margin-left 0.2s ease;
 		display: flex;
 		flex-direction: column;
+		/* A flex item refuses to shrink below its content's min-content width,
+		   and a route with a nowrap line (the chat header's session title) then
+		   drags the whole page sideways on a phone. Zero lets the route size its
+		   own lines and keep them inside the viewport. */
+		min-width: 0;
 	}
 
 	/* The skip target is focused, so it would otherwise arrive wearing the global
