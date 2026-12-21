@@ -178,6 +178,9 @@ func NewSettingsRouter(mod *settingsModule, r chi.Router) {
 	r.Get("/settings/timezone", mod.GetTimezoneHandler())
 	r.Put("/settings/timezone", mod.SetTimezoneHandler())
 
+	r.Get("/settings/mcp-write-enabled", mod.GetMCPWriteEnabledHandler())
+	r.Put("/settings/mcp-write-enabled", mod.SetMCPWriteEnabledHandler())
+
 	r.Get("/admin/users", mod.ListUsersHandler())
 	r.Post("/admin/users", mod.CreateManagedUserHandler())
 	r.Delete("/admin/users/{username}", mod.DeleteManagedUserHandler())
