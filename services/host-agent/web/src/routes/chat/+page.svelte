@@ -80,6 +80,14 @@
 		void refreshSessions();
 	}
 
+	// adoptSession makes the picker follow the session the server just minted.
+	// Until the list catches up the select has no option for its value and
+	// paints blank, so an unknown id refreshes the list at once.
+	function adoptSession(id: string) {
+		currentId = id;
+		if (!sessions.some((s) => s.id === id)) void refreshSessions();
+	}
+
 	// One SSE event from the stream.
 	function handleEvent(evt: {
 		type?: string;
@@ -93,12 +101,7 @@
 	}) {
 		switch (evt.type) {
 			case 'session':
-				if (evt.id) {
-					currentId = evt.id;
-					// The server just minted this session. Until the list catches
-					// up the select has no option for its value and paints blank.
-					if (!sessions.some((s) => s.id === evt.id)) void refreshSessions();
-				}
+				if (evt.id) adoptSession(evt.id);
 				break;
 			case 'delta':
 				streamText += evt.text ?? '';
