@@ -19,13 +19,28 @@ The branch carries the chat MCP UI work from the first handoff, plus two follow-
 - **Code review: approve with notes, no must-fix.** Every decision in the first handoff verified against code with file:line evidence. One should-fix is a scope decision, not a defect: the chat route is not admin-only, so any signed-in user can drive installed MCP tools with the providers' own credentials, including write-capable ones. Decide: gate tool registration on the admin role, or record the decision. Full report: `/var/tmp/code-review-chat-mcp-ui.md`.
 - **UX review: OK with notes, no must-fix.** The previous merge blocker (mobile composer pinning) is fixed and verified. One should-fix: at 390px a titled session overflows horizontally because the session picker's select sizes to its longest option. Verified pre-existing on main, so it is a follow-up, not a blocker. Full report: `/var/tmp/ux-review-chat-mcp-ui.md`.
 
-## In flight when this file was written
+## The chat surface redesign
 
-A second agent is redesigning the chat page so it matches the quality bar of the chat apps people use elsewhere. The maintainer reviewed the first screenshots and asked for: a sessions column replacing the native select row, collapsed by default with a header toggle; a centered narrow conversation column; copy and regenerate on assistant messages; an auto-growing textarea with an icon send control; the connection panel restyled out of the raw details element; the read-only disclaimer removed from the page header. The page is also being split into components to satisfy the 500-line file guard. This work will land as a second pull request. Do not run `./bloud validate` or any vite build while the redesign agent holds the working tree: a build stomps the running dev server's generated files and reloads the page mid-review.
+The redesign landed as the second pull request, open against `main`. The first
+pull request, #39, is merged and carries the chat MCP UI work, the gofmt
+reformat, and this file.
+
+The redesign brings a sessions column, collapsed by default behind a header
+toggle, a centered readable conversation column, copy and regenerate on
+answers, an auto-growing composer with an icon send and a stop control, a
+restyled connection card, and no read-only subtitle. A phone no longer
+scrolls sideways: the 390px overflow is fixed, and the page is split into
+components under the 500-line cap.
+
+The regenerate endpoint is new: `POST /api/chat/sessions/{id}/regenerate`
+deletes the trailing assistant message and re-runs the last user turn.
+Stopping a streamed turn is client-side only; the partial answer is not
+persisted, so a reload shows the unanswered user turn. That divergence is a
+known limit of stopping without a persist endpoint.
 
 ## Follow-up queue
 
-1. The chat surface redesign, as its own pull request (in flight above).
+1. The chat surface redesign, open as the second pull request. Finish its review, then merge.
 2. The core MCP surface, designed in `docs/plans/core-mcp-surface.md`. The decision: `bloud-mcp` owns tools about Bloud only, chat and core share one implementation of the instance tools, child apps keep their own MCP surfaces, and no aggregating gateway. The plan file is not yet indexed in `docs/ROADMAP.md`; add the row when the plan branch opens.
 3. The hermes question this design answers: Hermes should consume the core surface for instance knowledge, and keep per-provider contract wiring for child tools.
 4. The Finding 1 scope decision above.
