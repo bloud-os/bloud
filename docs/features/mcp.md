@@ -535,6 +535,24 @@ the key, so the reachability question for Penpot is the reachability question fo
 Penpot: the key is the gate, and the endpoint exists only while
 `enable-mcp` left the nginx rule in place.
 
+### Provider reachability from a wrapper
+
+The wrapper's `PostStart` proves the wrapper endpoint and its own readiness.
+It does not add a generic provider-origin probe. A probe would run on every
+resync pass. A network dial on every pass adds cost to the steady state. A
+provider outage fails `PostStart` on every pass, so node status changes back
+and forth and the orchestrator keeps retrying. The external provider origin is
+outside Bloud's control, so a probe has no stable target to point at.
+
+`arr-mcp` is the exception, because its image ships a health surface. Its
+`PostStart` calls the `get_stack_health` tool and fails the node when the
+`degraded` list is not empty. That check is app-specific, not a generic one.
+
+The other wrappers rely on two signals. The provider call returns a connect
+error at tool-call time, and the wrapper and app logs name the address that
+failed. A healthy wrapper endpoint can still return tool errors while the
+external provider is unreachable.
+
 ---
 
 ## Data Flow
@@ -839,10 +857,11 @@ address.
    which is a state consumers must survive, not an error to retry.
 4. **Make it idempotent.** Regenerate only when the stored credential is absent.
    A configurator that generates per pass invalidates every registered namespace.
-5. **Fail the node when the provider is the thing being wired.** The wrapper's
-   whole purpose is its endpoint; a wrapper that cannot reach its target should
-   retry. Log and swallow only when the node's core value to users is independent
-   of the contract.
+5. **Fail the node when the provider is the thing being wired.** Verify the
+   wrapper endpoint and any app-specific provider health surface, not a generic
+   provider probe. `apps/arr-mcp` is the working example: it checks
+   `get_stack_health` and fails on a non-empty `degraded` list. Log and swallow
+   only when the node's core value to users is independent of the contract.
 6. **Test it.** `apps/affine-mcp/configurator_test.go` is the wrapper pattern
    (config written, bearer persisted and not rotated, incomplete binding writes
    no credential, readiness probe). `apps/affine/workspace_test.go` is the
