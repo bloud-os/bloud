@@ -19,6 +19,7 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/config"
 	containerruntime "github.com/bloud-os/bloud/services/host-agent/internal/container"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/db"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
@@ -200,7 +201,8 @@ func buildAgentStack(logger *slog.Logger) *agentStack {
 	st.database = openAgentDatabase(st.cfg, logger)
 
 	// Podman client and runtime: the client is shared by the runtime, the
-	// configurator deps, and the warm-stack check the dev fast gate runs.
+	// container service, the configurator deps, and the warm-stack check the
+	// dev fast gate runs.
 	st.client = newAgentPodmanClient(logger)
 	st.runtime = containerruntime.NewPodmanRuntime(st.client)
 
@@ -424,6 +426,7 @@ func (st *agentStack) wireInput() wire.Input {
 		CatalogCache:      st.catalog,
 		Registry:          st.registry,
 		ContainerRuntime:  st.runtime,
+		ContainerService:  containersvc.NewPodman(st.client),
 		EventsBus:         st.eventsBus,
 		Authentik:         st.authClient,
 		Settings:          st.settings,
