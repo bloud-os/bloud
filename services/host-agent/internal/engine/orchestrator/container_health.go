@@ -5,9 +5,11 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 )
 
 // registerContainerOwner records that containerName belongs to appCatalogID.
@@ -75,7 +77,7 @@ func convertHealthCheckTest(test []string) []string {
 // runContainerHealthCheck polls the health check command inside the named container
 // until it passes or retries are exhausted, respecting context cancellation.
 func (o *Orchestrator) runContainerHealthCheck(ctx context.Context, containerName string, hc *catalog.ContainerHealthCheck) error {
-	if o.config.Runtime.Containers == nil {
+	if o.config.Runtime.ContainerService == nil {
 		return nil
 	}
 	interval := time.Duration(hc.Interval) * time.Second
@@ -101,12 +103,25 @@ func (o *Orchestrator) runContainerHealthCheck(ctx context.Context, containerNam
 		}
 		execCtx, cancel := context.WithTimeout(ctx, timeout)
 		execCmd := convertHealthCheckTest(hc.Test)
-		err := o.config.Runtime.Containers.Exec(execCtx, containerName, execCmd)
+		res, err := o.config.Runtime.ContainerService.Exec(execCtx, containerName, execCmd)
 		cancel()
-		if err == nil {
+		if err == nil && res.ExitCode == 0 {
 			return nil
 		}
-		o.logger.Info("container health check attempt failed", "container", containerName, "attempt", attempt+1, "retries", retries, "error", err)
+		o.logger.Info("container health check attempt failed", "container", containerName, "attempt", attempt+1, "retries", retries, "error", healthCheckAttemptError(err, res))
 	}
 	return fmt.Errorf("container health check failed after %d attempts for %q", retries, containerName)
+}
+
+// healthCheckAttemptError describes one failed health check attempt: the
+// service error when the command could not run, otherwise the exit code and
+// any stderr the command wrote.
+func healthCheckAttemptError(err error, res containersvc.ExecResult) string {
+	if err != nil {
+		return err.Error()
+	}
+	if stderr := strings.TrimSpace(res.Stderr); stderr != "" {
+		return fmt.Sprintf("exit code %d: %s", res.ExitCode, stderr)
+	}
+	return fmt.Sprintf("exit code %d", res.ExitCode)
 }
