@@ -93,7 +93,12 @@
 	}) {
 		switch (evt.type) {
 			case 'session':
-				if (evt.id) currentId = evt.id;
+				if (evt.id) {
+					currentId = evt.id;
+					// The server just minted this session. Until the list catches
+					// up the select has no option for its value and paints blank.
+					if (!sessions.some((s) => s.id === evt.id)) void refreshSessions();
+				}
 				break;
 			case 'delta':
 				streamText += evt.text ?? '';
