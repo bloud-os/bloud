@@ -18,6 +18,7 @@ type FakeAuthentikClient struct {
 	oauthAppClientSecret string
 	oidcConfig           *authentik.OIDCConfig
 	exchangeCodeCalled   bool
+	exchangeCodeVerifier string
 	exchangeCodeResp     *authentik.TokenResponse
 	getUserInfoCalled    bool
 	userInfo             *authentik.UserInfo
@@ -51,8 +52,9 @@ func (f *FakeAuthentikClient) EnsureBloudOAuthApp(ctx context.Context, baseURLs 
 	return f.oidcConfig, nil
 }
 
-func (f *FakeAuthentikClient) ExchangeCode(ctx context.Context, code, redirectURI, clientID, clientSecret string) (*authentik.TokenResponse, error) {
+func (f *FakeAuthentikClient) ExchangeCode(ctx context.Context, code, redirectURI, clientID, clientSecret, codeVerifier string) (*authentik.TokenResponse, error) {
 	f.exchangeCodeCalled = true
+	f.exchangeCodeVerifier = codeVerifier
 	return f.exchangeCodeResp, nil
 }
 

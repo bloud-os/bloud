@@ -33,8 +33,9 @@ type fakeAuthentik struct {
 }
 
 type fakeProvider struct {
-	mappings []string
-	validity string
+	mappings   []string
+	validity   string
+	clientType string
 }
 
 func newFakeAuthentik(t *testing.T, existing *fakeProvider, withOfflineAccess bool) *fakeAuthentik {
@@ -87,6 +88,7 @@ func newFakeAuthentik(t *testing.T, existing *fakeProvider, withOfflineAccess bo
 				fresh.mappings = append(fresh.mappings, v.(string))
 			}
 			fresh.validity, _ = f.created["access_token_validity"].(string)
+			fresh.clientType, _ = f.created["client_type"].(string)
 			f.fresh = fresh
 			w.WriteHeader(http.StatusCreated)
 			_ = json.NewEncoder(w).Encode(map[string]any{"pk": 9})
@@ -103,6 +105,7 @@ func newFakeAuthentik(t *testing.T, existing *fakeProvider, withOfflineAccess bo
 				_ = json.NewEncoder(w).Encode(map[string]any{
 					"property_mappings":     p.mappings,
 					"access_token_validity": p.validity,
+					"client_type":           p.clientType,
 					"redirect_uris":         []map[string]string{{"matching_mode": "strict", "url": "http://vaultwarden.localhost:8080/identity/connect/oidc-signin"}},
 				})
 			case http.MethodPatch:
@@ -141,7 +144,7 @@ func newFakeAuthentik(t *testing.T, existing *fakeProvider, withOfflineAccess bo
 
 func (f *fakeAuthentik) ensure(tuning OIDCTuning) error {
 	c := NewClient(f.server.URL, "test-token")
-	return c.EnsureNativeOIDC(context.Background(), "vaultwarden", "Vaultwarden", "client-id", "client-secret",
+	return c.EnsureNativeOIDC(context.Background(), "vaultwarden", "Vaultwarden", "client-id", "client-secret", "confidential",
 		[]string{"http://vaultwarden.localhost:8080/identity/connect/oidc-signin"}, "", tuning)
 }
 
