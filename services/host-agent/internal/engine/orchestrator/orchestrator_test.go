@@ -805,7 +805,7 @@ func TestOrchestrator_EnsureSSO_SkipsNonPrimaryContainerNodes(t *testing.T) {
 
 	// The primary node provisions exactly once.
 	ssoMock.On("EnsureNativeOIDC", mock.Anything, mock.Anything, mock.Anything,
-		mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
+		mock.Anything, mock.Anything, mock.Anything, mock.Anything, mock.Anything).Return(nil)
 	require.NoError(t, orch.ensureSSO(context.Background(), "apps-immich-server"))
 	ssoMock.AssertExpectations(t)
 }
@@ -849,9 +849,9 @@ func TestOrchestrator_EnsureSSO_PassesDeclaredOIDCTuning(t *testing.T) {
 	orch.registerContainerOwner("apps-vaultwarden", "vaultwarden")
 	orch.registerContainerOwner("apps-plain", "plain")
 
-	ssoMock.On("EnsureNativeOIDC", "vaultwarden", "Vaultwarden", mock.Anything, mock.Anything, mock.Anything, mock.Anything,
+	ssoMock.On("EnsureNativeOIDC", "vaultwarden", "Vaultwarden", mock.Anything, mock.Anything, "confidential", mock.Anything, mock.Anything,
 		authentik.OIDCTuning{ExtraScopes: []string{"offline_access"}, AccessTokenMinutes: 60}).Return(nil).Once()
-	ssoMock.On("EnsureNativeOIDC", "plain", "Plain", mock.Anything, mock.Anything, mock.Anything, mock.Anything,
+	ssoMock.On("EnsureNativeOIDC", "plain", "Plain", mock.Anything, mock.Anything, "confidential", mock.Anything, mock.Anything,
 		authentik.OIDCTuning{}).Return(nil).Once()
 
 	require.NoError(t, orch.ensureSSO(context.Background(), "apps-vaultwarden"))

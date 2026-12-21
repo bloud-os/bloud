@@ -103,7 +103,7 @@ func (o *Orchestrator) ensureSSO(ctx context.Context, id string) error {
 			return fmt.Errorf("building OIDC inputs for %q", appID)
 		}
 		o.logger.Info("provisioning native-oidc SSO", "app", appID)
-		return o.sso.EnsureNativeOIDC(ctx, appID, catalogApp.DisplayName, inputs.ClientID, inputs.ClientSecret, inputs.RedirectURIs, inputs.LaunchURL,
+		return o.sso.EnsureNativeOIDC(ctx, appID, catalogApp.DisplayName, inputs.ClientID, inputs.ClientSecret, inputs.ClientType, inputs.RedirectURIs, inputs.LaunchURL,
 			authentik.OIDCTuning{ExtraScopes: inputs.ExtraScopes, AccessTokenMinutes: inputs.AccessTokenMinutes})
 	}
 

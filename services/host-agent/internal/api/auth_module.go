@@ -6,8 +6,10 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/bloud-os/bloud/pkg/authentik"
 	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
@@ -25,6 +27,77 @@ const (
 	stateCookieName   = "bloud_oauth_state"
 	stateCookieMaxAge = 10 * 60 // 10 minutes
 )
+
+// The cookie names deliberately carry no __Host- prefix: a __Host- cookie is
+// dropped by the browser on a plain-http origin, and a Bloud instance served
+// over plain http on a LAN address must keep signing visitors in. The
+// deployment scheme decides the Secure attribute instead (see sessionCookie).
+
+// sessionCookie builds the session cookie. Every write of it, set and clear
+// alike, carries the same attributes, so a clear the browser accepts always
+// matches the set. No Domain is set: the cookie is host-only on purpose.
+func sessionCookie(value string, expires time.Time, secure bool) *http.Cookie {
+	return &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    value,
+		Path:     "/",
+		Expires:  expires,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+	}
+}
+
+// clearSessionCookie removes the session cookie with the same attributes the
+// set carries.
+func clearSessionCookie(secure bool) *http.Cookie {
+	return &http.Cookie{
+		Name:     sessionCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+	}
+}
+
+// stateCookie builds the OAuth state cookie, which lives exactly as long as
+// one login may take.
+func stateCookie(value string, secure bool) *http.Cookie {
+	return &http.Cookie{
+		Name:     stateCookieName,
+		Value:    value,
+		Path:     "/",
+		MaxAge:   stateCookieMaxAge,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+	}
+}
+
+// clearStateCookie removes the state cookie with the same attributes the set
+// carries.
+func clearStateCookie(secure bool) *http.Cookie {
+	return &http.Cookie{
+		Name:     stateCookieName,
+		Value:    "",
+		Path:     "/",
+		MaxAge:   -1,
+		HttpOnly: true,
+		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+	}
+}
+
+// hostSetServesHTTPS reports whether the configured address serves the
+// dashboard under https, which is when the browser must refuse to send these
+// cookies over plain http. The flag comes from the configured address, never
+// from a request header: a spoofed X-Forwarded-Proto must not decide cookie
+// scope.
+func hostSetServesHTTPS(hosts *hostset.Resolver) bool {
+	return hosts != nil && hosts.Get().PublicScheme() == hostset.SchemeHTTPS
+}
 
 type contextKey string
 
@@ -147,7 +220,7 @@ type sessionStoreInterface interface {
 type AuthentikClientInterface interface {
 	IsAvailable(ctx context.Context) bool
 	EnsureBloudOAuthApp(ctx context.Context, baseURLs []string, clientSecret string) (*authentik.OIDCConfig, error)
-	ExchangeCode(ctx context.Context, code, redirectURI, clientID, clientSecret string) (*authentik.TokenResponse, error)
+	ExchangeCode(ctx context.Context, code, redirectURI, clientID, clientSecret, codeVerifier string) (*authentik.TokenResponse, error)
 	GetUserInfo(ctx context.Context, accessToken string) (*authentik.UserInfo, error)
 }
 
@@ -171,6 +244,10 @@ type authModule struct {
 	// hostset.Resolve already seeds that env var into the set as a per-host URL
 	// override, and duplicating it would give one URL two owners.
 	hosts *hostset.Resolver
+	// pending holds the PKCE verifier and nonce of each login this instance
+	// started, keyed by the state the browser carries. One callback consumes
+	// one entry, so a replayed state or nonce finds nothing to consume.
+	pending *pendingAuthStore
 }
 
 // NewAuthModule creates a new AuthModule. selfPort is host-agent's own bind
@@ -195,7 +272,14 @@ func NewAuthModule(
 		logger:          logger,
 		selfPort:        selfPort,
 		hosts:           hosts,
+		pending:         newPendingAuthStore(),
 	}
+}
+
+// cookieSecure reports whether this deployment serves the dashboard under
+// https, which is when the session and state cookies must carry Secure.
+func (m *authModule) cookieSecure() bool {
+	return hostSetServesHTTPS(m.hosts)
 }
 
 // ---- Login ----

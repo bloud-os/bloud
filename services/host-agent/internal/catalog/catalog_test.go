@@ -248,11 +248,11 @@ func TestLoader_ValidateApp_OIDCTuning(t *testing.T) {
 	}{
 		{
 			name: "scopes and token lifetime on native-oidc",
-			app:  base(SSO{Strategy: "native-oidc", Scopes: []string{"offline_access"}, AccessTokenMinutes: 60}),
+			app:  base(SSO{Strategy: "native-oidc", CallbackPath: "/auth/login", Scopes: []string{"offline_access"}, AccessTokenMinutes: 60}),
 		},
 		{
 			name: "no tuning is the default",
-			app:  base(SSO{Strategy: "native-oidc"}),
+			app:  base(SSO{Strategy: "native-oidc", CallbackPath: "/auth/login"}),
 		},
 		{
 			name:    "scopes rejected for forward-auth",
@@ -266,22 +266,22 @@ func TestLoader_ValidateApp_OIDCTuning(t *testing.T) {
 		},
 		{
 			name:    "negative token lifetime",
-			app:     base(SSO{Strategy: "native-oidc", AccessTokenMinutes: -1}),
+			app:     base(SSO{Strategy: "native-oidc", CallbackPath: "/auth/login", AccessTokenMinutes: -1}),
 			wantErr: "must not be negative",
 		},
 		{
 			name:    "blank scope",
-			app:     base(SSO{Strategy: "native-oidc", Scopes: []string{" "}}),
+			app:     base(SSO{Strategy: "native-oidc", CallbackPath: "/auth/login", Scopes: []string{" "}}),
 			wantErr: "single non-empty scope names",
 		},
 		{
 			name:    "built-in scope is redundant (and email would swap in the unverified mapping)",
-			app:     base(SSO{Strategy: "native-oidc", Scopes: []string{"email"}}),
+			app:     base(SSO{Strategy: "native-oidc", CallbackPath: "/auth/login", Scopes: []string{"email"}}),
 			wantErr: "already carries it",
 		},
 		{
 			name:    "scope with a space (a scope list, not a scope)",
-			app:     base(SSO{Strategy: "native-oidc", Scopes: []string{"offline_access profile"}}),
+			app:     base(SSO{Strategy: "native-oidc", CallbackPath: "/auth/login", Scopes: []string{"offline_access profile"}}),
 			wantErr: "single non-empty scope names",
 		},
 	}

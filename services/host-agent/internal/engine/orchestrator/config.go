@@ -23,10 +23,13 @@ type SSOProvisioner interface {
 	EnsureForwardAuth(ctx context.Context, appName, displayName, externalURL string) error
 
 	// EnsureNativeOIDC creates or verifies the OAuth2 provider + application for a
-	// native-oidc app. redirectURIs must cover every URL the app may use as its
-	// callback (all base URLs plus the direct-port debug URL). tuning carries the
-	// app's optional extra scopes and access token lifetime (zero = defaults).
-	EnsureNativeOIDC(ctx context.Context, appName, displayName, clientID, clientSecret string, redirectURIs []string, launchURL string, tuning authentik.OIDCTuning) error
+	// native-oidc app. clientType is the app's declared OAuth2 client type
+	// ("public" or "confidential", the default): a public client is created
+	// without a client_secret. redirectURIs must cover every URL the app may use
+	// as its callback (all base URLs plus the direct-port debug URL). tuning
+	// carries the app's optional extra scopes and access token lifetime
+	// (zero = defaults).
+	EnsureNativeOIDC(ctx context.Context, appName, displayName, clientID, clientSecret, clientType string, redirectURIs []string, launchURL string, tuning authentik.OIDCTuning) error
 
 	// Deprovision removes the SSO provider and application an app's previous
 	// strategy created, so a strategy change converges away from the old
