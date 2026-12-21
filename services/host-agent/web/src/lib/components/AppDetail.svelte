@@ -40,7 +40,8 @@
 		 * Ask to remove this app.
 		 *
 		 * The detail does not remove anything itself. Removing an app deletes its
-		 * containers and its data directory, and the home grid already requires an
+		 * containers, and it deletes the data directory only when the operator
+		 * chooses that in the confirmation, and the home grid already requires an
 		 * explicit confirmation for that through `UninstallModal`. Two doors on one
 		 * destructive act must not carry two safety levels, so this hands the name
 		 * to the catalog, which opens the same dialog and the same store command.

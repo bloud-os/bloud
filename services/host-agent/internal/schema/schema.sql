@@ -12,6 +12,7 @@ CREATE TABLE IF NOT EXISTS apps (
     is_system INTEGER NOT NULL DEFAULT 0,
     sso_strategy TEXT NOT NULL DEFAULT '',
     integration_config TEXT DEFAULT '{}',
+    clear_data INTEGER NOT NULL DEFAULT 0,
     installed_at TEXT DEFAULT (datetime('now')),
     updated_at TEXT DEFAULT (datetime('now'))
 );

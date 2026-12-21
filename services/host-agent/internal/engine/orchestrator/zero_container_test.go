@@ -4,11 +4,14 @@ package orchestrator
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bloud-os/bloud/services/host-agent/internal/dirs"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/graph"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
@@ -66,4 +69,49 @@ func TestZeroContainerApp_Lifecycle_ConvergesThenRemoves(t *testing.T) {
 	node, err := h.g.GetNode("bloud-mcp")
 	require.NoError(t, err)
 	assert.Nil(t, node, "the graph node is removed")
+}
+
+// TestZeroContainerApp_ClearData_RemovesDataDirectory pins the rule that
+// clearData applies to container-less apps too: the no-container branch used
+// to remove nothing, so an operator who asked for the data to go kept it.
+func TestZeroContainerApp_ClearData_RemovesDataDirectory(t *testing.T) {
+	h := newConvergeHarness(t)
+	h.addCatalogApp("bloud-mcp-clear", "Bloud MCP Clear", 0)
+
+	h.orch.converge(context.Background(), []Intent{NewInstallAppIntent("bloud-mcp-clear")})
+
+	dataDir := dirs.AppDataDir("/tmp/bloud-test", "bloud-mcp-clear")
+	require.NoError(t, os.MkdirAll(dataDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "state.json"), []byte("{}"), 0o600))
+	t.Cleanup(func() { _ = os.RemoveAll(dataDir) })
+
+	h.orch.converge(context.Background(), []Intent{NewUninstallAppIntent("bloud-mcp-clear", true)})
+
+	app, err := h.appStore.GetByCatalogID("bloud-mcp-clear")
+	require.NoError(t, err)
+	assert.Nil(t, app, "the store row is removed")
+	_, err = os.Stat(dataDir)
+	assert.True(t, os.IsNotExist(err), "clearData=true removes the data directory of a container-less app")
+}
+
+// TestZeroContainerApp_KeepData_HoldsDataDirectory is the other half: with
+// clearData=false the container-less app's data directory survives.
+func TestZeroContainerApp_KeepData_HoldsDataDirectory(t *testing.T) {
+	h := newConvergeHarness(t)
+	h.addCatalogApp("bloud-mcp-keep", "Bloud MCP Keep", 0)
+
+	h.orch.converge(context.Background(), []Intent{NewInstallAppIntent("bloud-mcp-keep")})
+
+	dataDir := dirs.AppDataDir("/tmp/bloud-test", "bloud-mcp-keep")
+	require.NoError(t, os.MkdirAll(dataDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "state.json"), []byte("{}"), 0o600))
+	t.Cleanup(func() { _ = os.RemoveAll(dataDir) })
+
+	h.orch.converge(context.Background(), []Intent{NewUninstallAppIntent("bloud-mcp-keep", false)})
+
+	app, err := h.appStore.GetByCatalogID("bloud-mcp-keep")
+	require.NoError(t, err)
+	assert.Nil(t, app, "the store row is removed")
+	_, err = os.Stat(dataDir)
+	assert.NoError(t, err, "clearData=false keeps the data directory of a container-less app")
 }

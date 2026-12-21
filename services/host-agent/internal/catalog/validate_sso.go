@@ -13,6 +13,9 @@ import (
 // validation error at load time rather than as an app that silently never
 // joins the provider.
 func validateSSO(app *App) error {
+	if err := validateSSOStrategy(app); err != nil {
+		return err
+	}
 	if len(app.SSO.BypassPaths) > 0 && app.SSO.Strategy != "forward-auth" {
 		return fmt.Errorf("sso.bypassPaths is only valid for strategy: forward-auth (got %q)", app.SSO.Strategy)
 	}
@@ -46,6 +49,25 @@ func validateSSO(app *App) error {
 	if app.SSO.LoopbackIssuer && !app.HasHostNetworkedContainer() {
 		return fmt.Errorf("sso.loopbackIssuer requires a container with network: host " +
 			"(the issuer is http://localhost:<Traefik port>, which resolves to Traefik only in the host network namespace)")
+	}
+	return nil
+}
+
+// validateSSOStrategy holds the strategy declaration itself to what the
+// runtime can build. The strategy names the wiring; a typo or a removed
+// strategy would otherwise load clean and leave the app outside the identity
+// provider with no error anywhere. A native-oidc app must also name its
+// callback path: the provider registers that path on every base URL, and an
+// empty path would register the bare origin, which is not a callback any
+// client sends.
+func validateSSOStrategy(app *App) error {
+	switch app.SSO.Strategy {
+	case "", "none", "native-oidc", "forward-auth", "ldap":
+	default:
+		return fmt.Errorf("sso.strategy %q is not a known strategy (native-oidc, forward-auth, ldap, none)", app.SSO.Strategy)
+	}
+	if app.SSO.Strategy == "native-oidc" && strings.TrimSpace(app.SSO.CallbackPath) == "" {
+		return fmt.Errorf("sso.callbackPath is required for strategy: native-oidc")
 	}
 	return nil
 }

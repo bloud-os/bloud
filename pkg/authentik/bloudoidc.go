@@ -4,9 +4,11 @@ package authentik
 
 import (
 	"context"
+	"encoding/base64"
 	"fmt"
 	"net/http"
 	"net/url"
+	"strings"
 )
 
 // OIDC constants for Bloud's own OAuth2 application
@@ -26,6 +28,12 @@ type OIDCConfig struct {
 	TokenURL     string
 	UserInfoURL  string
 	Issuer       string
+	// IssuerURL is the full issuer the provider signs ID tokens with: the
+	// origin that serves the token endpoint plus the provider path. The
+	// dashboard's ID token validation compares the token's iss claim against
+	// it, because a token minted for another provider or host must not open a
+	// session here.
+	IssuerURL string
 }
 
 // TokenResponse represents the OAuth2 token response
@@ -101,6 +109,10 @@ func (c *Client) EnsureBloudOAuthApp(ctx context.Context, baseURLs []string, cli
 		TokenURL:     "/application/o/token/",
 		UserInfoURL:  "/application/o/userinfo/",
 		Issuer:       "/application/o/" + bloudAppSlug + "/",
+		// The provider signs ID tokens with the issuer of the origin that
+		// serves them. Bloud exchanges the code on this client's own base URL,
+		// so that origin plus the provider path is the issuer to expect.
+		IssuerURL: strings.TrimSuffix(c.baseURL, "/") + "/application/o/" + bloudAppSlug,
 	}, nil
 }
 
@@ -197,17 +209,34 @@ func (c *Client) getFirstCertificateUUID(ctx context.Context) (string, error) {
 	return result.Results[0].PK, nil
 }
 
-// ExchangeCode exchanges an authorization code for tokens
-func (c *Client) ExchangeCode(ctx context.Context, code, redirectURI, clientID, clientSecret string) (*TokenResponse, error) {
+// ExchangeCode exchanges an authorization code for tokens.
+//
+// Client authentication is client_secret_basic (RFC 9700's preference): a
+// confidential client presents its credentials in the Authorization header and
+// keeps no credentials in the form body. A public client (empty secret) sends
+// client_id in the body and no secret, which is what a PKCE client presents.
+// codeVerifier is the PKCE verifier from the authorization request; it is
+// omitted when empty, so a client that never started a PKCE flow exchanges
+// exactly as before.
+func (c *Client) ExchangeCode(ctx context.Context, code, redirectURI, clientID, clientSecret, codeVerifier string) (*TokenResponse, error) {
 	data := url.Values{}
 	data.Set("grant_type", "authorization_code")
 	data.Set("code", code)
 	data.Set("redirect_uri", redirectURI)
-	data.Set("client_id", clientID)
-	data.Set("client_secret", clientSecret)
+	if codeVerifier != "" {
+		data.Set("code_verifier", codeVerifier)
+	}
+	call := c.cl.POST("/application/o/token/").Anonymous()
+	if clientSecret != "" {
+		creds := base64.StdEncoding.EncodeToString([]byte(clientID + ":" + clientSecret))
+		call = call.Header("Authorization", "Basic "+creds)
+	} else {
+		// A public client carries no secret: it identifies itself in the body.
+		data.Set("client_id", clientID)
+	}
 
 	var tokenResp TokenResponse
-	if err := c.cl.POST("/application/o/token/").Anonymous().Form(data).OK(http.StatusOK).DoInto(ctx, &tokenResp); err != nil {
+	if err := call.Form(data).OK(http.StatusOK).DoInto(ctx, &tokenResp); err != nil {
 		return nil, fmt.Errorf("token exchange failed: %w", err)
 	}
 

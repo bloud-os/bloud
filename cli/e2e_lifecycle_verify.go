@@ -28,24 +28,31 @@ func (r *lifecycle) runInstallFlow() error {
 
 var remoteResetJellyfinScript = `tok="$(cat ${1}/data/host-agent-api-token)"
 installed="$(curl -sS -H "Authorization: Bearer $tok" http://localhost:3000/api/apps/installed || printf '[]')"
-if printf '%s' "$installed" | grep -q '"name":"jellyfin"'; then
+if printf '%s' "$installed" | grep -q '"catalog_id":"jellyfin"'; then
   curl -sS -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d '{"clearData":true}' http://localhost:3000/api/apps/jellyfin/uninstall >/dev/null || true
   deadline=$((SECONDS + 120))
-  until ! curl -s -H "Authorization: Bearer $tok" http://localhost:3000/api/apps/installed 2>/dev/null | grep -q '"name":"jellyfin"'; do
+  until ! curl -s -H "Authorization: Bearer $tok" http://localhost:3000/api/apps/installed 2>/dev/null | grep -q '"catalog_id":"jellyfin"'; do
     if ((SECONDS >= deadline)); then exit 1; fi
     sleep 2
   done
 fi
 podman rm -f apps-jellyfin >/dev/null 2>&1 || true
+# Wipe the app's private tree so the journey starts with no data: the
+# keep-data assertion later in the run must see a directory this run's
+# install created, not one a previous run left behind.
+podman unshare rm -rf "$1/data/apps/jellyfin" 2>/dev/null || rm -rf "$1/data/apps/jellyfin" 2>/dev/null || true
 installed="$(curl -sS -H "Authorization: Bearer $tok" http://localhost:3000/api/apps/installed || printf '[]')"
-! printf '%s' "$installed" | grep -q '"name":"jellyfin"'`
+! printf '%s' "$installed" | grep -q '"catalog_id":"jellyfin"'`
 
 var remoteInstallJellyfinScript = `tok="$(cat ${1}/data/host-agent-api-token)"
-http_code="$(curl -sS -o /dev/null -w '%%{http_code}' -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d '{}' http://localhost:3000/api/apps/jellyfin/install)"
-printf 'install response: %%s\n' "$http_code"
+http_code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST -H "Authorization: Bearer $tok" -H 'Content-Type: application/json' -d '{}' http://localhost:3000/api/apps/jellyfin/install)"
+printf 'install response: %s\n' "$http_code"
 test "$http_code" -ge 200 && test "$http_code" -lt 300
 deadline=$((SECONDS + 300))
-until curl -s -H "Authorization: Bearer $tok" http://localhost:3000/api/apps/installed 2>/dev/null | grep -q '"status":"running".*"name":"jellyfin"\|"name":"jellyfin".*"status":"running"'; do
+# The installed list answers as one compact JSON line, so a per-app status
+# check cannot grep it directly: split the response at object braces first,
+# then read the status from the chunk that carries jellyfin's catalog id.
+until curl -s -H "Authorization: Bearer $tok" http://localhost:3000/api/apps/installed 2>/dev/null | tr '{' '\n' | grep '"catalog_id":"jellyfin"' | grep -q '"status":"running"'; do
   if ((SECONDS >= deadline)); then echo "timed out waiting for jellyfin to reach running"; exit 1; fi
   sleep 3
 done

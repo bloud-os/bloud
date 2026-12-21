@@ -154,13 +154,18 @@ func (o *Orchestrator) resetErroredNodes(appName string) {
 	}
 }
 
-// applyUninstallIntent marks an app as uninstalling and tracks its clearData flag.
+// applyUninstallIntent marks an app as uninstalling and persists its clearData
+// flag on the row, where a deferred retry reads it.
 func (o *Orchestrator) applyUninstallIntent(intent UninstallAppIntent, pendingClearData map[string]bool) {
 	if o.appStore == nil {
 		return
 	}
 	if err := o.appStore.UpdateStatus(intent.AppName, store.AppStatusUninstalling); err != nil {
 		o.logger.Error("failed to mark app as uninstalling", "app", intent.AppName, "error", err)
+		return
+	}
+	if err := o.appStore.SetClearData(intent.AppName, intent.ClearData); err != nil {
+		o.logger.Error("failed to record uninstall clear_data choice", "app", intent.AppName, "error", err)
 		return
 	}
 	o.recordOpStart(intent.AppName, intent.AppName, store.OpTypeUninstall, store.OpPhaseTopology)
@@ -303,7 +308,7 @@ func (o *Orchestrator) convergeUninstalls(ctx context.Context, apps []*store.Ins
 		if app.Status != store.AppStatusUninstalling {
 			continue
 		}
-		clearData := pendingClearData[app.CatalogID]
+		clearData := app.ClearData || pendingClearData[app.CatalogID]
 		// Deprovision the identity-provider objects first, before anything is
 		// torn down. If this fails the pass leaves reality as it was and
 		// retries on the next cycle: deleting the store row anyway would lose
@@ -317,7 +322,14 @@ func (o *Orchestrator) convergeUninstalls(ctx context.Context, apps []*store.Ins
 			continue
 		}
 		if err := o.RemoveApp(ctx, app.CatalogID, clearData); err != nil {
-			o.logger.Error("failed to remove app", "app", app.CatalogID, "error", err)
+			// Defer, do not delete: the row and its grid position stay so the
+			// next pass retries. Removing the row here would orphan whatever
+			// the failed removal left behind (a container with no row to
+			// repair it, a network, a secret scope), which is exactly the
+			// failure this cleanup exists to prevent. RemoveApp already
+			// recorded the operation failure.
+			o.logger.Error("failed to remove app, deferring the uninstall for retry", "app", app.CatalogID, "error", err)
+			continue
 		}
 		// Uninstall from store (RemoveApp handles container + graph; store is separate).
 		if err := o.removeAppRecord(app.CatalogID); err != nil {
