@@ -27,6 +27,7 @@ import (
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	containerruntime "github.com/bloud-os/bloud/services/host-agent/internal/container"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/graph"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
@@ -69,6 +70,12 @@ type Input struct {
 	// fails: an appliance that cannot start a container has nothing to
 	// converge.
 	ContainerRuntime containerruntime.Runtime
+
+	// ContainerService reads container logs and runs one-shot commands for
+	// the orchestrator, such as an app's health check. Nil disables the
+	// health check. The product path builds it from the same podman client
+	// as the runtime.
+	ContainerService containersvc.Service
 
 	// EventsBus broadcasts lifecycle transitions to the SSE streams. Nil
 	// disables event publishing.
@@ -254,11 +261,12 @@ func buildOrchestratorConfig(
 			Events:           in.EventsBus,
 		},
 		Runtime: orchestrator.RuntimeConfig{
-			Containers:   runtime,
-			TemplateVars: in.TemplateVars,
-			TraefikGen:   traefikgen.NewGenerator(traefikConfigPath),
-			TraefikPort:  in.TraefikPort,
-			Timezone:     in.Timezone,
+			Containers:       runtime,
+			ContainerService: in.ContainerService,
+			TemplateVars:     in.TemplateVars,
+			TraefikGen:       traefikgen.NewGenerator(traefikConfigPath),
+			TraefikPort:      in.TraefikPort,
+			Timezone:         in.Timezone,
 		},
 		Stores: orchestrator.StoresConfig{
 			AppStore:     in.AppStore,

@@ -4,9 +4,11 @@ package orchestrator
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
@@ -65,6 +67,99 @@ func TestRoutePurity_SyncRoutesStartsNoRuntime(t *testing.T) {
 	require.NoError(t, orch.SyncRoutes())
 	assert.Equal(t, []string{"generate"}, tr.calls,
 		"the only effect of a route sync is the config write")
+}
+
+// switchGenerator is a route generator whose failure the test toggles: the
+// recovery case needs the same setup to fail once and succeed once.
+type switchGenerator struct {
+	fail bool
+}
+
+func (g *switchGenerator) Generate(_ []*catalog.App) error {
+	if g.fail {
+		return errors.New("route config write failed")
+	}
+	return nil
+}
+func (g *switchGenerator) SetAuthentikEnabled(_ bool)      {}
+func (g *switchGenerator) Preview(_ []*catalog.App) string { return "" }
+
+// newRouteSyncOrchestrator builds an orchestrator with one node driven to
+// RUNNING by a pass that has no configurator, so the only route-dependent step
+// is the promotion Reconcile performs.
+func newRouteSyncOrchestrator(t *testing.T, appStore *FakeAppStore, gen *switchGenerator) (*Orchestrator, *graph.Graph) {
+	t.Helper()
+	g := graph.New(graph.NewMapRepository())
+	require.NoError(t, g.AddNode("jellyfin"))
+	require.NoError(t, g.SetTargetStatus("jellyfin", graph.StatusRunning))
+
+	catalogCache := NewFakeCatalogCache()
+	catalogCache.AddApp(&catalog.App{CatalogID: "jellyfin", DisplayName: "Jellyfin", Version: "1.0", Port: 8096})
+
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", mock.Anything).Return(nil).Maybe()
+
+	orch := NewOrchestrator(
+		g,
+		registry,
+		catalogCache,
+		"/tmp/bloud-test",
+		newTestLogger(),
+		OrchestratorConfig{
+			Stores:  StoresConfig{AppStore: appStore},
+			Runtime: RuntimeConfig{TraefikGen: gen},
+		},
+	)
+	return orch, g
+}
+
+// A route generation failure blocks the promotion: the nodes stay out of
+// RUNNING (an app without its route is not reachable), and the pass reports
+// the failure instead of advertising an app that does not answer.
+func TestReconcile_RouteFailureDoesNotPromoteNodes(t *testing.T) {
+	appStore := NewFakeAppStore()
+	require.NoError(t, appStore.Install("jellyfin", "Jellyfin", "1.0", nil, &store.InstallOptions{Port: 8096}))
+
+	gen := &switchGenerator{fail: true}
+	orch, g := newRouteSyncOrchestrator(t, appStore, gen)
+
+	err := orch.Reconcile(context.Background())
+	require.Error(t, err, "the route failure must reach the caller, not just the log")
+
+	node, nodeErr := g.GetNode("jellyfin")
+	require.NoError(t, nodeErr)
+	assert.NotEqual(t, graph.StatusRunning, node.ActualStatus,
+		"a node whose routes failed to generate must not be promoted to RUNNING")
+
+	row, rowErr := appStore.GetByCatalogID("jellyfin")
+	require.NoError(t, rowErr)
+	assert.Equal(t, store.AppStatusInstalling, row.Status,
+		"the store row follows the graph; an unpromoted node leaves the row un-promoted")
+}
+
+// The next pass retries route generation and promotes only after it
+// succeeds.
+func TestReconcile_RouteRecoveryPromotesNodes(t *testing.T) {
+	appStore := NewFakeAppStore()
+	require.NoError(t, appStore.Install("jellyfin", "Jellyfin", "1.0", nil, &store.InstallOptions{Port: 8096}))
+
+	gen := &switchGenerator{fail: true}
+	orch, g := newRouteSyncOrchestrator(t, appStore, gen)
+
+	require.Error(t, orch.Reconcile(context.Background()), "first pass must report the route failure")
+
+	gen.fail = false
+	require.NoError(t, orch.Reconcile(context.Background()), "the retry pass must succeed")
+
+	node, nodeErr := g.GetNode("jellyfin")
+	require.NoError(t, nodeErr)
+	assert.Equal(t, graph.StatusRunning, node.ActualStatus,
+		"the retry pass promotes the node once the routes exist")
+
+	row, rowErr := appStore.GetByCatalogID("jellyfin")
+	require.NoError(t, rowErr)
+	assert.Equal(t, store.AppStatusRunning, row.Status,
+		"the status projection flushes the promotion")
 }
 
 // Routes are a function of the installed set, not of any configurator's

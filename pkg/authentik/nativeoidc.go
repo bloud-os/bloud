@@ -39,14 +39,19 @@ func (t OIDCTuning) accessTokenValidity() string {
 }
 
 // EnsureNativeOIDC creates or verifies the Authentik OAuth2 provider and
-// application for an app using the native-oidc SSO strategy. The provider uses
-// a confidential client with the exact client ID/secret derived by the
-// host-agent (so the app and the identity provider agree without a shared
-// store). redirectURIs must cover every URL the app may use as its callback.
-// launchURL, when non-empty, is set as the application's meta launch URL.
-// tuning carries the app's optional extra scopes and token lifetime; it is
-// applied on creation and reconciled on an existing provider.
-func (c *Client) EnsureNativeOIDC(ctx context.Context, appName, displayName, clientID, clientSecret string, redirectURIs []string, launchURL string, tuning OIDCTuning) error {
+// application for an app using the native-oidc SSO strategy. clientType is
+// the OAuth2 client type the app declares under sso.clientType:
+// "confidential" (the default) creates a client with the exact client
+// ID/secret derived by the host-agent, so the app and the identity provider
+// agree without a shared store; "public" creates a PKCE client with no
+// client_secret. redirectURIs must cover every URL the app may use as its
+// callback. launchURL, when non-empty, is set as the application's meta
+// launch URL. tuning carries the app's optional extra scopes and token
+// lifetime; it is applied on creation and reconciled on an existing provider.
+func (c *Client) EnsureNativeOIDC(ctx context.Context, appName, displayName, clientID, clientSecret, clientType string, redirectURIs []string, launchURL string, tuning OIDCTuning) error {
+	if clientType == "" {
+		clientType = "confidential"
+	}
 	providerName := fmt.Sprintf("%s OAuth2 Provider", displayName)
 
 	// Check if provider already exists
@@ -57,10 +62,10 @@ func (c *Client) EnsureNativeOIDC(ctx context.Context, appName, displayName, cli
 
 	providerID := existingID
 	if providerID == 0 {
-		if providerID, err = c.createNativeProvider(ctx, providerName, clientID, clientSecret, redirectURIs, tuning); err != nil {
+		if providerID, err = c.createNativeProvider(ctx, providerName, clientID, clientSecret, clientType, redirectURIs, tuning); err != nil {
 			return err
 		}
-	} else if err := c.reconcileNativeProvider(ctx, providerID, redirectURIs, tuning); err != nil {
+	} else if err := c.reconcileNativeProvider(ctx, providerID, clientSecret, clientType, redirectURIs, tuning); err != nil {
 		return err
 	}
 
@@ -79,12 +84,16 @@ func (c *Client) EnsureNativeOIDC(ctx context.Context, appName, displayName, cli
 	return nil
 }
 
-// reconcileNativeProvider brings an existing provider up to date: the redirect
-// URI list is refreshed so newly detected hosts and addresses work, the
-// verified-email scope mapping is swapped in (Authentik's managed one reports
-// email_verified: False, which apps like AFFiNE reject), and the app's declared
-// tuning is applied.
-func (c *Client) reconcileNativeProvider(ctx context.Context, providerID int, redirectURIs []string, tuning OIDCTuning) error {
+// reconcileNativeProvider brings an existing provider up to date: the client
+// type is corrected when the app's declaration changed, the redirect URI list
+// is refreshed so newly detected hosts and addresses work, the verified-email
+// scope mapping is swapped in (Authentik's managed one reports
+// email_verified: False, which apps like AFFiNE reject), and the app's
+// declared tuning is applied.
+func (c *Client) reconcileNativeProvider(ctx context.Context, providerID int, clientSecret, clientType string, redirectURIs []string, tuning OIDCTuning) error {
+	if err := c.ensureProviderClientType(ctx, providerID, clientSecret, clientType); err != nil {
+		return fmt.Errorf("reconciling client type: %w", err)
+	}
 	if err := c.updateBloudOAuth2ProviderRedirectURIs(ctx, providerID, redirectURIs); err != nil {
 		return fmt.Errorf("updating redirect URIs: %w", err)
 	}
@@ -95,6 +104,32 @@ func (c *Client) reconcileNativeProvider(ctx context.Context, providerID int, re
 		if err := c.ensureProviderTuning(ctx, providerID, tuning); err != nil {
 			return fmt.Errorf("applying provider tuning: %w", err)
 		}
+	}
+	return nil
+}
+
+// ensureProviderClientType corrects the client type of an existing provider
+// when the app's declaration changed. A provider that already carries the
+// declared type is left alone, so a steady-state pass issues no PATCH for it.
+// When the type changes to confidential, the derived secret is written with
+// it, because a confidential client that holds no secret cannot authenticate.
+func (c *Client) ensureProviderClientType(ctx context.Context, providerID int, clientSecret, clientType string) error {
+	reqPath := fmt.Sprintf("/api/v3/providers/oauth2/%d/", providerID)
+	var provider struct {
+		ClientType string `json:"client_type"`
+	}
+	if err := c.cl.GET(reqPath).OK(http.StatusOK).DoInto(ctx, &provider); err != nil {
+		return fmt.Errorf("fetching provider: %w", err)
+	}
+	if provider.ClientType == clientType {
+		return nil
+	}
+	patch := map[string]any{"client_type": clientType}
+	if clientType != "public" && clientSecret != "" {
+		patch["client_secret"] = clientSecret
+	}
+	if err := c.cl.PATCH(reqPath).JSON(patch).OK(http.StatusOK).Exec(ctx); err != nil {
+		return fmt.Errorf("patching provider client type: %w", err)
 	}
 	return nil
 }
@@ -115,7 +150,9 @@ func redirectURIEntries(redirectURIs []string) []map[string]string {
 // createNativeProvider builds the OAuth2 provider from scratch: the flows it
 // runs, the signing key it signs with, and the scope mapping set that carries
 // Bloud's verified-email mapping plus whatever extra scopes the app declared.
-func (c *Client) createNativeProvider(ctx context.Context, providerName, clientID, clientSecret string, redirectURIs []string, tuning OIDCTuning) (int, error) {
+// A public client is created without a client_secret; a confidential client
+// carries the derived secret.
+func (c *Client) createNativeProvider(ctx context.Context, providerName, clientID, clientSecret, clientType string, redirectURIs []string, tuning OIDCTuning) (int, error) {
 	// Find required flows
 	authFlowID, err := c.authorizationFlowID(ctx)
 	if err != nil {
@@ -152,9 +189,8 @@ func (c *Client) createNativeProvider(ctx context.Context, providerName, clientI
 		"name":                       providerName,
 		"authorization_flow":         authFlowID,
 		"invalidation_flow":          invalidationFlowID,
-		"client_type":                "confidential",
+		"client_type":                clientType,
 		"client_id":                  clientID,
-		"client_secret":              clientSecret,
 		"redirect_uris":              redirectURIEntries(redirectURIs),
 		"signing_key":                certUUID,
 		"property_mappings":          scopeMappings,
@@ -163,6 +199,11 @@ func (c *Client) createNativeProvider(ctx context.Context, providerName, clientI
 		"access_code_validity":       "minutes=1",
 		"access_token_validity":      tuning.accessTokenValidity(),
 		"refresh_token_validity":     "days=30",
+	}
+	if clientType != "public" {
+		// A public PKCE client holds no secret at all; sending an empty one
+		// would register a credential the app never presents.
+		payload["client_secret"] = clientSecret
 	}
 
 	var result struct {

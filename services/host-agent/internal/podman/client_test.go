@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,6 +44,9 @@ type fakeCommandRunner struct {
 	commands   [][]string
 	failExists bool
 	failCreate bool
+	// separated is the result RunSeparated reports. nil means "ran clean".
+	separated ExecResult
+	sepErr    error
 }
 
 func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -55,6 +59,15 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 		return []byte("create failed"), errors.New("create failed")
 	}
 	return nil, nil
+}
+
+func (f *fakeCommandRunner) RunSeparated(_ context.Context, name string, args ...string) (ExecResult, error) {
+	command := append([]string{name}, args...)
+	f.commands = append(f.commands, command)
+	if f.sepErr != nil {
+		return ExecResult{}, f.sepErr
+	}
+	return f.separated, nil
 }
 
 func TestClient_Ping(t *testing.T) {
@@ -457,4 +470,42 @@ func TestBuildContainerSpec_StopTimeout(t *testing.T) {
 func TestBuildContainerSpec_OmitsUnsetStopTimeout(t *testing.T) {
 	spec := buildContainerSpec(ContainerConfig{Name: "apps-x", Image: "img"})
 	assert.NotContains(t, spec, "stop_timeout")
+}
+
+// TestClient_ExecCapture_SplitsOutputAndExitCode asserts the contract the
+// container service builds on: stdout and stderr stay separate, and a command
+// that ran and exited non-zero is a result with a nil error.
+func TestClient_ExecCapture_SplitsOutputAndExitCode(t *testing.T) {
+	runner := &fakeCommandRunner{
+		separated: ExecResult{Stdout: "out", Stderr: "err", ExitCode: 3},
+	}
+	client := &Client{runner: runner}
+
+	res, err := client.ExecCapture(context.Background(), "apps-x", []string{"sh", "-c", "exit 3"})
+
+	require.NoError(t, err)
+	assert.Equal(t, ExecResult{Stdout: "out", Stderr: "err", ExitCode: 3}, res)
+	assert.Equal(t, [][]string{{"podman", "exec", "apps-x", "sh", "-c", "exit 3"}}, runner.commands)
+}
+
+// TestClient_ExecCapture_StartFailureIsAnError: a command that could not start
+// (socket gone, binary missing) is an error, not a result.
+func TestClient_ExecCapture_StartFailureIsAnError(t *testing.T) {
+	client := &Client{runner: &fakeCommandRunner{sepErr: errors.New("no such file")}}
+
+	_, err := client.ExecCapture(context.Background(), "apps-x", []string{"true"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "podman exec apps-x")
+}
+
+// TestExecRunnerRunSeparatedCancellationIsAnError: a command killed by context
+// cancellation is an error, not a result with exit code -1.
+func TestExecRunnerRunSeparatedCancellationIsAnError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	_, err := execRunner{}.RunSeparated(ctx, "sh", "-c", "sleep 5")
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }

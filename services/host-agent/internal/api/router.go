@@ -18,9 +18,11 @@ import (
 	"github.com/bloud-os/bloud/pkg/authentik"
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
+	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
 	"github.com/bloud-os/bloud/services/host-agent/internal/netutil"
 	"github.com/bloud-os/bloud/services/host-agent/internal/podman"
 	"github.com/bloud-os/bloud/services/host-agent/internal/sso"
@@ -252,9 +254,7 @@ type routerModules struct {
 	chat *chatModule
 	// mcp is the Bloud-native MCP endpoint on host-agent's own listener, gated
 	// on the bearer the bloud-mcp app publishes. It is read-only in this
-	// version: the wiring picture plus the control-plane read tools, which read
-	// through the catalog, the app store, the endpoint pool, and the dashboard
-	// modules.
+	// version, and it reads the catalog, the app store, and the endpoint pool.
 	mcp *mcpModule
 
 	requestTimeout func(http.Handler) http.Handler
@@ -278,18 +278,30 @@ func imageSizer(c *podman.Client) func(ctx context.Context, image string) (int64
 	}
 }
 
-// buildRouterModules constructs every domain module from the resolved dependencies.
-func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps *routerDeps) *routerModules {
-	return buildRouterModulesLines(db, cfg, logger, deps)
+// chatContainerService builds the container service the chat module reads
+// logs through. Nil when the podman socket is absent: the log tool then
+// reports that logs are unavailable.
+func chatContainerService() containersvc.Service {
+	client, err := podman.NewClient()
+	if err != nil {
+		return nil
+	}
+	return containersvc.NewPodman(client)
 }
 
-// buildRouterModulesLines holds the module construction.
-func buildRouterModulesLines(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps *routerDeps) *routerModules {
+// buildRouterModules constructs every domain module from the resolved
+// dependencies.
+func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps *routerDeps) *routerModules {
 	appsMod := NewAppsModule(deps.catalogCache, deps.appStore, deps.orchCaller, logger)
 	appsMod.SetAppsDir(cfg.AppsDir)
 	appsMod.SetDataDir(cfg.DataDir)
 	appsMod.SetExternalAppStore(deps.externalApps)
-	// The pre-flight plans read the orchestrator's graph.
+	// The pre-flight plans read the dependency graph the orchestrator owns,
+	// so the API answers against the same installed set the next install
+	// will be planned against rather than a second graph that can fall
+	// behind. The nil check is on the concrete pointer: assigning a nil
+	// *Orchestrator to the interface field would yield a non-nil interface
+	// holding a nil pointer and defeat the handler's 503 guard.
 	if deps.realOrch != nil {
 		appsMod.SetPlanSource(deps.realOrch)
 	}
@@ -297,34 +309,52 @@ func buildRouterModulesLines(db *sql.DB, cfg ServerConfig, logger *slog.Logger, 
 	if sizeClient, err := podman.NewClient(); err == nil {
 		appsMod.SetImageSizeResolver(imageSizer(sizeClient))
 	}
+
 	homeMod := NewHomeModule(deps.positionStore, deps.appStore, catalogLaunchPaths(deps.catalogCache), logger)
+	// The home payload marks the apps the catalog says have no UI, so the
+	// dashboard can leave them off the grid without learning the catalog.
 	homeMod.SetHeadlessLookup(catalogHeadlessSet(deps.catalogCache))
+	// And the apps that publish a clientAccess credential, so the right-click
+	// menu offers the reveal surface only for those.
 	homeMod.SetClientAccessLookup(catalogClientAccessSet(deps.catalogCache))
 	homeMod.SetExternalApps(deps.externalApps)
-	// The system module needs the real orchestrator. Typed-nil would make a
-	// non-nil interface holding a nil pointer.
+
+	// The developer graph renders each app's containers with their live
+	// lifecycle phase, so the system module needs the real orchestrator.
+	// (Typed-nil would make a non-nil interface holding a nil pointer.)
 	var systemOrch orchestratorStatusCaller
 	if deps.realOrch != nil {
 		systemOrch = deps.realOrch
 	}
 	systemMod := NewSystemModule(deps.appStore, deps.catalogCache, systemOrch, logger)
+	// The health endpoint answers from the same check main.go runs, so a dead
+	// intent loop cannot read healthy over HTTP.
 	systemMod.SetHealthCheck(func() error {
 		return checkSystemHealth(orchAsReconcilingLoop(deps.realOrch), db, cfg.RuntimeHealth)
 	})
+	// The developer graph shows an AI endpoint only while a capability row points
+	// at it, so it reads the same pool the settings module writes.
 	systemMod.SetAIReader(endpoints.New(cfg.Settings, deps.externalApps, deps.secrets))
 	systemMod.SetExternalApps(deps.externalApps)
+	// The container DNS diagnostic compares host and container resolution of
+	// the configured public host; nil omits the endpoint.
 	systemMod.SetDNSDiagnostics(cfg.DNSDiagnostics)
+	// The ingress node is labelled with the address the operator configured,
+	// so the graph reads the same live host set the address setting writes.
 	systemMod.SetHostSet(cfg.Hosts)
-	// The chat module reads container logs through the podman socket.
-	chatLogs, _ := podman.NewClient()
+
+	// The chat module reads container logs through the container service.
+	chatContainers := chatContainerService()
+
 	mods := &routerModules{
 		apps: appsMod,
 		auth: NewAuthModule(deps.authentik, deps.authRef, deps.prefsStore, deps.sessionStore,
 			logger, cfg.Port, cfg.Hosts),
-		home:   homeMod,
-		events: NewEventsModule(deps.eventsBus, homeMod.GetLayout, logger),
-		settings: NewSettingsModule(deps.prefsStore, deps.sessionStore, deps.authentik,
-			deps.orchCaller, deps.authRef, cfg.Hosts, cfg.Settings, cfg.Timezone, cfg.Port, logger),
+		home: homeMod,
+		// The SSE snapshot is the same payload the home route serves, so the
+		// events module reads the home module rather than a second builder.
+		events:   NewEventsModule(deps.eventsBus, homeMod.GetLayout, logger),
+		settings: NewSettingsModule(deps.prefsStore, deps.sessionStore, deps.authentik, deps.orchCaller, deps.authRef, cfg.Hosts, cfg.Settings, cfg.Timezone, cfg.Port, deps.appStore, deps.catalogCache, logger),
 		ai: &aiSettingsModule{
 			ai:       endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
 			secrets:  deps.secrets,
@@ -337,15 +367,20 @@ func buildRouterModulesLines(db *sql.DB, cfg ServerConfig, logger *slog.Logger, 
 		system:   systemMod,
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
-			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatLogs, logger),
+			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatContainers, logger),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,
-		authMiddleware: authMiddlewareFn(deps.sessionStore, logger, cfg.TrustedLocalNets, cfg.APIToken),
+		authMiddleware: authMiddlewareFn(deps.sessionStore, logger, cfg.TrustedLocalNets, cfg.APIToken, cfg.Hosts),
+		// No global request timeout on the router: SSE streams must outlive a
+		// single request. Non-streaming routes opt in explicitly via With().
 		requestTimeout: middleware.Timeout(60 * time.Second),
-		// The chat route runs the model loop, so it gets a five minute ceiling.
+		// The chat route is the one non-streaming route that can run long: the
+		// agent loop makes several model calls. Five minutes is a ceiling, not a
+		// target; a healthy reply lands in seconds.
 		chatTimeout: middleware.Timeout(5 * time.Minute),
 	}
+	// The MCP module is built last: it reads through the finished set.
 	mods.mcp = newMCPModule(deps, cfg, mods)
 	return mods
 }
@@ -571,7 +606,7 @@ func rebuildStreamHandler() http.HandlerFunc {
 //     the token path and lock users out.
 //   - An empty configured token disables the position path entirely (fail
 //     closed) rather than authenticating everything.
-func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Logger, trustedNets []string, apiToken string) func(http.Handler) http.Handler {
+func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Logger, trustedNets []string, apiToken string, hosts *hostset.Resolver) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if tokenGrantsAdmin(r, trustedNets, apiToken) {
@@ -595,20 +630,21 @@ func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Log
 			}
 
 			if session == nil {
-				http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
 				return
 			}
 
 			if time.Now().After(session.ExpiresAt) {
 				_ = sessionStore.Delete(session.ID)
+				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
 				return
 			}
 
 			if session.Role == "" {
 				_ = sessionStore.Delete(session.ID)
-				http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
 				return
 			}
