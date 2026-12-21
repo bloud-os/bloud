@@ -3,12 +3,15 @@
 package api
 
 import (
+	"encoding/base64"
 	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -310,6 +313,10 @@ func TestAuthHTTP_Callback_WithOAuthError(t *testing.T) {
 	r := chi.NewRouter()
 	NewAuthRouter(mod, r)
 
+	// The state names a login this instance started, so the callback reaches
+	// the provider-error branch instead of refusing the state.
+	mod.pending.put("s", pendingAuth{expires: time.Now().Add(time.Minute)})
+
 	req := httptest.NewRequest(http.MethodGet, "/auth/callback?error=access_denied&error_description=User+denied+access&state=s", nil)
 	req.AddCookie(&http.Cookie{Name: "bloud_oauth_state", Value: "s"})
 	w := httptest.NewRecorder()
@@ -319,21 +326,71 @@ func TestAuthHTTP_Callback_WithOAuthError(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "Authentication failed")
 }
 
+// testIDToken builds an unsigned ID token for tests: the claims the dashboard
+// validates, with a dummy signature. Only the payload is read.
+func testIDToken(issuer, clientID, nonce string, now time.Time) string {
+	return testIDTokenWithAzp(issuer, clientID, clientID, nonce, now)
+}
+
+// buildIDToken assembles the JWT from the claim map. The claim shapes here
+// cannot fail to marshal; a failure is a bug in the helper, not a test result.
+func buildIDToken(claims map[string]any) string {
+	header := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"RS256","typ":"JWT"}`))
+	payload, err := json.Marshal(claims)
+	if err != nil {
+		panic(err)
+	}
+	return header + "." + base64.RawURLEncoding.EncodeToString(payload) + ".signature"
+}
+
+// loginForCallback drives a real login and returns the state cookie and the
+// nonce the authorization request carried, the two inputs a valid callback
+// needs.
+func loginForCallback(t *testing.T, mod *authModule) (*http.Cookie, string) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/auth/login", nil)
+	req.Host = "localhost:8080"
+	w := httptest.NewRecorder()
+	mod.LoginHandler()(w, req)
+	require.Equal(t, http.StatusFound, w.Code, "login must redirect to the provider")
+
+	var state *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == stateCookieName {
+			state = c
+		}
+	}
+	require.NotNil(t, state, "login must set the state cookie")
+
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	require.Equal(t, state.Value, loc.Query().Get("state"), "the cookie and the URL must carry one state")
+	return state, loc.Query().Get("nonce")
+}
+
 func TestAuthHTTP_Callback_FullFlow(t *testing.T) {
+	issuer := "http://localhost:9000/application/o/test-client"
 	cfg := &AuthConfig{
 		OIDCConfig: &authentik.OIDCConfig{
 			ProviderID:   1,
 			ClientID:     "test-client",
 			ClientSecret: "test-secret",
+			AuthURL:      "/application/o/authorize/",
+			IssuerURL:    issuer,
 		},
 	}
 	mod, client, sessStore := newAuthModule(t, cfg)
 	r := chi.NewRouter()
 	NewAuthRouter(mod, r)
 
-	state := "test-state-123"
-	req := httptest.NewRequest(http.MethodGet, "/auth/callback?code=auth-code-xyz&state="+state, nil)
-	req.AddCookie(&http.Cookie{Name: "bloud_oauth_state", Value: state})
+	state, nonce := loginForCallback(t, mod)
+	client.exchangeCodeResp = &authentik.TokenResponse{
+		AccessToken: "fake-access-token",
+		IDToken:     testIDToken(issuer, "test-client", nonce, time.Now()),
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/callback?code=auth-code-xyz&state="+state.Value, nil)
+	req.AddCookie(state)
 	req.Host = "localhost:8080"
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
@@ -370,6 +427,485 @@ func TestAuthHTTP_Callback_FullFlow(t *testing.T) {
 	}
 	require.NotNil(t, sessionCookie)
 	assert.NotEmpty(t, sessionCookie.Value)
+}
+
+// ---- Issue #54: hardened dashboard OIDC flow ----
+
+func TestAuthHTTP_Login_SendsPKCEAndNonce(t *testing.T) {
+	cfg := &AuthConfig{
+		OIDCConfig: &authentik.OIDCConfig{
+			ProviderID: 1,
+			ClientID:   "test-client",
+			AuthURL:    "/application/o/authorize/",
+		},
+	}
+	mod, _, _ := newAuthModule(t, cfg)
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/login", nil)
+	req.Host = "localhost:8080"
+	w := httptest.NewRecorder()
+	mod.LoginHandler()(w, req)
+
+	require.Equal(t, http.StatusFound, w.Code)
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	q := loc.Query()
+
+	assert.NotEmpty(t, q.Get("state"), "the authorize URL must carry a state")
+	assert.NotEmpty(t, q.Get("nonce"), "the authorize URL must carry a nonce")
+	assert.Equal(t, "S256", q.Get("code_challenge_method"), "the challenge method must be S256")
+	challenge := q.Get("code_challenge")
+	require.NotEmpty(t, challenge, "the authorize URL must carry a code_challenge")
+
+	// The state cookie carries the same state, and the pending store holds
+	// the verifier and the nonce for this one callback. The challenge must be
+	// the S256 of the held verifier, not of anything else.
+	var state *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == stateCookieName {
+			state = c
+		}
+	}
+	require.NotNil(t, state)
+	assert.Equal(t, q.Get("state"), state.Value)
+
+	pending, ok := mod.pending.take(state.Value)
+	require.True(t, ok, "the login must store the verifier and nonce under the state")
+	assert.Equal(t, q.Get("nonce"), pending.nonce, "the nonce in the URL must be the held nonce")
+	assert.Equal(t, challenge, pkceChallengeS256(pending.verifier), "the challenge must be S256 of the held verifier")
+	assert.Len(t, pending.verifier, 43, "the verifier must be a 32-byte base64url value")
+}
+
+func TestAuthHTTP_Callback_RejectsBadIDToken(t *testing.T) {
+	const issuer = "http://localhost:9000/application/o/test-client"
+	const clientID = "test-client"
+
+	tests := []struct {
+		name  string
+		token func(nonce string, now time.Time) string
+	}{
+		{"missing ID token", func(nonce string, now time.Time) string { return "" }},
+		{"not a JWT", func(nonce string, now time.Time) string { return "not-a-jwt" }},
+		{
+			name: "wrong issuer",
+			token: func(nonce string, now time.Time) string {
+				return testIDToken("http://evil.example/application/o/test-client", clientID, nonce, now)
+			},
+		},
+		{
+			name: "wrong audience",
+			token: func(nonce string, now time.Time) string {
+				return testIDToken(issuer, "other-client", nonce, now)
+			},
+		},
+		{
+			name: "expired",
+			token: func(nonce string, now time.Time) string {
+				return testIDTokenAt(issuer, clientID, nonce, now.Add(-2*time.Hour), now.Add(-time.Hour))
+			},
+		},
+		{
+			name: "issued far in the future",
+			token: func(nonce string, now time.Time) string {
+				return testIDTokenAt(issuer, clientID, nonce, now.Add(2*time.Hour), now.Add(3*time.Hour))
+			},
+		},
+		{
+			name: "wrong nonce",
+			token: func(nonce string, now time.Time) string {
+				return testIDToken(issuer, clientID, "some-other-nonce", now)
+			},
+		},
+		{
+			name: "wrong authorized party",
+			token: func(nonce string, now time.Time) string {
+				return testIDTokenWithAzp(issuer, clientID, "other-client", nonce, now)
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			cfg := &AuthConfig{
+				OIDCConfig: &authentik.OIDCConfig{
+					ProviderID: 1,
+					ClientID:   clientID,
+					AuthURL:    "/application/o/authorize/",
+					IssuerURL:  issuer,
+				},
+			}
+			mod, client, sessStore := newAuthModule(t, cfg)
+
+			state, nonce := loginForCallback(t, mod)
+			client.exchangeCodeResp = &authentik.TokenResponse{
+				AccessToken: "fake-access-token",
+				IDToken:     tt.token(nonce, time.Now()),
+			}
+
+			req := httptest.NewRequest(http.MethodGet, "/auth/callback?code=auth-code-xyz&state="+state.Value, nil)
+			req.AddCookie(state)
+			req.Host = "localhost:8080"
+			w := httptest.NewRecorder()
+			mod.CallbackHandler()(w, req)
+
+			assert.Equal(t, http.StatusUnauthorized, w.Code, "a bad ID token must not open a session")
+			assert.False(t, client.getUserInfoCalled, "userinfo must not be read for a rejected token")
+			sess, err := sessStore.Get("fake-session-testuser")
+			require.NoError(t, err)
+			assert.Nil(t, sess, "no session may exist for a rejected token")
+		})
+	}
+}
+
+func TestAuthHTTP_Callback_AcceptsValidIDToken(t *testing.T) {
+	const issuer = "http://localhost:9000/application/o/test-client"
+	cfg := &AuthConfig{
+		OIDCConfig: &authentik.OIDCConfig{
+			ProviderID: 1,
+			ClientID:   "test-client",
+			AuthURL:    "/application/o/authorize/",
+			IssuerURL:  issuer,
+		},
+	}
+	mod, client, sessStore := newAuthModule(t, cfg)
+
+	state, nonce := loginForCallback(t, mod)
+	client.exchangeCodeResp = &authentik.TokenResponse{
+		AccessToken: "fake-access-token",
+		IDToken:     testIDToken(issuer, "test-client", nonce, time.Now()),
+	}
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/callback?code=auth-code-xyz&state="+state.Value, nil)
+	req.AddCookie(state)
+	req.Host = "localhost:8080"
+	w := httptest.NewRecorder()
+	mod.CallbackHandler()(w, req)
+
+	require.Equal(t, http.StatusFound, w.Code, "a valid ID token must complete the login")
+	assert.True(t, client.getUserInfoCalled, "the expected userinfo claims are still read")
+	sess, err := sessStore.Get("fake-session-testuser")
+	require.NoError(t, err)
+	require.NotNil(t, sess)
+	assert.Equal(t, "testuser", sess.Username)
+
+	// A second login whose ID token omits azp also completes: OIDC Core
+	// requires azp only for a list audience, and the live provider omits it.
+	mod2, client2, _ := newAuthModule(t, cfg)
+	state2, nonce2 := loginForCallback(t, mod2)
+	client2.exchangeCodeResp = &authentik.TokenResponse{
+		AccessToken: "fake-access-token",
+		IDToken: buildIDToken(map[string]any{
+			"iss": issuer, "aud": "test-client", "sub": "user-1",
+			"exp": time.Now().Add(time.Hour).Unix(), "iat": time.Now().Unix(), "nonce": nonce2,
+		}),
+	}
+	req2 := httptest.NewRequest(http.MethodGet, "/auth/callback?code=auth-code-xyz&state="+state2.Value, nil)
+	req2.AddCookie(state2)
+	req2.Host = "localhost:8080"
+	w2 := httptest.NewRecorder()
+	mod2.CallbackHandler()(w2, req2)
+	require.Equal(t, http.StatusFound, w2.Code, "an ID token without azp must complete the login")
+}
+
+func TestAuthHTTP_Callback_RejectsStateReplay(t *testing.T) {
+	const issuer = "http://localhost:9000/application/o/test-client"
+	cfg := &AuthConfig{
+		OIDCConfig: &authentik.OIDCConfig{
+			ProviderID: 1,
+			ClientID:   "test-client",
+			AuthURL:    "/application/o/authorize/",
+			IssuerURL:  issuer,
+		},
+	}
+	mod, client, sessStore := newAuthModule(t, cfg)
+
+	state, nonce := loginForCallback(t, mod)
+	client.exchangeCodeResp = &authentik.TokenResponse{
+		AccessToken: "fake-access-token",
+		IDToken:     testIDToken(issuer, "test-client", nonce, time.Now()),
+	}
+
+	// The first callback consumes the state and opens the session.
+	first := httptest.NewRequest(http.MethodGet, "/auth/callback?code=auth-code-xyz&state="+state.Value, nil)
+	first.AddCookie(state)
+	first.Host = "localhost:8080"
+	w := httptest.NewRecorder()
+	mod.CallbackHandler()(w, first)
+	require.Equal(t, http.StatusFound, w.Code)
+
+	// A replay of the same state, with the same cookie, must fail: the state
+	// is single-use.
+	replay := httptest.NewRequest(http.MethodGet, "/auth/callback?code=auth-code-xyz&state="+state.Value, nil)
+	replay.AddCookie(state)
+	replay.Host = "localhost:8080"
+	w2 := httptest.NewRecorder()
+	mod.CallbackHandler()(w2, replay)
+	assert.Equal(t, http.StatusBadRequest, w2.Code, "a replayed state must be refused")
+
+	// The replay must not have opened a second session or consumed a second
+	// userinfo: the first session is the only one.
+	sess, err := sessStore.Get("fake-session-testuser")
+	require.NoError(t, err)
+	require.NotNil(t, sess)
+}
+
+// TestAuthHTTP_Callback_TokenExchangeAuthMethod pins the client authentication
+// method of the token endpoint: client_secret_basic. The exchange runs
+// through the real authentik client against a recording server, so the
+// assertion is on the exact request the identity provider receives.
+func TestAuthHTTP_Callback_TokenExchangeAuthMethod(t *testing.T) {
+	const clientID = "test-client"
+	const clientSecret = "test-secret"
+
+	var (
+		gotAuthHeader string
+		gotForm       url.Values
+		gotPath       string
+		// serverToken is the ID token the recording server hands back. It is
+		// filled after the login reveals the nonce the token must carry.
+		serverToken string
+	)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/application/o/token/":
+			gotPath = r.URL.Path
+			gotAuthHeader = r.Header.Get("Authorization")
+			if err := r.ParseForm(); err != nil {
+				http.Error(w, "bad form", http.StatusBadRequest)
+				return
+			}
+			gotForm = r.PostForm
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"access_token": "server-access-token",
+				"token_type":   "Bearer",
+				"expires_in":   300,
+				"id_token":     serverToken,
+			})
+		case "/application/o/userinfo/":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"preferred_username": "testuser",
+				"groups":             []string{"authentik Admins"},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	issuer := server.URL + "/application/o/test-client"
+	cfg := &AuthConfig{
+		OIDCConfig: &authentik.OIDCConfig{
+			ProviderID:   1,
+			ClientID:     clientID,
+			ClientSecret: clientSecret,
+			AuthURL:      "/application/o/authorize/",
+			IssuerURL:    issuer,
+		},
+	}
+	realClient := authentik.NewClient(server.URL, "management-token")
+	mod := NewAuthModule(realClient, newAuthRef(cfg), NewFakePreferencesStore(), newFakeSessionStore(),
+		slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})), 0,
+		hostset.Static(hostset.New(hostset.PublicURL{Scheme: hostset.SchemeHTTP, Host: "localhost", Port: 8080}).WithServedPort(8080)))
+
+	state, nonce := loginForCallback(t, mod)
+	serverToken = testIDToken(issuer, clientID, nonce, time.Now())
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/callback?code=auth-code-xyz&state="+state.Value, nil)
+	req.AddCookie(state)
+	req.Host = "localhost:8080"
+	w := httptest.NewRecorder()
+	mod.CallbackHandler()(w, req)
+
+	require.Equal(t, http.StatusFound, w.Code, "the exchange must complete with the Basic client auth")
+	assert.Equal(t, "/application/o/token/", gotPath)
+
+	// client_secret_basic: the credentials travel in the Authorization
+	// header, and the form carries no credentials.
+	expected := "Basic " + base64.StdEncoding.EncodeToString([]byte(clientID+":"+clientSecret))
+	assert.Equal(t, expected, gotAuthHeader, "the token request must authenticate with client_secret_basic")
+	assert.NotContains(t, gotForm, "client_secret", "the form must not carry the client secret")
+	assert.Equal(t, "authorization_code", gotForm.Get("grant_type"))
+	assert.Equal(t, "auth-code-xyz", gotForm.Get("code"))
+	assert.Equal(t, "http://localhost:8080/auth/callback", gotForm.Get("redirect_uri"))
+	assert.NotEmpty(t, gotForm.Get("code_verifier"), "the exchange must present the PKCE verifier")
+}
+
+// ---- Issue #54: cookies and current user ----
+
+func TestAuthHTTP_CookiesSetSecureUnderHTTPS(t *testing.T) {
+	issuer := "https://home.example.com/application/o/test-client"
+	cfg := &AuthConfig{
+		OIDCConfig: &authentik.OIDCConfig{
+			ProviderID: 1,
+			ClientID:   "test-client",
+			AuthURL:    "/application/o/authorize/",
+			IssuerURL:  issuer,
+		},
+	}
+	heroes := hostset.New(hostset.PublicURL{Scheme: hostset.SchemeHTTPS, Host: "home.example.com", Port: 443}).WithServedPort(443)
+	mod := NewAuthModule(NewFakeAuthentikClient(), newAuthRef(cfg), NewFakePreferencesStore(), newFakeSessionStore(),
+		slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})), 0, hostset.Static(heroes))
+
+	// Login: the state cookie carries Secure under a https address.
+	req := httptest.NewRequest(http.MethodGet, "/auth/login", nil)
+	req.Host = "home.example.com"
+	w := httptest.NewRecorder()
+	mod.LoginHandler()(w, req)
+	require.Equal(t, http.StatusFound, w.Code)
+
+	var state *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == stateCookieName {
+			state = c
+		}
+	}
+	require.NotNil(t, state)
+	assert.True(t, state.Secure, "the state cookie must be Secure under a https public URL")
+	assert.True(t, state.HttpOnly)
+	assert.Equal(t, http.SameSiteLaxMode, state.SameSite)
+	assert.Equal(t, "/", state.Path)
+	assert.Empty(t, state.Domain, "the cookie must stay host-only")
+	assert.False(t, strings.HasPrefix(state.Name, "__Host-"), "a __Host- name would be dropped on a plain-http origin")
+
+	// Callback: the session cookie carries the same attributes.
+	loc, err := url.Parse(w.Header().Get("Location"))
+	require.NoError(t, err)
+	nonce := loc.Query().Get("nonce")
+	client := mod.authentikClient.(*FakeAuthentikClient)
+	client.exchangeCodeResp = &authentik.TokenResponse{
+		AccessToken: "fake-access-token",
+		IDToken:     testIDToken(issuer, "test-client", nonce, time.Now()),
+	}
+	cb := httptest.NewRequest(http.MethodGet, "/auth/callback?code=abc&state="+state.Value, nil)
+	cb.AddCookie(state)
+	cb.Host = "home.example.com"
+	w2 := httptest.NewRecorder()
+	mod.CallbackHandler()(w2, cb)
+	require.Equal(t, http.StatusFound, w2.Code)
+
+	var session *http.Cookie
+	for _, c := range w2.Result().Cookies() {
+		if c.Name == sessionCookieName {
+			session = c
+		}
+	}
+	require.NotNil(t, session)
+	assert.True(t, session.Secure, "the session cookie must be Secure under a https public URL")
+	assert.True(t, session.HttpOnly)
+	assert.Equal(t, http.SameSiteLaxMode, session.SameSite)
+	assert.Equal(t, "/", session.Path)
+	assert.Empty(t, session.Domain)
+	assert.False(t, strings.HasPrefix(session.Name, "__Host-"))
+
+	// Under a plain-http address the same cookies are not Secure, and the
+	// names stay the compatible ones a plain-http browser keeps.
+	httpMod := NewAuthModule(NewFakeAuthentikClient(), newAuthRef(cfg), NewFakePreferencesStore(), newFakeSessionStore(),
+		slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})), 0,
+		hostset.Static(hostset.New(hostset.PublicURL{Scheme: hostset.SchemeHTTP, Host: "localhost", Port: 8080}).WithServedPort(8080)))
+	req2 := httptest.NewRequest(http.MethodGet, "/auth/login", nil)
+	req2.Host = "localhost:8080"
+	w3 := httptest.NewRecorder()
+	httpMod.LoginHandler()(w3, req2)
+	require.Equal(t, http.StatusFound, w3.Code)
+	for _, c := range w3.Result().Cookies() {
+		assert.False(t, c.Secure, "a plain-http deployment must not set Secure")
+		assert.False(t, strings.HasPrefix(c.Name, "__Host-"), "the plain-http path must keep names a browser accepts")
+	}
+}
+
+func TestAuthHTTP_Logout_ClearsCookieAttributes(t *testing.T) {
+	cfg := &AuthConfig{OIDCConfig: &authentik.OIDCConfig{ProviderID: 1}}
+	hers := hostset.New(hostset.PublicURL{Scheme: hostset.SchemeHTTPS, Host: "home.example.com", Port: 443}).WithServedPort(443)
+	mod := NewAuthModule(NewFakeAuthentikClient(), newAuthRef(cfg), NewFakePreferencesStore(), newFakeSessionStore(),
+		slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})), 0, hostset.Static(hers))
+
+	req := httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
+	req.Host = "home.example.com"
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "some-session"})
+	w := httptest.NewRecorder()
+	mod.LogoutHandler()(w, req)
+	require.Equal(t, http.StatusFound, w.Code)
+
+	var cleared *http.Cookie
+	for _, c := range w.Result().Cookies() {
+		if c.Name == sessionCookieName {
+			cleared = c
+		}
+	}
+	require.NotNil(t, cleared, "logout must clear the session cookie")
+	assert.Equal(t, "", cleared.Value)
+	assert.Less(t, cleared.MaxAge, 0)
+	// The clear repeats every attribute the set carries.
+	assert.True(t, cleared.Secure, "the clear must repeat Secure from the set")
+	assert.True(t, cleared.HttpOnly)
+	assert.Equal(t, http.SameSiteLaxMode, cleared.SameSite)
+	assert.Equal(t, "/", cleared.Path)
+	assert.Empty(t, cleared.Domain)
+}
+
+func TestAuthHTTP_GetCurrentUser_ExpiredOrEmptyRole(t *testing.T) {
+	cfg := &AuthConfig{}
+	mod, _, sessStore := newAuthModule(t, cfg)
+	r := chi.NewRouter()
+	NewAuthRouter(mod, r)
+
+	// Expired: 401, and the row is deleted.
+	_, _ = sessStore.Create("user-exp", "expired-user", store.RoleMember)
+	sessStore.sessions["fake-session-expired-user"].ExpiresAt = time.Now().Add(-time.Hour)
+	req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "fake-session-expired-user"})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusUnauthorized, w.Code, "an expired session must not answer as a user")
+	gone, err := sessStore.Get("fake-session-expired-user")
+	require.NoError(t, err)
+	assert.Nil(t, gone, "the expired session row must be deleted")
+
+	// Empty role: 401, and the row is deleted.
+	_, _ = sessStore.Create("user-role", "roleless-user", "")
+	req2 := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	req2.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "fake-session-roleless-user"})
+	w2 := httptest.NewRecorder()
+	r.ServeHTTP(w2, req2)
+	assert.Equal(t, http.StatusUnauthorized, w2.Code, "a session with no role must not answer as a user")
+	gone2, err := sessStore.Get("fake-session-roleless-user")
+	require.NoError(t, err)
+	assert.Nil(t, gone2, "the roleless session row must be deleted")
+
+	// A live session with a role still answers.
+	_, _ = sessStore.Create("user-ok", "live-user", store.RoleMember)
+	req3 := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	req3.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "fake-session-live-user"})
+	w3 := httptest.NewRecorder()
+	r.ServeHTTP(w3, req3)
+	assert.Equal(t, http.StatusOK, w3.Code)
+}
+
+// testIDTokenAt builds an ID token with explicit issued-at and expiry.
+func testIDTokenAt(issuer, clientID, nonce string, iat, exp time.Time) string {
+	return buildIDToken(map[string]any{
+		"iss":   issuer,
+		"aud":   clientID,
+		"azp":   clientID,
+		"sub":   "user-1",
+		"exp":   exp.Unix(),
+		"iat":   iat.Unix(),
+		"nonce": nonce,
+	})
+}
+
+// testIDTokenWithAzp builds an ID token whose authorized party is not the
+// client the token was issued for.
+func testIDTokenWithAzp(issuer, clientID, azp, nonce string, now time.Time) string {
+	return buildIDToken(map[string]any{
+		"iss":   issuer,
+		"aud":   clientID,
+		"azp":   azp,
+		"sub":   "user-1",
+		"exp":   now.Add(time.Hour).Unix(),
+		"iat":   now.Unix(),
+		"nonce": nonce,
+	})
 }
 
 // ---- AuthRef shared holder ----
