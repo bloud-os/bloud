@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/bloud-os/bloud/pkg/authentik"
+	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/bloud-os/bloud/services/host-agent/internal/timezone"
 	"github.com/go-chi/chi/v5"
@@ -114,6 +115,67 @@ func TestSettingsHTTP_SetupStatus_WithUsers(t *testing.T) {
 	err := json.NewDecoder(w.Body).Decode(&resp)
 	require.NoError(t, err)
 	assert.False(t, resp.SetupRequired)
+}
+
+// systemReady carries the app-level truth the bootstrap gate cannot: the gate
+// opens when the first pass returns, and systemReady says whether the system
+// apps actually reached RUNNING.
+func TestSettingsHTTP_SetupStatus_SystemReady(t *testing.T) {
+	newReadyModule := func(t *testing.T) *settingsModule {
+		t.Helper()
+		mod := newSettingsModule(t, nil)
+		appStore := NewFakeAppStore()
+		cat := NewFakeCatalogCache()
+		addAppToCache(cat, &catalog.App{CatalogID: "authentik", DisplayName: "Authentik", IsSystem: true})
+		addAppToCache(cat, &catalog.App{CatalogID: "traefik", DisplayName: "Traefik", IsSystem: true})
+		// A user app is never part of the system set: its absence must not keep
+		// the instance from reporting ready.
+		addAppToCache(cat, &catalog.App{CatalogID: "jellyfin", DisplayName: "Jellyfin"})
+		mod.appStore = appStore
+		mod.catalog = cat
+		return mod
+	}
+
+	getStatus := func(t *testing.T, mod *settingsModule) SetupStatusResponse {
+		t.Helper()
+		r := chi.NewRouter()
+		NewSetupRouter(mod, r)
+		req := httptest.NewRequest(http.MethodGet, "/setup/status", nil)
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		require.Equal(t, http.StatusOK, w.Code)
+		var resp SetupStatusResponse
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		return resp
+	}
+
+	t.Run("starting: no system app has converged yet", func(t *testing.T) {
+		mod := newReadyModule(t)
+		resp := getStatus(t, mod)
+		assert.False(t, resp.SystemReady)
+		assert.ElementsMatch(t, []string{"authentik", "traefik"}, resp.SystemAppsNotReady)
+	})
+
+	t.Run("converged: every system app is RUNNING", func(t *testing.T) {
+		mod := newReadyModule(t)
+		appStore := mod.appStore.(*FakeAppStore)
+		for _, name := range []string{"authentik", "traefik"} {
+			appStore.AddApp(&store.InstalledApp{CatalogID: name, Status: store.AppStatusRunning})
+		}
+		resp := getStatus(t, mod)
+		assert.True(t, resp.SystemReady)
+		assert.Empty(t, resp.SystemAppsNotReady)
+	})
+
+	t.Run("failed: a system app is in ERROR", func(t *testing.T) {
+		mod := newReadyModule(t)
+		appStore := mod.appStore.(*FakeAppStore)
+		appStore.AddApp(&store.InstalledApp{CatalogID: "authentik", Status: store.AppStatusRunning})
+		appStore.AddApp(&store.InstalledApp{CatalogID: "traefik", Status: store.AppStatusError, LastError: "boom"})
+		resp := getStatus(t, mod)
+		assert.False(t, resp.SystemReady)
+		assert.Equal(t, []string{"traefik"}, resp.SystemAppsNotReady)
+	})
 }
 
 func TestSettingsHTTP_CreateFirstUser_AlreadySetup(t *testing.T) {

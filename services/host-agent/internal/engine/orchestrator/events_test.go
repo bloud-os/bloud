@@ -36,7 +36,7 @@ func newEventTestOrchestrator(t *testing.T) (*Orchestrator, *graph.Graph, *FakeA
 }
 
 func TestOrchestrator_NodeError_SetsLastErrorAndPublishesNodeEvent(t *testing.T) {
-	_, g, fakeStore, bus := newEventTestOrchestrator(t)
+	orch, g, fakeStore, bus := newEventTestOrchestrator(t)
 	events, cancel := bus.Subscribe()
 	defer cancel()
 
@@ -45,13 +45,8 @@ func TestOrchestrator_NodeError_SetsLastErrorAndPublishesNodeEvent(t *testing.T)
 
 	require.NoError(t, g.SetActualStatus("jellyfin", graph.StatusError, "image pull timed out"))
 
-	app, err := fakeStore.GetByCatalogID("jellyfin")
-	require.NoError(t, err)
-	require.NotNil(t, app)
-	assert.Equal(t, store.AppStatusError, app.Status)
-	assert.Equal(t, "image pull timed out", app.LastError)
-
-	// The node transition must be published with the user-facing phase.
+	// The node transition is published on the event bus right away, from the
+	// goroutine that moved the node.
 	select {
 	case evt := <-events:
 		require.Equal(t, eventbus.TypeNode, evt.Type)
@@ -63,15 +58,30 @@ func TestOrchestrator_NodeError_SetsLastErrorAndPublishesNodeEvent(t *testing.T)
 	case <-time.After(time.Second):
 		t.Fatal("timed out waiting for node event")
 	}
+
+	// The app-row write is buffered, not made by the event callback: the loop
+	// applies it on its own goroutine (the same call Reconcile makes at the
+	// end of a pass).
+	orch.flushStatusWrites()
+
+	app, err := fakeStore.GetByCatalogID("jellyfin")
+	require.NoError(t, err)
+	require.NotNil(t, app)
+	assert.Equal(t, store.AppStatusError, app.Status)
+	assert.Equal(t, "image pull timed out", app.LastError)
 }
 
 func TestOrchestrator_NodeRunning_ClearsLastError(t *testing.T) {
-	_, g, fakeStore, _ := newEventTestOrchestrator(t)
+	orch, g, fakeStore, _ := newEventTestOrchestrator(t)
 
 	fakeStore.AddApp(&store.InstalledApp{CatalogID: "jellyfin", DisplayName: "Jellyfin", Status: "error", LastError: "boom"})
 	require.NoError(t, g.AddNode("jellyfin"))
 
 	require.NoError(t, g.SetActualStatus("jellyfin", graph.StatusRunning, ""))
+
+	// The write is buffered until the loop-owned flush, so the handler that
+	// moved the node never touches the store.
+	orch.flushStatusWrites()
 
 	app, err := fakeStore.GetByCatalogID("jellyfin")
 	require.NoError(t, err)

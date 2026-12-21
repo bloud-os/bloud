@@ -119,6 +119,18 @@ func TestBootstrapGate(t *testing.T) {
 		probe.assertNotDelegated(t)
 	})
 
+	t.Run("setup status is unavailable before convergence", func(t *testing.T) {
+		// The first-run wizard reads /api/setup/status, and it is still behind
+		// the gate: while the control plane answers "starting" there is no
+		// system to set up against, and systemReady has no meaning yet. The
+		// field carries the app-level truth only once the gate opens.
+		rec := probe.serve(t, "/api/setup/status")
+		assertStatus(t, rec, http.StatusServiceUnavailable)
+		assertContentType(t, rec, "application/json")
+		assertBodyContains(t, rec, `"error":"starting"`)
+		probe.assertNotDelegated(t)
+	})
+
 	t.Run("delegates once the orchestrator is ready", func(t *testing.T) {
 		close(ready)
 		rec := probe.serve(t, "/")

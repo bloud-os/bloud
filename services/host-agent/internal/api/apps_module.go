@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/dirs"
@@ -205,10 +206,13 @@ func (m *appsModule) AppMetadata(name string) (*catalog.App, error) {
 	return app, nil
 }
 
-// Install submits an install intent for the named app. Because the
-// orchestrator records the installing row synchronously at submit time, the
-// current app record is read back and returned alongside the intent ref so
-// the 202 response carries it.
+// Install submits an install intent and answers 202. The orchestrator is the
+// only store writer, so no row exists yet when the intent is only enqueued:
+// the response carries the current record when one exists (a reinstall of a
+// running app), and a record synthesized from the catalog with status
+// "installing" when it does not. Either way the 202 tells the client what the
+// intent started, and the SSE snapshot carries the real rows as the pass
+// records them.
 func (m *appsModule) Install(name string) (*IntentRef, *installedAppResponse, error) {
 	def, err := m.catalog.Get(name)
 	if err != nil {
@@ -228,10 +232,31 @@ func (m *appsModule) Install(name string) (*IntentRef, *installedAppResponse, er
 	m.logger.Info("install intent submitted", "app", name, "intentId", intent.IntentID())
 
 	var app *installedAppResponse
-	if row, err := m.appStore.GetByCatalogID(name); err == nil && row != nil {
+	row, err := m.appStore.GetByCatalogID(name)
+	if err == nil && row != nil && row.Status == store.AppStatusRunning {
+		// A reinstall of a running app: the drain skips it, so the running
+		// record is the truthful answer.
 		app = &installedAppResponse{InstalledApp: row, Headless: def.Headless}
 		if path, ok := m.buildLaunchPaths()[name]; ok {
 			app.SSOLaunchPath = path
+		}
+	} else {
+		// No row yet (or one the intent will replace): the intent is accepted,
+		// so the app is installing. Synthesize the record the drain is about to
+		// write rather than reading a row the handler never wrote.
+		now := time.Now()
+		app = &installedAppResponse{
+			InstalledApp: &store.InstalledApp{
+				CatalogID:   def.CatalogID,
+				DisplayName: def.DisplayName,
+				Version:     def.Version,
+				Status:      store.AppStatusInstalling,
+				Port:        def.Port,
+				IsSystem:    def.IsSystem,
+				InstalledAt: now,
+				UpdatedAt:   now,
+			},
+			Headless: def.Headless,
 		}
 	}
 	return &IntentRef{ID: intent.IntentID()}, app, nil
@@ -503,9 +528,10 @@ func (m *appsModule) AppMetadataHandler() http.HandlerFunc {
 	}
 }
 
-// InstallHandler submits an install intent. The 202 response includes the
-// current app record (the orchestrator records the installing row at submit
-// time) so the frontend can render the tile immediately without polling.
+// InstallHandler submits an install intent. The 202 response includes the app
+// record (the stored one for a reinstall of a running app, a record
+// synthesized from the catalog otherwise) so the frontend can render the tile
+// immediately without polling.
 func (m *appsModule) InstallHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
