@@ -33,14 +33,15 @@ const (
 // over plain http on a LAN address must keep signing visitors in. The
 // deployment scheme decides the Secure attribute instead (see sessionCookie).
 
-// sessionCookie builds the session cookie. Every write of it, set and clear
-// alike, carries the same attributes, so a clear the browser accepts always
-// matches the set. No Domain is set: the cookie is host-only on purpose.
-func sessionCookie(value string, expires time.Time, secure bool) *http.Cookie {
+// newCookie builds a cookie with the attributes every auth cookie shares, so
+// a set and its matching clear cannot drift (same Path, HttpOnly, SameSite,
+// Secure, and no Domain).
+func newCookie(name, value string, maxAge int, expires time.Time, secure bool) *http.Cookie {
 	return &http.Cookie{
-		Name:     sessionCookieName,
+		Name:     name,
 		Value:    value,
 		Path:     "/",
+		MaxAge:   maxAge,
 		Expires:  expires,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
@@ -48,46 +49,29 @@ func sessionCookie(value string, expires time.Time, secure bool) *http.Cookie {
 	}
 }
 
+// sessionCookie builds the session cookie. Every write of it, set and clear
+// alike, carries the same attributes, so a clear the browser accepts always
+// matches the set. No Domain is set: the cookie is host-only on purpose.
+func sessionCookie(value string, expires time.Time, secure bool) *http.Cookie {
+	return newCookie(sessionCookieName, value, 0, expires, secure)
+}
+
 // clearSessionCookie removes the session cookie with the same attributes the
 // set carries.
 func clearSessionCookie(secure bool) *http.Cookie {
-	return &http.Cookie{
-		Name:     sessionCookieName,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   secure,
-	}
+	return newCookie(sessionCookieName, "", -1, time.Time{}, secure)
 }
 
 // stateCookie builds the OAuth state cookie, which lives exactly as long as
 // one login may take.
 func stateCookie(value string, secure bool) *http.Cookie {
-	return &http.Cookie{
-		Name:     stateCookieName,
-		Value:    value,
-		Path:     "/",
-		MaxAge:   stateCookieMaxAge,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   secure,
-	}
+	return newCookie(stateCookieName, value, stateCookieMaxAge, time.Time{}, secure)
 }
 
 // clearStateCookie removes the state cookie with the same attributes the set
 // carries.
 func clearStateCookie(secure bool) *http.Cookie {
-	return &http.Cookie{
-		Name:     stateCookieName,
-		Value:    "",
-		Path:     "/",
-		MaxAge:   -1,
-		HttpOnly: true,
-		SameSite: http.SameSiteLaxMode,
-		Secure:   secure,
-	}
+	return newCookie(stateCookieName, "", -1, time.Time{}, secure)
 }
 
 // hostSetServesHTTPS reports whether the configured address serves the
