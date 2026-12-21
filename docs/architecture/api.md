@@ -47,3 +47,26 @@
   a second parser. A `PUT` that cannot store the value answers 400 with what is wrong
   with it, and writes nothing.
 
+## Clients are adapters
+
+The surfaces that talk to the instance are clients of the same internal
+services: this HTTP API, the MCP endpoint, the chat tools, and the planned
+app shell handler. Each client calls an internal service. A client never
+calls a raw infrastructure client such as `podman.Client`, and it never
+reaches into another module's internals. The service owns the operation
+and its invariants: session caps, confirmations, and audit events.
+
+Two clients reach past a service today. The chat module holds a
+`podman.Client` for logs, and the image-size reader takes one for image
+sizes. Issue #42 models the shared exec and logs service and moves both
+onto it.
+
+A service is extracted when a second consumer appears, not before. Stores
+already serve state. Do not add a layer a change did not earn.
+
+The shared path does not flatten auth or presentation. Each client keeps
+its own credential model: this API sits on a session or on loopback and
+trusted nets, the MCP endpoint on a bearer, the app shell on a session
+plus the admin position. One path means one path for the operation, not
+one flat interface for every client.
+

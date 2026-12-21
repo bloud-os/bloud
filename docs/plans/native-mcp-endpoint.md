@@ -1,13 +1,13 @@
-> Status: draft. Revised 2026-12-13. The endpoint architecture is unchanged from
+> Status: draft. Revised 2026-12-20. The endpoint architecture is unchanged from
 > the first draft; the tool surface grows from read-only diagnostics to the full
-> control plane, and a per-app target config primitive is added. Three decisions
+> control plane, and a per-app target config primitive is added. Four decisions
 > are recorded: writes are opt-in through a settings row, per-app config is a
-> metadata-declared schema in a `config` column, and the endpoint serves on
-> loopback and trusted nets only.
+> metadata-declared schema in a `config` column, the endpoint serves on
+> loopback and trusted nets only, and the exec tool logs the command it runs.
 
 # Plan: a Bloud-native MCP endpoint
 
-**Last updated:** 2026-12-13
+**Last updated:** 2026-12-20
 
 ## Why
 
@@ -226,6 +226,7 @@ Deliberately small, and every one of them impossible for a wrapper:
 | `bloud_accounts` | who has accounts, and through which provider | identity layer |
 | `bloud_exposure` | what is routed, on what host, behind which SSO strategy | routing + catalog |
 | `bloud_wiring` | which declared contracts are satisfied and which are not | resolver |
+| `bloud_app_logs` | what an app's container logged recently | container runtime |
 
 `bloud_wiring` is the one to build first: it is read-only, it needs no new client
 code at all, and it is the purest demonstration of the thesis. An agent that can
@@ -256,6 +257,7 @@ tool submits an intent rather than mutating directly.
 | `bloud_get_app_config_schema` | read | catalog |
 | `bloud_get_app_config` | read | apps module |
 | `bloud_set_app_config` | write | apps module, then a reconcile pass |
+| `bloud_app_exec` | write, danger | container runtime: one command in an app container |
 
 Two exclusions are deliberate.
 
@@ -329,6 +331,25 @@ fight the app and lose, because the app is the authority on its own internals. T
 boundary is stated here so it is not re-litigated per app: Bloud configures the
 wiring Bloud owns, and the app owns the rest.
 
+### A write that names a managed property
+
+An agent or an operator can ask for a value Bloud manages: a port, a volume,
+the SSO strategy, a route. The `config:` schema refuses the write, because
+the key is not declared. A generic "unknown key" answer sends the caller to
+guess.
+
+The refusal names the property. It says Bloud manages it, that the value is
+declared in the app's catalog metadata, and it points at the setting or the
+metadata field that owns it. A refusal that explains saves the caller the
+guessing.
+
+The second case is outside the endpoint. An agent can change a Bloud-managed
+property through the app's own API, bypassing Bloud, and the endpoint never
+sees that write. The reconciler answers it: the resync (invariant 2) resets
+the property on the next pass, and the resync restart watchdog announces a
+loop. This plan claims a warning at the write tools, not coverage of every
+path. The self-healing is the coverage.
+
 ### Ship the machinery empty first
 
 The config machinery ships with zero apps declaring config. The schema tool
@@ -355,12 +376,17 @@ single switch they can see and flip.
 credential-rotate require the write flag and a confirmation. The confirmation is
 a tool argument that must match the target name exactly, the same pattern
 `affine-mcp` uses for `delete_workspace`. An agent that names the wrong app gets
-a refusal, not an action.
+a refusal, not an action. Exec sits in this tier too: a command runs inside the
+container, so it requires the write flag and the same confirmation.
 
 **Every tool call is logged as an activity event.** The same events system the
 orchestrator uses. The event carries the tool name and the target, not the
 argument values, so the audit trail does not leak secrets. An operator who wants
-to know what an agent did can read the event stream.
+to know what an agent did can read the event stream. `bloud_app_exec` is the
+one exception: the event carries the command. The command is the payload of
+that tool, and an audit trail that hides what ran is worth less than one that
+might carry a secret. The command ran on a machine the operator administers,
+and the event stream is local to it.
 
 **One principal, stated as a limit.** One published bearer means one agent
 identity, with no per-human authorization. A write-capable endpoint makes this
@@ -408,10 +434,12 @@ phase depends on a decision the next phase has not made.
 
 1. **Phase 1: the read-only endpoint.** The zero-container `bloud-mcp` app, the
    bearer, the `/mcp` listener on loopback. The diagnostic tools, `bloud_wiring`
-   first. Verify the zero-container app path end to end before anything else.
+   first. `bloud_app_logs` joins the set; it needs a logs read path on the
+   container runtime, which does not exist yet. Verify the zero-container app
+   path end to end before anything else.
 2. **Phase 2: the control plane.** The static control-plane tools over the
-   existing services. The write flag, the danger tier, the audit events. This is
-   the "everything in the UI" half.
+   existing services. The write flag, the danger tier, the audit events, and
+   the exec tool. This is the "everything in the UI" half.
 3. **Phase 3: the per-app config primitive.** The `config` schema in the catalog,
    the `config` column, the AppState field, the resync enforcement. Ship it empty.
 4. **Phase 4: a reference app.** One app declares config and opts in, which proves
@@ -441,5 +469,7 @@ phase depends on a decision the next phase has not made.
 
 - [features/mcp.md](../features/mcp.md): the contract, the credential boundary,
   the shipped providers.
+- [plans/app-shell.md](app-shell.md): the interactive half of the exec path: a
+  per-app terminal in the dashboard over one backend.
 - [architecture/overview.md](../architecture/overview.md),
   [guides/contributing-apps.md](../guides/contributing-apps.md).
