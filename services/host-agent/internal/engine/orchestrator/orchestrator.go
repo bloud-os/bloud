@@ -152,6 +152,13 @@ type Orchestrator struct {
 	// the convergence pass that performs them. See session_revoke.go.
 	sessionRevokes *revokeTracker
 
+	// pendingStatusWrites buffers the app-row writes a graph transition asks
+	// for. The graph callback runs on whichever goroutine moved the node, so
+	// it only buffers; the convergence loop applies the buffer on its own
+	// goroutine at the end of every pass. See flushStatusWrites.
+	pendingMu           sync.Mutex
+	pendingStatusWrites []statusWrite
+
 	// Start/Stop lifecycle
 	cancel  context.CancelFunc
 	started chan struct{}
@@ -253,56 +260,14 @@ func (o *Orchestrator) Enqueue(intent Intent) {
 	o.queue.Enqueue(intent)
 }
 
-// Submit is the handler-facing entry point: it records the intent's
-// immediate user-visible effect on the store, then enqueues it for
-// reconciliation. For installs the app row exists (status "installing")
-// before this returns, so the API can include it in the 202 response and
-// the dashboard shows the tile without waiting for the reconciler. The
-// orchestrator remains the sole store writer (invariant #1): handlers only
-// ever call Submit, never the stores directly.
+// Submit is the handler-facing entry point: it records the intent in the
+// queue and nothing else. The orchestrator loop is the only writer of
+// lifecycle state (invariant 1): the drain arms of applyIntents write the
+// store rows, and the status projection flushes them on the loop-owned path.
+// A handler goroutine never touches a store, so an install answered with 202
+// can never race the convergence pass over the same rows.
 func (o *Orchestrator) Submit(intent Intent) {
-	if i, ok := intent.(InstallAppIntent); ok {
-		o.recordInstallNow(i.AppName)
-	}
-	// External apps have no convergence to wait for, so the add records the
-	// row before enqueuing: the 202 response carries it and the tile appears
-	// without a drain round trip. The drain re-applies it idempotently.
-	if i, ok := intent.(AddExternalAppIntent); ok {
-		o.applyAddExternalAppIntent(i)
-	}
 	o.Enqueue(intent)
-}
-
-// recordInstallNow upserts the app row with status "installing" (clearing
-// last_error) before reconciliation picks the intent up. It is a plain
-// catalog-based upsert: the drain pass's recordIntent re-upserts the row
-// with the resolved integration config, so both writes are idempotent and
-// the reconciler sees no behavior change.
-func (o *Orchestrator) recordInstallNow(appName string) {
-	if o.appStore == nil || o.catalog == nil {
-		return
-	}
-	app, err := o.catalog.Get(appName)
-	if err != nil || app == nil {
-		o.logger.Warn("submit: app not in catalog, row will be recorded on drain", "app", appName, "error", err)
-		return
-	}
-	// Idempotent reinstall of a running app: keep the status "running" so
-	// the drain path's skip check (applyInstallIntent) still recognizes the
-	// intent as a no-op. Downgrading to "installing" here would make the
-	// drain run a full install that never transitions the graph node, and
-	// the app would be stuck at "installing".
-	if existing, _ := o.appStore.GetByCatalogID(appName); existing != nil && existing.Status == store.AppStatusRunning {
-		return
-	}
-	if err := o.appStore.Install(app.CatalogID, app.DisplayName, app.Version, nil, &store.InstallOptions{
-		Port:     app.Port,
-		IsSystem: app.IsSystem,
-	}); err != nil {
-		o.logger.Error("submit: failed to record install row", "app", appName, "error", err)
-		return
-	}
-	o.recordOpStart(appName, appName, store.OpTypeInstall, store.OpPhasePlanning)
 }
 
 // Start runs an initial convergence pass and then processes intents as they
@@ -456,15 +421,27 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 	}
 
 	// Sync routes now that all lifecycle phases are complete, so the UI never
-	// shows an app as "installed" before its Traefik routes are live.
+	// shows an app as "installed" before its Traefik routes are live. A
+	// generation failure blocks the promotion: an app without its route is not
+	// reachable, so promoting it would advertise an app that does not answer.
+	// The error ends the pass and the next pass retries the generation; the
+	// unpromoted nodes re-enter the work set and are promoted only once the
+	// routes exist.
 	if err := o.SyncRoutes(); err != nil {
-		o.logger.Warn("route sync failed", "error", err)
+		o.logger.Error("route sync failed; changed nodes stay unpromoted until the next pass",
+			"error", err)
+		return fmt.Errorf("sync routes: %w", err)
 	}
 
 	for id := range changedIDs {
 		o.logger.Info("marking node RUNNING after route generation", "app", id)
 		_ = o.graph.SetActualStatus(id, graph.StatusRunning, "")
 	}
+
+	// The promotion events above only buffered the app-row writes; applying
+	// them here is the loop-owned half of the status projection. See
+	// flushStatusWrites.
+	o.flushStatusWrites()
 
 	return nil
 }

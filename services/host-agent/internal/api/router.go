@@ -340,9 +340,8 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		home: homeMod,
 		// The SSE snapshot is the same payload the home route serves, so the
 		// events module reads the home module rather than a second builder.
-		events: NewEventsModule(deps.eventsBus, homeMod.GetLayout, logger),
-		settings: NewSettingsModule(deps.prefsStore, deps.sessionStore, deps.authentik,
-			deps.orchCaller, deps.authRef, cfg.Hosts, cfg.Settings, cfg.Timezone, cfg.Port, logger),
+		events:   NewEventsModule(deps.eventsBus, homeMod.GetLayout, logger),
+		settings: NewSettingsModule(deps.prefsStore, deps.sessionStore, deps.authentik, deps.orchCaller, deps.authRef, cfg.Hosts, cfg.Settings, cfg.Timezone, cfg.Port, deps.appStore, deps.catalogCache, logger),
 		ai: &aiSettingsModule{
 			ai:       endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
 			secrets:  deps.secrets,

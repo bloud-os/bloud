@@ -832,10 +832,24 @@ func TestAPI_Install_Returns202(t *testing.T) {
 
 	assert.Equal(t, http.StatusAccepted, w.Code)
 
-	var response map[string]string
+	// The 202 carries the intent ref and the app record the intent started:
+	// the stored row for a reinstall of a running app, a record synthesized
+	// from the catalog when no row exists yet.
+	var response struct {
+		IntentID string          `json:"intentId"`
+		App      json.RawMessage `json:"app"`
+	}
 	err := json.NewDecoder(w.Body).Decode(&response)
 	require.NoError(t, err)
-	assert.NotEmpty(t, response["intentId"], "response should contain intentId")
+	assert.NotEmpty(t, response.IntentID, "response should contain intentId")
+
+	var app struct {
+		CatalogID string `json:"catalog_id"`
+		Status    string `json:"status"`
+	}
+	require.NoError(t, json.Unmarshal(response.App, &app))
+	assert.Equal(t, "test-app", app.CatalogID)
+	assert.Equal(t, "installing", app.Status)
 }
 
 func TestAPI_Install_NotFound(t *testing.T) {
