@@ -348,6 +348,7 @@ func agentServerConfig(st *agentStack) api.ServerConfig {
 		AuthentikPort:         cfg.AuthentikPort,
 		TrustedLocalNets:      cfg.TrustedLocalNets,
 		APIToken:              cfg.APIToken,
+		DevCORS:               cfg.DevCORS,
 		Hosts:                 st.hosts,
 		Timezone:              st.timezone,
 		DNSDiagnostics:        system.NewDNSDiagnostics(st.client, func() string { return st.hosts.Get().PrimaryBaseURL() }),

@@ -111,6 +111,14 @@ type ServerConfig struct {
 	// convergence pass. See cmd/host-agent/dev_gate.go.
 	Gate <-chan struct{}
 
+	// DevCORS enables the credentialed CORS allowlist for the Vite dev server
+	// and the local e2e origins (BLOUD_DEV_CORS). Production leaves it off and
+	// installs no CORS middleware at all: go-chi/cors treats an empty
+	// AllowedOrigins list as "allow every origin", and a credentialed
+	// cross-origin allowlist for localhost origins would let any page on the
+	// machine read the API with the session cookie.
+	DevCORS bool
+
 	// DNSDiagnostics answers GET /api/system/diagnostics and is logged once at
 	// startup: it compares host and container resolution of the configured
 	// public host so a podman sandbox that captured stale resolver upstreams

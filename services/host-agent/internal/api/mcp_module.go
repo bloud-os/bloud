@@ -23,11 +23,12 @@ import (
 // graph, the bindings, and the catalog from the process that already holds
 // them. Phase 1 is read-only; the tool set is the wiring picture.
 //
-// The endpoint is not on the public Traefik origin, and it is not on the
-// operator middleware: the credential is the bearer the bloud-mcp app
-// publishes under the `mcp` contract, the same rule every other MCP provider
-// follows. A request without the published bearer, or with a wrong one, gets
-// 401 and nothing else.
+// The endpoint is direct-only on the agent port: the base Traefik config
+// excludes /mcp from the public catch-all, and it serves plain http on
+// host-agent's own port. It is not on the operator middleware either: the
+// credential is the bearer the bloud-mcp app publishes under the `mcp`
+// contract. A request without the published bearer, or with a wrong one,
+// gets 401 and nothing else.
 type mcpModule struct {
 	catalog catalog.CacheInterface
 	apps    store.AppStoreInterface
