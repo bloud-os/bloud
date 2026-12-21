@@ -346,7 +346,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// The chat module reads container logs through the container service.
 	chatContainers := chatContainerService()
 
-	return &routerModules{
+	mods := &routerModules{
 		apps: appsMod,
 		auth: NewAuthModule(deps.authentik, deps.authRef, deps.prefsStore, deps.sessionStore,
 			logger, cfg.Port, cfg.Hosts),
@@ -368,7 +368,6 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
 			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatContainers, logger),
-		mcp: newMCPModule(deps, cfg),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,
@@ -381,6 +380,9 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		// target; a healthy reply lands in seconds.
 		chatTimeout: middleware.Timeout(5 * time.Minute),
 	}
+	// The MCP module is built last: it reads through the finished set.
+	mods.mcp = newMCPModule(deps, cfg, mods)
+	return mods
 }
 
 // applyRouterMiddleware installs the shared middleware stack.

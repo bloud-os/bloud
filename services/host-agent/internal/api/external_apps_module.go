@@ -92,22 +92,33 @@ func (m *externalAppsModule) Register(r chi.Router) {
 // an error, so a runtime without the feature degrades cleanly.
 func (m *externalAppsModule) ListHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, _ *http.Request) {
-		if m.externalApps == nil {
-			respondJSON(w, http.StatusOK, []externalAppResponse{})
-			return
-		}
-		apps, err := m.externalApps.GetAll()
+		apps, err := m.ListExternalApps()
 		if err != nil {
 			m.logger.Error("failed to list external apps", "error", err)
 			respondError(w, http.StatusInternalServerError, "could not list external apps")
 			return
 		}
-		out := make([]externalAppResponse, 0, len(apps))
-		for _, app := range apps {
-			out = append(out, m.toResponse(app))
-		}
-		respondJSON(w, http.StatusOK, out)
+		respondJSON(w, http.StatusOK, apps)
 	}
+}
+
+// ListExternalApps returns every external app in the API's response shape.
+// The MCP control-plane tool calls it, so both surfaces report the same
+// records, and credential values are never included: only which contracts
+// have one stored.
+func (m *externalAppsModule) ListExternalApps() ([]externalAppResponse, error) {
+	if m.externalApps == nil {
+		return []externalAppResponse{}, nil
+	}
+	apps, err := m.externalApps.GetAll()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]externalAppResponse, 0, len(apps))
+	for _, app := range apps {
+		out = append(out, m.toResponse(app))
+	}
+	return out, nil
 }
 
 // AddHandler validates an external app and submits an add intent. It never
