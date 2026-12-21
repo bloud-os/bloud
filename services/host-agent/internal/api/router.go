@@ -43,8 +43,16 @@ type routerOptions struct {
 	prefsStore    store.PreferencesStoreInterface
 	sessionStore  store.SessionStoreInterface
 	externalApps  store.ExternalAppStoreInterface
-	orch          any // any orchestratorCaller implementation
-	authConfig    *AuthRef
+	// containers substitutes the container service the chat log tool and the
+	// terminal sessions read through. Tests hand over a fake; production
+	// builds the podman-backed default.
+	containers containersvc.Service
+	// terminalIdleTimeout overrides the terminal session idle timeout. It
+	// exists so a test can use a short duration; production keeps the
+	// default.
+	terminalIdleTimeout time.Duration
+	orch                any // any orchestratorCaller implementation
+	authConfig          *AuthRef
 }
 
 // routerDeps bundles every store, client, and collaborator that NewRouter's
@@ -66,6 +74,11 @@ type routerDeps struct {
 	secrets       configurator.AppSecretsProvider
 	settingsStore store.SettingsStoreInterface
 	chatStore     store.ChatStoreInterface
+	// containers serves the chat log tool and the terminal sessions.
+	containers containersvc.Service
+	// terminalIdleTimeout carries the router option of the same name into
+	// the module build; zero keeps the module default.
+	terminalIdleTimeout time.Duration
 }
 
 func buildRouterDeps(
@@ -77,6 +90,14 @@ func buildRouterDeps(
 	d := &routerDeps{}
 	buildStoreDeps(d, db, cfg, options, logger)
 	buildAuthDeps(d, cfg, logger, options)
+	// The container service is the one dependency that is not a store: it
+	// comes from the router options when a test supplies it, and from the
+	// podman socket otherwise. Nil when the socket is absent.
+	d.containers = options.containers
+	if d.containers == nil {
+		d.containers = defaultContainerService()
+	}
+	d.terminalIdleTimeout = options.terminalIdleTimeout
 	return d
 }
 
@@ -252,6 +273,9 @@ type routerModules struct {
 	// against the instance's inference endpoint. It is read-only in this
 	// version, and it reads the endpoint pool, the app store, and the catalog.
 	chat *chatModule
+	// terminal is the admin-only exec session manager: one WebSocket
+	// session per request against a running app container.
+	terminal *terminalModule
 	// mcp is the Bloud-native MCP endpoint on host-agent's own listener, gated
 	// on the bearer the bloud-mcp app publishes. It serves the read tools and
 	// the write tools, and the write tools refuse until the mcp_write_enabled
@@ -279,10 +303,11 @@ func imageSizer(c *podman.Client) func(ctx context.Context, image string) (int64
 	}
 }
 
-// chatContainerService builds the container service the chat module reads
-// logs through. Nil when the podman socket is absent: the log tool then
-// reports that logs are unavailable.
-func chatContainerService() containersvc.Service {
+// defaultContainerService builds the container service the chat log tool
+// and the terminal sessions read through. Nil when the podman socket is
+// absent: the log tool then reports that logs are unavailable, and the
+// terminal route reports that the container runtime is unavailable.
+func defaultContainerService() containersvc.Service {
 	client, err := podman.NewClient()
 	if err != nil {
 		return nil
@@ -344,8 +369,8 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// so the graph reads the same live host set the address setting writes.
 	systemMod.SetHostSet(cfg.Hosts)
 
-	// The chat module reads container logs through the container service.
-	chatContainers := chatContainerService()
+	// The container service serves the chat log tool and the terminal
+	// sessions; the default was resolved in buildRouterDeps.
 
 	mods := &routerModules{
 		apps: appsMod,
@@ -368,7 +393,8 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		system:   systemMod,
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
-			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatContainers, logger),
+			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, deps.containers, logger),
+		terminal: buildTerminalModule(deps, logger),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,
@@ -451,6 +477,12 @@ func (m *routerModules) registerRoutes(r chi.Router) {
 		NewSettingsRouter(m.settings, admin)
 		RegisterAIRoutes(m.ai, admin)
 		m.external.Register(admin)
+
+		// The terminal session is a long-lived WebSocket stream, so it sits on
+		// its own chain: authenticated and admin-only, but without the request
+		// timeout, the same way the SSE streams above skip it.
+		term := api.With(m.authMiddleware, adminMiddlewareFn)
+		m.terminal.Register(term)
 
 		// Client credentials: reveal and rotate for credentials a provider
 		// declares under `clientAccess`. Admin-only, because the reveal
