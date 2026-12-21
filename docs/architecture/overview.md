@@ -138,7 +138,6 @@ Intent types (`intent.go`):
 - **InstallAppIntent**: install an app by name
 - **UninstallAppIntent**: remove an app (with optional `clearData`)
 - **RenameAppIntent**: change an app's display name
-- **ClearAppDataIntent**: wipe app data
 - **ReconcileIntent**: the periodic self-heal trigger. It carries no
   request; the value is the convergence pass that follows. Routing the
   timer through the queue rather than calling the loop directly is what

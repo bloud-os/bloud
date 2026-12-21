@@ -98,6 +98,13 @@ type Runtime interface {
 	EnsureNetwork(ctx context.Context, name string) error
 	Ensure(ctx context.Context, spec Spec) (EnsureResult, error)
 	Remove(ctx context.Context, name string) error
+	// RemoveNetwork removes a user-defined network. It is idempotent: a
+	// network that does not exist is success, and a network that containers
+	// are still attached to is kept and reported as success, because another
+	// app may still need it. Only a genuine inspect or remove failure is an
+	// error. Uninstall uses it to reclaim an app's internal networks once its
+	// containers are gone; see podman.Client.RemoveNetwork for the contract.
+	RemoveNetwork(ctx context.Context, name string) error
 	Inspect(ctx context.Context, name string) (State, error)
 	// ListContainers returns every container with its name and labels, so
 	// the orchestrator can diff the running set against the catalog.
@@ -145,6 +152,7 @@ type podmanClient interface {
 	InspectContainer(ctx context.Context, nameOrID string) (*podman.ContainerDetails, error)
 	ListContainers(ctx context.Context) ([]podman.Container, error)
 	EnsureNetwork(ctx context.Context, name string) error
+	RemoveNetwork(ctx context.Context, name string) error
 	Exec(ctx context.Context, containerName string, cmd []string) ([]byte, error)
 	RemoveHostPath(ctx context.Context, path string) error
 }
@@ -258,6 +266,16 @@ func (r *PodmanRuntime) EnsureNetwork(ctx context.Context, name string) error {
 		return nil
 	}
 	return r.client.EnsureNetwork(ctx, name)
+}
+
+// RemoveNetwork delegates to the podman client, which keeps a network that
+// containers still use and reports that as success. See
+// podman.Client.RemoveNetwork for the full contract.
+func (r *PodmanRuntime) RemoveNetwork(ctx context.Context, name string) error {
+	if name == "" {
+		return nil
+	}
+	return r.client.RemoveNetwork(ctx, name)
 }
 
 func (r *PodmanRuntime) Remove(ctx context.Context, name string) error {

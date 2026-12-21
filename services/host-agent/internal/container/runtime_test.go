@@ -26,6 +26,11 @@ type fakePodmanClient struct {
 	// removeForce records the force flag of each remove, in order with removed.
 	removeForce []bool
 	networks    []string
+	// networksRemoved records each RemoveNetwork call, in order, and
+	// removeNetworkErr makes every network removal fail, so a test can pin
+	// that the error reaches the caller unchanged.
+	networksRemoved  []string
+	removeNetworkErr error
 
 	// stopErr, when set, makes every stop fail, so a test can pin that removal
 	// still happens.
@@ -109,6 +114,12 @@ func (f *fakePodmanClient) EnsureNetwork(_ context.Context, name string) error {
 	return nil
 }
 
+func (f *fakePodmanClient) RemoveNetwork(_ context.Context, name string) error {
+	f.record("remove-network")
+	f.networksRemoved = append(f.networksRemoved, name)
+	return f.removeNetworkErr
+}
+
 func (f *fakePodmanClient) Exec(_ context.Context, _ string, _ []string) ([]byte, error) {
 	return nil, nil
 }
@@ -126,6 +137,32 @@ func TestPodmanRuntimeRemoveHostPathDelegates(t *testing.T) {
 	require.NoError(t, runtime.RemoveHostPath(context.Background(), "/var/tmp/bloud/data/affine"))
 	assert.Equal(t, []string{"remove-host-path"}, client.events)
 	assert.Equal(t, []string{"/var/tmp/bloud/data/affine"}, client.removed)
+}
+
+// TestPodmanRuntimeRemoveNetworkDelegates pins the new Runtime capability
+// uninstall uses to reclaim app networks: the call reaches the client, and a
+// client failure reaches the caller unchanged instead of being swallowed.
+func TestPodmanRuntimeRemoveNetworkDelegates(t *testing.T) {
+	client := &fakePodmanClient{}
+	runtime := newPodmanRuntime(client)
+
+	require.NoError(t, runtime.RemoveNetwork(context.Background(), "affine-internal"))
+	assert.Equal(t, []string{"remove-network"}, client.events)
+	assert.Equal(t, []string{"affine-internal"}, client.networksRemoved)
+
+	failure := errors.New("inspect failed")
+	client.removeNetworkErr = failure
+	assert.ErrorIs(t, runtime.RemoveNetwork(context.Background(), "affine-internal"), failure)
+}
+
+// TestPodmanRuntimeRemoveNetworkEmptyNameIsNoOp keeps an empty network name
+// away from the client, the same guard EnsureNetwork carries.
+func TestPodmanRuntimeRemoveNetworkEmptyNameIsNoOp(t *testing.T) {
+	client := &fakePodmanClient{}
+	runtime := newPodmanRuntime(client)
+
+	require.NoError(t, runtime.RemoveNetwork(context.Background(), ""))
+	assert.Empty(t, client.networksRemoved)
 }
 
 func TestPodmanRuntimeEnsureIsIdempotentAndRecreatesChangedSpec(t *testing.T) {

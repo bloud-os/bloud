@@ -236,6 +236,17 @@ func TestManager_DeleteAppSecrets(t *testing.T) {
 	if got := m2.GetAppSecret("testapp", "adminPassword"); got != "" {
 		t.Error("secret not deleted from file")
 	}
+
+	// A second delete of the same scope is a no-op, not an error: the
+	// uninstall retry path calls DeleteAppSecrets again, and a scope that is
+	// already gone must not turn a completed uninstall into a failure.
+	if err := m.DeleteAppSecrets("testapp"); err != nil {
+		t.Fatalf("second delete of an already-deleted scope failed: %v", err)
+	}
+	// Deleting a scope that never existed is also a no-op.
+	if err := m.DeleteAppSecrets("never-installed"); err != nil {
+		t.Fatalf("delete of a never-existing scope failed: %v", err)
+	}
 }
 
 func TestManager_GetAllSecrets(t *testing.T) {

@@ -62,18 +62,6 @@ func NewRenameAppIntent(appName string, displayName string) RenameAppIntent {
 	return RenameAppIntent{intentBase: newIntentBase(), AppName: appName, DisplayName: displayName}
 }
 
-// ClearAppDataIntent requests clearing an app's data directory.
-type ClearAppDataIntent struct {
-	intentBase
-	AppName string
-}
-
-func (ClearAppDataIntent) intentMarker() {}
-
-func NewClearAppDataIntent(appName string) ClearAppDataIntent {
-	return ClearAppDataIntent{intentBase: newIntentBase(), AppName: appName}
-}
-
 // RevokeClientSessionsIntent asks the orchestrator to end every live session
 // an app currently holds. It is the counterpart to rotating a credential, and
 // the two are deliberately separate: rotation changes what authenticates future
@@ -188,7 +176,6 @@ var (
 	_ Intent = InstallAppIntent{}
 	_ Intent = UninstallAppIntent{}
 	_ Intent = RenameAppIntent{}
-	_ Intent = ClearAppDataIntent{}
 	_ Intent = ReconcileIntent{}
 	_ Intent = AddExternalAppIntent{}
 	_ Intent = UpdateExternalAppIntent{}
