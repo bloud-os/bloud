@@ -14,6 +14,7 @@ import (
 
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
@@ -26,9 +27,9 @@ import (
 // endpoint beside the API rather than in a container: the tools read the
 // graph, the bindings, and the catalog from the process that already holds
 // them. The tool set is the wiring picture, the control-plane read tools
-// through the dashboard modules, and the app lifecycle write tools behind
-// the mcp_write_enabled gate, which submit intents through the same services
-// the HTTP handlers use.
+// through the dashboard modules, the app lifecycle write tools and the
+// one-shot app exec tool behind the mcp_write_enabled gate; the write tools
+// submit intents through the same services the HTTP handlers use.
 //
 // The credential is the bearer the bloud-mcp app publishes under the `mcp`
 // contract. A request without the published bearer, or with a wrong one, gets
@@ -51,6 +52,9 @@ type mcpModule struct {
 	// settingsStore is the settings KV the write gate reads. Nil fails the
 	// write tools closed: the gate cannot be proven open without it.
 	settingsStore store.SettingsStoreInterface
+	// containers serves the exec tool: the same service the chat log tool
+	// and the terminal sessions use. Nil refuses the exec tool.
+	containers containersvc.Service
 }
 
 const (
@@ -77,6 +81,7 @@ func newMCPModule(deps *routerDeps, cfg ServerConfig, mods *routerModules) *mcpM
 		systemMod:     mods.system,
 		externalMod:   mods.external,
 		settingsStore: deps.settingsStore,
+		containers:    deps.containers,
 	}
 }
 
@@ -102,6 +107,19 @@ func (m *mcpModule) recordToolCall(tool, target string) {
 // handler serves POST, GET, and DELETE on one path.
 func NewMCPRouter(mod *mcpModule, r chi.Router) {
 	server := mcp.NewServer(&mcp.Implementation{Name: mcpServerName, Version: "1"}, nil)
+	registerMCPTools(server, mod)
+
+	handler := mcp.NewStreamableHTTPHandler(
+		func(*http.Request) *mcp.Server { return server },
+		nil,
+	)
+	r.Handle("/mcp", mod.withBearer(handler))
+}
+
+// registerMCPTools registers the whole tool surface on the server: the
+// wiring tool, the control-plane read tools, and the app lifecycle and exec
+// write tools.
+func registerMCPTools(server *mcp.Server, mod *mcpModule) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "bloud_wiring",
 		Description: "Report which declared integration contracts on this instance are " +
@@ -154,12 +172,14 @@ func NewMCPRouter(mod *mcpModule, r chi.Router) {
 		Description: "Reload the app catalog from disk. Requires MCP writes " +
 			"enabled. Input: {}.",
 	}, mod.bloudRefreshCatalog)
-
-	handler := mcp.NewStreamableHTTPHandler(
-		func(*http.Request) *mcp.Server { return server },
-		nil,
-	)
-	r.Handle("/mcp", mod.withBearer(handler))
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "bloud_app_exec",
+		Description: "Run one command inside one installed app's container and " +
+			"report the exit code, stdout, and stderr. The command runs without a " +
+			"shell: command is the argv. Requires MCP writes enabled and a " +
+			"confirm argument exactly equal to the app. " +
+			"Input: {\"app\": \"<id>\", \"command\": [\"<argv>\"], \"confirm\": \"<id>\"}.",
+	}, mod.bloudAppExec)
 }
 
 // withBearer gates the endpoint on the published bearer. An empty published

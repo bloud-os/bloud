@@ -193,6 +193,7 @@ func TestMCPControlPlane_ToolList(t *testing.T) {
 		"bloud_uninstall_app",
 		"bloud_rename_app",
 		"bloud_refresh_catalog",
+		"bloud_app_exec",
 	}, names)
 }
 
