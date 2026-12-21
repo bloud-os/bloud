@@ -116,6 +116,7 @@ func TestLifecycleRemoteScriptsAreValidBash(t *testing.T) {
 		remoteAssertInstalledScript,
 		remoteAssertIngressScript,
 		remoteRestartScript,
+		remoteKeepDataUninstallScript,
 		remoteUninstallScript,
 	}
 	for _, script := range scripts {

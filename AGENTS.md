@@ -854,9 +854,11 @@ per-slice plan for it. Closed items move to
 [`docs/reviews/`](docs/reviews/) holds every dated review, oldest first.
 
 Two open P1s, both from the resource-lifecycle review: nothing in the product can
-remove a container image, so the store grows on every catalog bump, and no surface
-can reclaim the data an uninstalled app leaves behind. Read the ledger before you
-add a third.
+remove a container image, so the store grows on every catalog bump. The data half
+now has a surface: the uninstall dialog offers a delete-data choice that the
+orchestrator honours for container and container-less apps alike (ledger item 54
+is partly closed), but data a keep-data uninstall leaves behind still has no
+reclaim surface. Read the ledger before you add a third.
 
 ## Environment conventions (by design)
 

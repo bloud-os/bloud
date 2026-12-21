@@ -286,7 +286,17 @@ func (r *lifecycle) run() (runErr error) {
 		return err
 	}
 
-	r.step("Uninstalling Jellyfin and asserting cleanup")
+	r.step("Uninstalling Jellyfin with keep-data and asserting the data directory survives")
+	if err := r.remoteRun(remoteKeepDataUninstallScript, r.cfg.remoteDir, r.cfg.traefikDir); err != nil {
+		return err
+	}
+
+	r.step("Reinstalling Jellyfin after the keep-data uninstall")
+	if err := r.runInstallFlow(); err != nil {
+		return err
+	}
+
+	r.step("Uninstalling Jellyfin with delete-data and asserting cleanup")
 	if err := r.remoteRun(remoteUninstallScript, r.cfg.remoteDir, r.cfg.traefikDir); err != nil {
 		return err
 	}

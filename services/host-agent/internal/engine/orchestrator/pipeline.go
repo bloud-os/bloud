@@ -312,7 +312,14 @@ func (o *Orchestrator) convergeUninstalls(ctx context.Context, apps []*store.Ins
 			continue
 		}
 		if err := o.RemoveApp(ctx, app.CatalogID, clearData); err != nil {
-			o.logger.Error("failed to remove app", "app", app.CatalogID, "error", err)
+			// Defer, do not delete: the row and its grid position stay so the
+			// next pass retries. Removing the row here would orphan whatever
+			// the failed removal left behind (a container with no row to
+			// repair it, a network, a secret scope), which is exactly the
+			// failure this cleanup exists to prevent. RemoveApp already
+			// recorded the operation failure.
+			o.logger.Error("failed to remove app, deferring the uninstall for retry", "app", app.CatalogID, "error", err)
+			continue
 		}
 		// Uninstall from store (RemoveApp handles container + graph; store is separate).
 		if err := o.removeAppRecord(app.CatalogID); err != nil {

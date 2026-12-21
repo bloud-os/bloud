@@ -26,10 +26,14 @@ export function installApp(name: string): Promise<IntentResponse> {
 }
 
 /**
- * Uninstall an app (returns immediately with an intent ID; reconciler handles the rest)
+ * Uninstall an app (returns immediately with an intent ID; reconciler handles the rest).
+ *
+ * `clearData` selects what happens to the app's data directory: true deletes
+ * it, false keeps it. The confirmation dialog decides; this only carries the
+ * choice through.
  */
-export function uninstallApp(name: string): Promise<IntentResponse> {
-	return post<IntentResponse>(`/api/apps/${name}/uninstall`);
+export function uninstallApp(name: string, clearData: boolean): Promise<IntentResponse> {
+	return post<IntentResponse>(`/api/apps/${name}/uninstall`, { clearData });
 }
 
 /**
