@@ -47,6 +47,25 @@
   a second parser. A `PUT` that cannot store the value answers 400 with what is wrong
   with it, and writes nothing.
 
+## The dashboard OIDC client
+
+The dashboard signs in with the authorization code flow, PKCE (S256), and a nonce.
+`/auth/login` sends `code_challenge` and `nonce`, and holds the verifier and the nonce
+under the state for one callback. The callback validates the ID token claims (`iss`,
+`aud`, `exp`, `iat`, `nonce`, and `azp` when the provider sends it) before it reads the
+userinfo and opens a session. A replayed state finds no pending entry and is refused.
+
+The token endpoint authenticates the dashboard client with `client_secret_basic`:
+the credentials travel in the `Authorization` header, and the form body carries none.
+This is the method RFC 9700 prefers, and Authentik accepts it. A public client, an app
+that declares `sso.clientType: public`, is provisioned without a secret and identifies
+itself with `client_id` in the body.
+
+The session and state cookies carry `Secure` only when the configured address is https,
+and every clear repeats the attributes of the set. The cookie names carry no `__Host-`
+prefix: a plain-http instance must keep signing visitors in, and a browser drops a
+`__Host-` cookie on plain http.
+
 ## Clients are adapters
 
 The surfaces that talk to the instance are clients of the same internal

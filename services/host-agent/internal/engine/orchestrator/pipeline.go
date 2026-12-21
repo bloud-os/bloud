@@ -117,7 +117,12 @@ func (o *Orchestrator) applyInstallIntent(intent InstallAppIntent) {
 	// wiring is the declared compatible set, not a value chosen at install.
 	if err := o.recordIntent(appName, nil); err != nil {
 		o.logger.Error("failed to record app", "app", appName, "error", err)
+		return
 	}
+	// The install drive starts here, on the loop-owned path: the handler that
+	// submitted the intent never wrote a row, so the operation row is part of
+	// what the drain records.
+	o.recordOpStart(appName, appName, store.OpTypeInstall, store.OpPhasePlanning)
 }
 
 // resetErroredNodes resets the app's graph nodes from the terminal ERROR

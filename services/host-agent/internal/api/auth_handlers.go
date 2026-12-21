@@ -5,6 +5,7 @@ package api
 import (
 	"net/http"
 	"net/url"
+	"time"
 )
 
 // LogoutHandler clears the session and redirects to Authentik for SSO invalidation.
@@ -18,14 +19,8 @@ func (m *authModule) LogoutHandler() http.HandlerFunc {
 			}
 		}
 
-		// Clear session cookie
-		http.SetCookie(w, &http.Cookie{
-			Name:     sessionCookieName,
-			Value:    "",
-			Path:     "/",
-			MaxAge:   -1,
-			HttpOnly: true,
-		})
+		// Clear session cookie with the same attributes the set carries.
+		http.SetCookie(w, clearSessionCookie(m.cookieSecure()))
 
 		// Redirect to Authentik's native invalidation flow to end the SSO session.
 		cfg := m.getAuthConfig()
@@ -63,6 +58,20 @@ func (m *authModule) GetCurrentUserHandler() http.HandlerFunc {
 
 		session, err := m.sessionStore.Get(cookie.Value)
 		if err != nil || session == nil {
+			respondJSON(w, http.StatusUnauthorized, map[string]string{
+				"error": "Not authenticated",
+			})
+			return
+		}
+
+		// An expired session or one with no role must not answer as a user:
+		// delete the row and clear the cookie, so the browser stops presenting
+		// a session this endpoint has just refused.
+		if time.Now().After(session.ExpiresAt) || session.Role == "" {
+			if err := m.sessionStore.Delete(session.ID); err != nil {
+				m.logger.Warn("failed to delete refused session", "error", err)
+			}
+			http.SetCookie(w, clearSessionCookie(m.cookieSecure()))
 			respondJSON(w, http.StatusUnauthorized, map[string]string{
 				"error": "Not authenticated",
 			})

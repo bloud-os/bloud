@@ -18,9 +18,11 @@ import (
 	"github.com/bloud-os/bloud/pkg/authentik"
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
+	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
 	"github.com/bloud-os/bloud/services/host-agent/internal/netutil"
 	"github.com/bloud-os/bloud/services/host-agent/internal/podman"
 	"github.com/bloud-os/bloud/services/host-agent/internal/sso"
@@ -276,6 +278,17 @@ func imageSizer(c *podman.Client) func(ctx context.Context, image string) (int64
 	}
 }
 
+// chatContainerService builds the container service the chat module reads
+// logs through. Nil when the podman socket is absent: the log tool then
+// reports that logs are unavailable.
+func chatContainerService() containersvc.Service {
+	client, err := podman.NewClient()
+	if err != nil {
+		return nil
+	}
+	return containersvc.NewPodman(client)
+}
+
 // buildRouterModules constructs every domain module from the resolved
 // dependencies.
 func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps *routerDeps) *routerModules {
@@ -330,8 +343,8 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// so the graph reads the same live host set the address setting writes.
 	systemMod.SetHostSet(cfg.Hosts)
 
-	// The chat module reads container logs through the podman socket.
-	chatLogs, _ := podman.NewClient()
+	// The chat module reads container logs through the container service.
+	chatContainers := chatContainerService()
 
 	return &routerModules{
 		apps: appsMod,
@@ -340,9 +353,8 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		home: homeMod,
 		// The SSE snapshot is the same payload the home route serves, so the
 		// events module reads the home module rather than a second builder.
-		events: NewEventsModule(deps.eventsBus, homeMod.GetLayout, logger),
-		settings: NewSettingsModule(deps.prefsStore, deps.sessionStore, deps.authentik,
-			deps.orchCaller, deps.authRef, cfg.Hosts, cfg.Settings, cfg.Timezone, cfg.Port, logger),
+		events:   NewEventsModule(deps.eventsBus, homeMod.GetLayout, logger),
+		settings: NewSettingsModule(deps.prefsStore, deps.sessionStore, deps.authentik, deps.orchCaller, deps.authRef, cfg.Hosts, cfg.Settings, cfg.Timezone, cfg.Port, deps.appStore, deps.catalogCache, logger),
 		ai: &aiSettingsModule{
 			ai:       endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
 			secrets:  deps.secrets,
@@ -355,12 +367,12 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		system:   systemMod,
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
-			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatLogs, logger),
+			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatContainers, logger),
 		mcp: newMCPModule(deps, cfg),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,
-		authMiddleware: authMiddlewareFn(deps.sessionStore, logger, cfg.TrustedLocalNets, cfg.APIToken),
+		authMiddleware: authMiddlewareFn(deps.sessionStore, logger, cfg.TrustedLocalNets, cfg.APIToken, cfg.Hosts),
 		// No global request timeout on the router: SSE streams must outlive a
 		// single request. Non-streaming routes opt in explicitly via With().
 		requestTimeout: middleware.Timeout(60 * time.Second),
@@ -592,7 +604,7 @@ func rebuildStreamHandler() http.HandlerFunc {
 //     the token path and lock users out.
 //   - An empty configured token disables the position path entirely (fail
 //     closed) rather than authenticating everything.
-func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Logger, trustedNets []string, apiToken string) func(http.Handler) http.Handler {
+func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Logger, trustedNets []string, apiToken string, hosts *hostset.Resolver) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if tokenGrantsAdmin(r, trustedNets, apiToken) {
@@ -616,20 +628,21 @@ func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Log
 			}
 
 			if session == nil {
-				http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
 				return
 			}
 
 			if time.Now().After(session.ExpiresAt) {
 				_ = sessionStore.Delete(session.ID)
+				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
 				return
 			}
 
 			if session.Role == "" {
 				_ = sessionStore.Delete(session.ID)
-				http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
 				return
 			}

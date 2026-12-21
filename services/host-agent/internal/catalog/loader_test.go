@@ -47,6 +47,7 @@ description: An app
 category: productivity
 sso:
   strategy: native-oidc
+  callbackPath: /cb
   loopbackIssuer: true
 containers:
   - name: apps-sso-app

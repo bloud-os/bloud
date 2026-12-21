@@ -18,9 +18,10 @@ import (
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/agent"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/container"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/inference"
-	"github.com/bloud-os/bloud/services/host-agent/internal/podman"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
 
@@ -36,24 +37,25 @@ type chatModule struct {
 	// secrets reads the published credentials the MCP providers' tools
 	// authenticate with.
 	secrets configurator.AppSecretsProvider
-	// logs reads container logs. Nil when the podman socket is absent, in which
-	// case the log tool reports that logs are unavailable rather than failing.
-	logs   *podman.Client
-	logger *slog.Logger
+	// containers reads container state and logs. Nil when the podman socket is
+	// absent, in which case the log tool reports that logs are unavailable
+	// rather than failing.
+	containers containersvc.Service
+	logger     *slog.Logger
 }
 
 // NewChatModule wires a chatModule over the endpoint pool, the read stores the
-// tools use, the session store, the secret store, and the container-log reader.
+// tools use, the session store, the secret store, and the container service.
 func NewChatModule(
 	ai *endpoints.Reader,
 	apps store.AppStoreInterface,
 	cat catalog.CacheInterface,
 	chat store.ChatStoreInterface,
 	secrets configurator.AppSecretsProvider,
-	logs *podman.Client,
+	containers containersvc.Service,
 	logger *slog.Logger,
 ) *chatModule {
-	return &chatModule{ai: ai, apps: apps, catalog: cat, chat: chat, secrets: secrets, logs: logs, logger: logger}
+	return &chatModule{ai: ai, apps: apps, catalog: cat, chat: chat, secrets: secrets, containers: containers, logger: logger}
 }
 
 // NewChatRouter registers the chat and session routes. The chat route streams;
@@ -501,7 +503,7 @@ func (m *chatModule) listCatalogTool(_ context.Context, _ json.RawMessage) (any,
 // app's recent log lines; without one it scans every installed app and reports
 // which ones have recent error-level lines.
 func (m *chatModule) readAppLogsTool(ctx context.Context, args json.RawMessage) (any, error) {
-	if m.logs == nil {
+	if m.containers == nil {
 		return nil, fmt.Errorf("container logs are unavailable: no podman socket")
 	}
 	var a struct {
@@ -512,7 +514,7 @@ func (m *chatModule) readAppLogsTool(ctx context.Context, args json.RawMessage) 
 	if a.Tail <= 0 {
 		a.Tail = 100
 	}
-	containers, err := m.logs.ListContainers(ctx)
+	containers, err := m.containers.ListContainers(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -521,7 +523,7 @@ func (m *chatModule) readAppLogsTool(ctx context.Context, args json.RawMessage) 
 		if name == "" {
 			return nil, fmt.Errorf("no container found for %q", a.App)
 		}
-		text, err := m.logs.Logs(ctx, name, a.Tail)
+		text, err := m.containers.Logs(ctx, name, a.Tail)
 		if err != nil {
 			return nil, err
 		}
@@ -532,7 +534,7 @@ func (m *chatModule) readAppLogsTool(ctx context.Context, args json.RawMessage) 
 
 // scanAllAppLogs reads a recent slice of every installed app's container and
 // reports the apps whose recent lines contain an error marker.
-func (m *chatModule) scanAllAppLogs(ctx context.Context, containers []podman.Container) (any, error) {
+func (m *chatModule) scanAllAppLogs(ctx context.Context, containers []container.ContainerInfo) (any, error) {
 	apps, err := m.apps.GetAll()
 	if err != nil {
 		return nil, err
@@ -544,7 +546,7 @@ func (m *chatModule) scanAllAppLogs(ctx context.Context, containers []podman.Con
 			out = append(out, map[string]any{"app": app.CatalogID, "error": "no container"})
 			continue
 		}
-		text, err := m.logs.Logs(ctx, name, 200)
+		text, err := m.containers.Logs(ctx, name, 200)
 		if err != nil {
 			out = append(out, map[string]any{"app": app.CatalogID, "error": err.Error()})
 			continue
@@ -565,19 +567,17 @@ func (m *chatModule) scanAllAppLogs(ctx context.Context, containers []podman.Con
 
 // bestContainer returns the container name to read logs for, best match first:
 // the bare apps-<id>, then apps-<id>-server, then any apps-<id>-*.
-func bestContainer(containers []podman.Container, catalogID string) string {
+func bestContainer(containers []container.ContainerInfo, catalogID string) string {
 	var server, first string
 	for _, c := range containers {
-		for _, n := range c.Names {
-			n = strings.TrimPrefix(n, "/")
-			switch {
-			case n == "apps-"+catalogID:
-				return n
-			case n == "apps-"+catalogID+"-server":
-				server = n
-			case strings.HasPrefix(n, "apps-"+catalogID+"-") && first == "":
-				first = n
-			}
+		n := c.Name
+		switch {
+		case n == "apps-"+catalogID:
+			return n
+		case n == "apps-"+catalogID+"-server":
+			server = n
+		case strings.HasPrefix(n, "apps-"+catalogID+"-") && first == "":
+			first = n
 		}
 	}
 	if server != "" {

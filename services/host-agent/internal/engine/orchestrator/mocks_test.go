@@ -303,8 +303,8 @@ func (m *MockSSOProvisioner) EnsureForwardAuth(ctx context.Context, appName, dis
 	return args.Error(0)
 }
 
-func (m *MockSSOProvisioner) EnsureNativeOIDC(ctx context.Context, appName, displayName, clientID, clientSecret string, redirectURIs []string, launchURL string, tuning authentik.OIDCTuning) error {
-	args := m.Called(appName, displayName, clientID, clientSecret, redirectURIs, launchURL, tuning)
+func (m *MockSSOProvisioner) EnsureNativeOIDC(ctx context.Context, appName, displayName, clientID, clientSecret, clientType string, redirectURIs []string, launchURL string, tuning authentik.OIDCTuning) error {
+	args := m.Called(appName, displayName, clientID, clientSecret, clientType, redirectURIs, launchURL, tuning)
 	return args.Error(0)
 }
 

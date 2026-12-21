@@ -37,6 +37,10 @@ type Server struct {
 	runtime    runtimePinger
 	authConfig *AuthRef
 	logger     *slog.Logger
+	// httpServer is the listener Shutdown drains. NewServer builds it once so
+	// Shutdown always has something to close, even before Start runs, and so a
+	// shutdown that races the listener start cannot leave the socket open.
+	httpServer *http.Server
 }
 
 // appStoreHelper provides minimal app store access for health checks.
@@ -162,6 +166,18 @@ func NewServer(db *sql.DB, cfg ServerConfig, logger *slog.Logger) *Server {
 		o.catalog = cfg.CatalogCache
 	})
 
+	// The bootstrap gate wraps the router here, at construction, so the served
+	// handler never changes after Start: Shutdown and the listener see one
+	// handler for the whole life of the server.
+	handler := http.Handler(router)
+	gate := cfg.Gate
+	if gate == nil && orch != nil {
+		gate = orch.Ready()
+	}
+	if gate != nil {
+		handler = bootstrapGate(gate, handler)
+	}
+
 	s := &Server{
 		cfg:        cfg,
 		router:     router,
@@ -170,6 +186,12 @@ func NewServer(db *sql.DB, cfg ServerConfig, logger *slog.Logger) *Server {
 		runtime:    cfg.RuntimeHealth,
 		authConfig: authRef,
 		logger:     logger,
+		httpServer: &http.Server{
+			Addr:        fmt.Sprintf(":%d", cfg.Port),
+			Handler:     handler,
+			ReadTimeout: 15 * time.Second,
+			IdleTimeout: 60 * time.Second,
+		},
 	}
 
 	return s
@@ -178,32 +200,42 @@ func NewServer(db *sql.DB, cfg ServerConfig, logger *slog.Logger) *Server {
 // Start starts the HTTP server. While the orchestrator is still converging,
 // requests are answered by the bootstrap loading page (see bootstrapGate), so
 // Traefik never surfaces its own 502 for the catch-all UI during startup.
+//
+// A clean Shutdown closes the listener and ListenAndServe returns
+// http.ErrServerClosed; that is a stop, not a failure, so Start returns nil
+// for it and the caller does not treat a graceful stop as a crash.
 func (s *Server) Start() error {
-	addr := fmt.Sprintf(":%d", s.cfg.Port)
-	s.logger.Info("starting HTTP server", "addr", addr)
-
-	handler := http.Handler(s.router)
-	gate := s.cfg.Gate
-	if gate == nil && s.orch != nil {
-		gate = s.orch.Ready()
+	if s.httpServer == nil {
+		return errors.New("server not constructed")
 	}
-	if gate != nil {
-		handler = bootstrapGate(gate, handler)
+	s.logger.Info("starting HTTP server", "addr", s.httpServer.Addr)
+	if err := s.httpServer.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		return err
 	}
-
-	server := &http.Server{
-		Addr:        addr,
-		Handler:     handler,
-		ReadTimeout: 15 * time.Second,
-		IdleTimeout: 60 * time.Second,
-	}
-
-	return server.ListenAndServe()
+	return nil
 }
 
-func (s *Server) Shutdown(_ context.Context) error {
+// Shutdown stops the listener, waits for in-flight requests to finish, and
+// returns the http.Server shutdown error. A context deadline cuts the wait
+// short and the deadline error is returned, so the caller can tell a drained
+// stop from one that ran out of time. New connections are refused from the
+// moment Shutdown starts; requests already being served get the rest of the
+// deadline to finish.
+func (s *Server) Shutdown(ctx context.Context) error {
 	s.logger.Info("shutting down HTTP server")
-	return nil
+	if s.httpServer == nil {
+		return nil
+	}
+	return s.httpServer.Shutdown(ctx)
+}
+
+// SystemAppsNotReady names the catalog system apps whose store row is missing
+// or is not RUNNING, sorted. It answers the question the bootstrap gate cannot:
+// the gate opens when the first convergence pass returns, and a pass that
+// finished with a system app in ERROR opens it too. This is the app-level
+// truth a client reads from /api/setup/status.
+func (s *Server) SystemAppsNotReady() []string {
+	return systemAppsNotReady(s.cfg.AppStore, s.cfg.CatalogCache)
 }
 
 // OrchestratorReady returns a channel that is closed after the first

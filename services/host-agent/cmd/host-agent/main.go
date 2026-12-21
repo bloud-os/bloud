@@ -19,6 +19,7 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/config"
 	containerruntime "github.com/bloud-os/bloud/services/host-agent/internal/container"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/db"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
@@ -75,12 +76,13 @@ func runServer() {
 	defer stop()
 
 	stack := buildAgentStack(logger)
-	defer func() { _ = stack.database.Close() }()
 
 	fastGated := stack.applyDevFastGate()
 
-	// The intent loop runs under its own cancellable context so the shutdown
-	// path stops it deliberately instead of letting it outlive the process.
+	// The intent loop runs under its own cancellable context. shutdownAgentServer
+	// below stops it deliberately and waits for the active pass; there is no
+	// deferred database close here, because the database must stay open until
+	// the loop that writes to it has stopped.
 	orchCtx, stopOrchestrator := context.WithCancel(context.Background())
 	defer stopOrchestrator()
 	go stack.orch.Start(orchCtx)
@@ -112,7 +114,56 @@ func runServer() {
 
 	<-ctx.Done()
 	logger.Info("shutdown signal received")
-	shutdownAgentServer(server, logger)
+	shutdownAgentServer(server, stack.orch, stack.database, logger)
+}
+
+// httpDrainer stops the listener and drains in-flight requests. It is the
+// slice of *api.Server the shutdown sequence needs, so the stop order can be
+// tested with a recording double.
+type httpDrainer interface {
+	Shutdown(ctx context.Context) error
+}
+
+// passStopper stops the intent loop and waits for the active convergence
+// pass. It is the slice of *orchestrator.Orchestrator the shutdown sequence
+// needs.
+type passStopper interface {
+	Stop()
+}
+
+// shutdownBudget bounds the HTTP drain. In-flight requests get this long to
+// finish; past it the shutdown reports the deadline and moves on, because a
+// stuck request is no reason to hold the process open forever.
+const shutdownBudget = 10 * time.Second
+
+// shutdownAgentServer runs the shutdown sequence in a fixed order:
+//
+//  1. stop the HTTP listener and drain in-flight requests, so no client is
+//     left waiting on a connection the process is about to close;
+//  2. stop the intent loop and wait for the active convergence pass, so no
+//     pass is mid-write when the database goes away;
+//  3. close the database, last, because both steps above still read it.
+//
+// Every step logs its own failure and the sequence continues: a step that
+// failed cannot be repaired by skipping the ones after it.
+func shutdownAgentServer(server httpDrainer, orch passStopper, database *sql.DB, logger *slog.Logger) {
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownBudget)
+	defer cancel()
+
+	if err := server.Shutdown(shutdownCtx); err != nil {
+		logger.Error("graceful shutdown failed", "error", err)
+	} else {
+		logger.Info("http server drained")
+	}
+
+	if orch != nil {
+		orch.Stop()
+	}
+
+	if err := database.Close(); err != nil {
+		logger.Error("failed to close the database", "error", err)
+	}
+	logger.Info("agent stopped")
 }
 
 // agentStack is everything startup builds once. The same store pointers go to
@@ -150,7 +201,8 @@ func buildAgentStack(logger *slog.Logger) *agentStack {
 	st.database = openAgentDatabase(st.cfg, logger)
 
 	// Podman client and runtime: the client is shared by the runtime, the
-	// configurator deps, and the warm-stack check the dev fast gate runs.
+	// container service, the configurator deps, and the warm-stack check the
+	// dev fast gate runs.
 	st.client = newAgentPodmanClient(logger)
 	st.runtime = containerruntime.NewPodmanRuntime(st.client)
 
@@ -374,6 +426,7 @@ func (st *agentStack) wireInput() wire.Input {
 		CatalogCache:      st.catalog,
 		Registry:          st.registry,
 		ContainerRuntime:  st.runtime,
+		ContainerService:  containersvc.NewPodman(st.client),
 		EventsBus:         st.eventsBus,
 		Authentik:         st.authClient,
 		Settings:          st.settings,
@@ -464,16 +517,76 @@ func logDNSDiagnostic(st *agentStack, logger *slog.Logger) {
 	}
 }
 
-// shutdownAgentServer drains in-flight requests on the shutdown signal.
-func shutdownAgentServer(server *api.Server, logger *slog.Logger) {
-	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer shutdownCancel()
+// convergenceOutcome is what the startup wait concluded. The three reported
+// outcomes are distinct on purpose: a timeout is not a failure (the first pass
+// simply had not landed), and a failure is not a success even when the first
+// pass returned.
+type convergenceOutcome int
 
-	if err := server.Shutdown(shutdownCtx); err != nil {
-		logger.Error("graceful shutdown failed", "error", err)
-		os.Exit(1)
+const (
+	// convergenceInterrupted is not a verdict: the shutdown signal arrived
+	// while the wait was running.
+	convergenceInterrupted convergenceOutcome = iota
+	convergenceConverged
+	convergenceTimedOut
+	convergenceFailed
+)
+
+// waitForSystemConvergence reports the first convergence pass and its result,
+// bounded by systemConvergenceTimeout so a pass that never lands still
+// produces a verdict.
+//
+// A failure or a timeout is logged and nothing more. It used to call
+// os.Exit(1), which under a restart policy became a crash loop with no
+// diagnosable state: every restart served a fresh bootstrap page, and the only
+// evidence was in the previous run's log. A live process reports the same
+// failure through GET /api/health, keeps the dashboard reachable so an operator
+// can see which app is in ERROR, and lets the self-healing pass retry until the
+// cause is gone. Nothing in this process is better off dead.
+//
+// The outcome is returned for the caller and the tests; in the process the
+// return value is only the log record.
+func waitForSystemConvergence(ctx context.Context, server *api.Server, logger *slog.Logger) convergenceOutcome {
+	return reportSystemConvergence(ctx, server, logger, systemConvergenceTimeout)
+}
+
+// reportSystemConvergence is waitForSystemConvergence with the window as a
+// parameter, so a test can drive the timeout path without waiting for it.
+func reportSystemConvergence(ctx context.Context, server *api.Server, logger *slog.Logger, window time.Duration) convergenceOutcome {
+	logger.Info("waiting for system apps to converge")
+	readyCtx, cancel := context.WithTimeout(ctx, window)
+	defer cancel()
+	select {
+	case <-server.OrchestratorReady():
+		server.InitAuth()
+		if err := server.CheckSystemHealth(); err != nil {
+			logger.Error("system apps are not healthy after the first convergence pass; "+
+				"the API stays up and reports unhealthy, and the self-healing pass keeps retrying",
+				"error", err)
+			return convergenceFailed
+		}
+		// The health check is control-plane liveness: loop, database, runtime.
+		// A healthy control plane can still have finished its first pass with a
+		// system app in ERROR, so the startup log names them instead of
+		// reporting success over a broken bootstrap.
+		if notReady := server.SystemAppsNotReady(); len(notReady) > 0 {
+			logger.Error("the first convergence pass finished but system apps are not RUNNING; "+
+				"the API stays up and /api/setup/status reports them",
+				"apps", notReady)
+			return convergenceFailed
+		}
+		logger.Info("system apps converged successfully")
+		return convergenceConverged
+	case <-readyCtx.Done():
+		if ctx.Err() != nil {
+			logger.Info("shutdown signal received while waiting for the first convergence pass")
+			return convergenceInterrupted
+		}
+		logger.Error("system apps did not converge within the startup window; "+
+			"the API stays up and reports unhealthy, and the self-healing pass keeps retrying",
+			"window", window.String())
+		return convergenceTimedOut
 	}
-	logger.Info("server stopped gracefully")
 }
 
 // newAddressResolver builds the address resolver: the stored public URL plus
@@ -526,12 +639,6 @@ func buildTemplateVars(cfg *config.Config) *configurator.TemplateVars {
 	})
 }
 
-// waitForSystemConvergence blocks until the orchestrator reports ready and the
-// system apps pass their health check, then initializes auth. It aborts the
-// process on a failed health check or a systemConvergenceTimeout. The
-// listener is already open here, but bootstrapGate keeps the API unavailable
-// until this returns: the API must not serve before the system apps it depends
-// on are running.
 // authReady reports whether the dashboard's OIDC client is initialized. The
 // fast gate requires it: opening the API without a working login would trade
 // one kind of broken dashboard for another.
@@ -555,40 +662,4 @@ func watchConvergenceBehindFastGate(server *api.Server, logger *slog.Logger) {
 		return
 	}
 	logger.Info("dev fast gate: background convergence finished cleanly")
-}
-
-// waitForSystemConvergence reports the first convergence pass and its result,
-// bounded by systemConvergenceTimeout so a pass that never lands still produces
-// a verdict.
-//
-// A failure or a timeout is logged and nothing more. It used to call
-// os.Exit(1), which under a restart policy became a crash loop with no
-// diagnosable state: every restart served a fresh bootstrap page, and the only
-// evidence was in the previous run's log. A live process reports the same
-// failure through GET /api/health, keeps the dashboard reachable so an operator
-// can see which app is in ERROR, and lets the self-healing pass retry until the
-// cause is gone. Nothing in this process is better off dead.
-func waitForSystemConvergence(ctx context.Context, server *api.Server, logger *slog.Logger) {
-	logger.Info("waiting for system apps to converge")
-	readyCtx, cancel := context.WithTimeout(ctx, systemConvergenceTimeout)
-	defer cancel()
-	select {
-	case <-server.OrchestratorReady():
-		server.InitAuth()
-		if err := server.CheckSystemHealth(); err != nil {
-			logger.Error("system apps are not healthy after the first convergence pass; "+
-				"the API stays up and reports unhealthy, and the self-healing pass keeps retrying",
-				"error", err)
-			return
-		}
-		logger.Info("system apps converged successfully")
-	case <-readyCtx.Done():
-		if ctx.Err() != nil {
-			logger.Info("shutdown signal received while waiting for the first convergence pass")
-			return
-		}
-		logger.Error("system apps did not converge within the startup window; "+
-			"the API stays up and reports unhealthy, and the self-healing pass keeps retrying",
-			"window", systemConvergenceTimeout.String())
-	}
 }

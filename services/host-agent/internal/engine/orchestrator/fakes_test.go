@@ -315,6 +315,15 @@ func (f *FakeAppGraph) GetApps() map[string]*catalog.App {
 	return f.apps
 }
 
+func (f *FakeAppGraph) SyncApps(apps []*catalog.App) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.apps = make(map[string]*catalog.App, len(apps))
+	for _, app := range apps {
+		f.apps[app.CatalogID] = app
+	}
+}
+
 // Test helpers
 
 func (f *FakeAppGraph) SetInstallPlan(appName string, plan *catalog.InstallPlan) {

@@ -52,6 +52,12 @@ type AppGraphInterface interface {
 
 	// GetApps returns all app definitions
 	GetApps() map[string]*App
+
+	// SyncApps replaces the app definitions with a fresh set, so a plan never
+	// runs against a catalog snapshot older than the cache the orchestrator
+	// reads. The catalog is refreshed from disk on refresh-catalog, and the
+	// graph is built once at startup, so every convergence pass syncs the two.
+	SyncApps(apps []*App)
 }
 
 // Compile-time assertion that AppGraph implements AppGraphInterface

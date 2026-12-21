@@ -7,6 +7,7 @@ import (
 
 	"github.com/bloud-os/bloud/pkg/configurator"
 	containerruntime "github.com/bloud-os/bloud/services/host-agent/internal/container"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
 	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
@@ -53,6 +54,9 @@ type RuntimeConfig struct {
 	// Containers is the container runtime used to create app containers from
 	// catalog specs.
 	Containers containerruntime.Runtime
+	// ContainerService reads container logs and runs one-shot commands, such
+	// as an app's health check. Nil disables the health check.
+	ContainerService containersvc.Service
 	// TemplateVars are the extra variables container-spec templates render
 	// with (postgresPassword and the authentik values). A store, not a bare
 	// map, because the authentik configurator writes one value at runtime.
