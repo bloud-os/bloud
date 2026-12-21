@@ -514,6 +514,15 @@ func (f *FakeAppStore) SetSSOStrategy(name, strategy string) error {
 	return nil
 }
 
+func (f *FakeAppStore) SetClearData(name string, clearData bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if app, ok := f.apps[name]; ok {
+		app.ClearData = clearData
+	}
+	return nil
+}
+
 func (f *FakeAppStore) Uninstall(name string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

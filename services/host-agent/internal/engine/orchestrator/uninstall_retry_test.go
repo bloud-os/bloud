@@ -5,6 +5,8 @@ package orchestrator
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -131,13 +133,18 @@ func seedUninstalling(t *testing.T, appStore *FakeAppStore, catalogID string) {
 // apps, the way convergeFromStores does.
 func runUninstalls(t *testing.T, orch *Orchestrator, appStore *FakeAppStore) {
 	t.Helper()
+	runUninstallsWithPending(t, orch, appStore, map[string]bool{"myapp": true})
+}
+
+func runUninstallsWithPending(t *testing.T, orch *Orchestrator, appStore *FakeAppStore, pending map[string]bool) {
+	t.Helper()
 	apps, err := appStore.GetAll()
 	require.NoError(t, err)
 	appMap := make(map[string]*store.InstalledApp, len(apps))
 	for _, app := range apps {
 		appMap[app.CatalogID] = app
 	}
-	orch.convergeUninstalls(context.Background(), apps, appMap, map[string]bool{"myapp": true})
+	orch.convergeUninstalls(context.Background(), apps, appMap, pending)
 }
 
 // TestConvergeUninstalls_ContainerRemoveFailureDefersRowDeletion: a container
@@ -208,4 +215,38 @@ func TestConvergeUninstalls_RetriesAfterRemoveRecovers(t *testing.T) {
 	node, err := g.GetNode("apps-myapp")
 	require.NoError(t, err)
 	require.Nil(t, node, "the graph node is deleted with the row")
+}
+
+// TestConvergeUninstalls_RetryKeepsClearDataChoice: the operator's delete-data
+// choice is persisted on the row, so a deferred retry still deletes the app's
+// state instead of degrading to keep-data on the next timer pass.
+func TestConvergeUninstalls_RetryKeepsClearDataChoice(t *testing.T) {
+	orch, appStore, runtime, _, _ := newRetryHarness(t, nil)
+	appStore.AddApp(&store.InstalledApp{
+		CatalogID:   "myapp",
+		DisplayName: "MyApp",
+		Version:     "1.0.0",
+		Status:      store.AppStatusRunning,
+		Port:        8080,
+	})
+	require.NoError(t, orch.appStore.SetClearData("myapp", false))
+	// The operator submits delete-data. applyUninstallIntent persists the
+	// choice, then a failure defers removal. The next pass carries no intent.
+	orch.applyUninstallIntent(NewUninstallAppIntent("myapp", true), map[string]bool{})
+	runtime.removeErr = errors.New("podman: container is locked")
+	runUninstallsWithPending(t, orch, appStore, nil)
+
+	app, err := appStore.GetByCatalogID("myapp")
+	require.NoError(t, err)
+	require.NotNil(t, app)
+	assert.True(t, app.ClearData, "the delete-data choice survives the deferred pass")
+
+	runtime.removeErr = nil
+	runUninstallsWithPending(t, orch, appStore, nil)
+
+	app, err = appStore.GetByCatalogID("myapp")
+	require.NoError(t, err)
+	require.Nil(t, app)
+	_, statErr := os.Stat(filepath.Join(orch.dataDir, "apps", "myapp"))
+	assert.True(t, os.IsNotExist(statErr), "the retry deletes the data directory the operator chose to remove")
 }

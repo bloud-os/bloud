@@ -59,17 +59,13 @@ func (o *Orchestrator) deprovisionAppSSO(ctx context.Context, app *store.Install
 	return nil
 }
 
-// RemoveApp calls a configurator's optional Remover.Remove for the named app
-// (when one is registered and implements teardown), removes containers, then
-// deletes graph node(s).
-// For multi-container apps, all container nodes are removed.
-// The drive's terminal operation state is recorded here: the whole
-// removal is one uninstall phase from the row's point of view.
+// RemoveApp removes one app: configurator teardown, containers, networks,
+// graph nodes, and on clearData the secret scope and data directory.
 //
-// Every failure is returned, never swallowed: the caller (convergeUninstalls)
-// keeps the app row in "uninstalling" so the next pass retries, and the row is
-// deleted only once this returns nil. A swallowed failure would delete the row
-// and orphan whatever it left behind.
+// A configurator, container, network, or secret-scope failure is returned,
+// so the caller keeps the row in "uninstalling" and retries. Graph-node and
+// data-directory failures only warn, so a completed uninstall does not
+// become a retry.
 func (o *Orchestrator) RemoveApp(ctx context.Context, appName string, clearData bool) error {
 	// Guarantee a drive row: the Submit-created uninstall row is
 	// continued when present; otherwise the removal is recorded as a
@@ -114,10 +110,9 @@ func (o *Orchestrator) removeApp(ctx context.Context, appName string, clearData 
 	// install no later pass could authenticate against. delete-data reclaims
 	// the whole state; keep-data reclaims none of it.
 	if clearData {
-		if err := o.deleteAppSecretScope(appName); err != nil {
+		if err := o.deleteAppState(ctx, appName); err != nil {
 			return err
 		}
-		o.removeAppDataBestEffort(ctx, appName)
 	}
 	o.deleteGraphNode(appName)
 	return nil
@@ -172,10 +167,9 @@ func (o *Orchestrator) removeMultiContainerApp(ctx context.Context, appName stri
 		return err
 	}
 	if clearData {
-		if err := o.deleteAppSecretScope(appName); err != nil {
+		if err := o.deleteAppState(ctx, appName); err != nil {
 			return err
 		}
-		o.removeAppDataBestEffort(ctx, appName)
 	}
 	return nil
 }
@@ -239,7 +233,7 @@ func (o *Orchestrator) withoutForeignNetworks(appName string, declared []string)
 		return declared
 	}
 	foreign := foreignNetworks(appName, apps)
-	owned := declared[:0]
+	owned := make([]string, 0, len(declared))
 	for _, network := range declared {
 		if !foreign[network] {
 			owned = append(owned, network)
@@ -261,6 +255,18 @@ func foreignNetworks(appName string, apps []*catalog.App) map[string]bool {
 		}
 	}
 	return foreign
+}
+
+// deleteAppState reclaims the app's secret scope and data directory after its
+// containers are gone. Both belong to the same clearData choice: preserved
+// data can reference credentials the scope holds. A scope failure defers the
+// uninstall; a data-directory failure only warns.
+func (o *Orchestrator) deleteAppState(ctx context.Context, appName string) error {
+	if err := o.deleteAppSecretScope(appName); err != nil {
+		return err
+	}
+	o.removeAppDataBestEffort(ctx, appName)
+	return nil
 }
 
 // deleteAppSecretScope drops the app's scope from secrets.json once its

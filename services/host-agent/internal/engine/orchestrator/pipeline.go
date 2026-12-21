@@ -149,13 +149,18 @@ func (o *Orchestrator) resetErroredNodes(appName string) {
 	}
 }
 
-// applyUninstallIntent marks an app as uninstalling and tracks its clearData flag.
+// applyUninstallIntent marks an app as uninstalling and persists its clearData
+// flag on the row, where a deferred retry reads it.
 func (o *Orchestrator) applyUninstallIntent(intent UninstallAppIntent, pendingClearData map[string]bool) {
 	if o.appStore == nil {
 		return
 	}
 	if err := o.appStore.UpdateStatus(intent.AppName, store.AppStatusUninstalling); err != nil {
 		o.logger.Error("failed to mark app as uninstalling", "app", intent.AppName, "error", err)
+		return
+	}
+	if err := o.appStore.SetClearData(intent.AppName, intent.ClearData); err != nil {
+		o.logger.Error("failed to record uninstall clear_data choice", "app", intent.AppName, "error", err)
 		return
 	}
 	o.recordOpStart(intent.AppName, intent.AppName, store.OpTypeUninstall, store.OpPhaseTopology)
@@ -298,7 +303,7 @@ func (o *Orchestrator) convergeUninstalls(ctx context.Context, apps []*store.Ins
 		if app.Status != store.AppStatusUninstalling {
 			continue
 		}
-		clearData := pendingClearData[app.CatalogID]
+		clearData := app.ClearData || pendingClearData[app.CatalogID]
 		// Deprovision the identity-provider objects first, before anything is
 		// torn down. If this fails the pass leaves reality as it was and
 		// retries on the next cycle: deleting the store row anyway would lose

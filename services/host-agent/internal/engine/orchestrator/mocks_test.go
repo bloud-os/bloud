@@ -79,6 +79,11 @@ func (m *MockAppStore) SetSSOStrategy(catalogID, strategy string) error {
 	return args.Error(0)
 }
 
+func (m *MockAppStore) SetClearData(name string, clearData bool) error {
+	args := m.Called(name, clearData)
+	return args.Error(0)
+}
+
 func (m *MockAppStore) Uninstall(name string) error {
 	args := m.Called(name)
 	return args.Error(0)
