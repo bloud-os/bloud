@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package containersvc is the one internal service for container logs and
-// one-shot exec. The chat log tool, the orchestrator container health check,
-// the MCP log and exec tools, and the dashboard terminal share it, so no
-// caller holds a raw podman client or a podman log path.
+// Package containersvc is the internal service for container logs and
+// one-shot exec. The chat log tool and the orchestrator container health check
+// use it today; the MCP log and exec tools and the dashboard terminal will use
+// it when they land. No log or exec caller holds a raw podman client.
 package containersvc
 
 import (
@@ -95,5 +95,8 @@ func (s *Podman) Logs(ctx context.Context, name string, tail int) (string, error
 // Exec runs one command inside the named container.
 func (s *Podman) Exec(ctx context.Context, name string, cmd []string) (ExecResult, error) {
 	res, err := s.client.ExecCapture(ctx, name, cmd)
-	return ExecResult(res), err
+	if err != nil {
+		return ExecResult{}, err
+	}
+	return ExecResult{Stdout: res.Stdout, Stderr: res.Stderr, ExitCode: res.ExitCode}, nil
 }

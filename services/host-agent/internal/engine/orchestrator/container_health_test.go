@@ -70,6 +70,9 @@ func TestRunContainerHealthCheckNonZeroExit(t *testing.T) {
 	if len(fake.ExecCalls) != 2 {
 		t.Fatalf("expected 2 attempts, got %d", len(fake.ExecCalls))
 	}
+	if msg := healthCheckAttemptError(nil, containersvc.ExecResult{ExitCode: 1, Stderr: "not ready"}); !strings.Contains(msg, "not ready") {
+		t.Errorf("attempt error should include stderr, got %q", msg)
+	}
 }
 
 // TestRunContainerHealthCheckServiceError: a runtime failure fails the check.

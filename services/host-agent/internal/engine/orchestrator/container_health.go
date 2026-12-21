@@ -5,6 +5,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
@@ -113,11 +114,14 @@ func (o *Orchestrator) runContainerHealthCheck(ctx context.Context, containerNam
 }
 
 // healthCheckAttemptError describes one failed health check attempt: the
-// service error when the command could not run, otherwise the exit code the
-// command ended with.
+// service error when the command could not run, otherwise the exit code and
+// any stderr the command wrote.
 func healthCheckAttemptError(err error, res containersvc.ExecResult) string {
 	if err != nil {
 		return err.Error()
+	}
+	if stderr := strings.TrimSpace(res.Stderr); stderr != "" {
+		return fmt.Sprintf("exit code %d: %s", res.ExitCode, stderr)
 	}
 	return fmt.Sprintf("exit code %d", res.ExitCode)
 }

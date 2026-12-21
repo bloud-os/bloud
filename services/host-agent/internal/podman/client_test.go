@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -496,4 +497,15 @@ func TestClient_ExecCapture_StartFailureIsAnError(t *testing.T) {
 
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "podman exec apps-x")
+}
+
+// TestExecRunnerRunSeparatedCancellationIsAnError: a command killed by context
+// cancellation is an error, not a result with exit code -1.
+func TestExecRunnerRunSeparatedCancellationIsAnError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	_, err := execRunner{}.RunSeparated(ctx, "sh", "-c", "sleep 5")
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }
