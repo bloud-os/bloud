@@ -182,6 +182,20 @@ What makes it fit the pattern is the shape, not the audience. The value is
 stored by Bloud, shown once, rotatable, and described in a sentence a person
 reads before copying it. See [memory.md](memory.md#a-client-outside-bloud).
 
+## The fourth case: a headless app whose surface is the chat page
+
+bloud-mcp serves the read-only MCP endpoint that Bloud itself hosts. It is
+headless: the dashboard draws no tile for it. Its bearer is the one credential
+a human needs to copy, because an agent that is not on the Bloud machine must
+hold it to connect. The app declares `clientAccess` on its `mcp` offer, and
+the chat page hosts the reveal panel under "Connect an agent".
+
+The loader used to refuse a revealable credential on a headless app, because
+the only reveal control was the tile's context menu. Surfaces are no longer
+only tiles, so the refusal is gone and the invariant moved to review: a
+revealable `clientAccess` on a headless app must name a surface that renders
+it. Here that surface is the chat page.
+
 ## API summary
 
 | Method | Path | Returns |

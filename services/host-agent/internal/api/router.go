@@ -355,7 +355,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		system:   systemMod,
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
-			deps.appStore, deps.catalogCache, deps.chatStore, chatLogs, logger),
+			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatLogs, logger),
 		mcp: newMCPModule(deps, cfg),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),

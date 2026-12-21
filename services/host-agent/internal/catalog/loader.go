@@ -326,13 +326,14 @@ func validateProvides(app *App) error {
 		if err := validateClientAccess(name, offer); err != nil {
 			return err
 		}
-		// The reveal control lives on the tile's context menu, and a headless app
-		// gets no tile. A revealable credential on one is a secret the operator is
-		// told about and can never retrieve.
-		if app.Headless && offer.ClientAccess.Revealable() {
-			return fmt.Errorf("provides.%s.clientAccess publishes a credential for the operator to reveal, but this app is headless, so the dashboard draws no tile and no reveal control; drop `headless` or set clientAccess.reveal to %q",
-				name, ClientRevealNever)
-		}
+		// A revealable credential needs a reveal surface in the dashboard. The
+		// surface used to be only the tile's context menu, and headless apps drew
+		// no tile, so the loader refused a revealable credential on one: arr-mcp
+		// once shipped that way, a named password with a disclosure and nothing to
+		// click. Surfaces are no longer only tiles: bloud-mcp's agent bearer is
+		// revealed from the chat page's connection panel. The loader cannot see
+		// the dashboard, so this is now a review obligation instead: a revealable
+		// clientAccess on a headless app must name a surface that renders it.
 		resolvedPort, err := resolveOfferPort(app, name, offer)
 		if err != nil {
 			return err

@@ -4,7 +4,7 @@
 `apps/arr-mcp`, `apps/ha-mcp`, `apps/navidrome-mcp`, `apps/immich-mcp`, and
 `apps/penpot` (the app's own server), all consumed by Hermes. AFFiNE's own MCP
 server is deliberately not exposed.
-**Last updated:** 2026-12-11
+**Last updated:** 2026-12-20
 **Roadmap:** [plans/native-mcp-endpoint.md](../plans/native-mcp-endpoint.md) for the tools a
 wrapper cannot write
 
@@ -32,6 +32,14 @@ writes one `mcp_servers` entry per installed provider under that provider's
 `serverName`. Installing a new MCP-capable app gives the agent a new namespace
 without any change to Hermes, and uninstalling one removes its entry on the
 next pass instead of leaving a tool the agent keeps trying to call.
+
+The built-in chat assistant is a second consumer of the contract. It registers
+the tools of every installed MCP provider as its own tools, each under a name
+that carries the provider's app name, and the transcript shows the app's
+identity next to each call. bloud-mcp, the endpoint Bloud itself serves, is
+not among them: its endpoint is host-agent's own listener, and its one tool
+answers a question the chat's own tools already cover. The chat page surfaces
+the endpoint's address and bearer under "Connect an agent".
 
 A namespace is not the only way to give the agent a capability, and it is the
 wrong one for memory. A tool namespace leaves the remembering to the model: it

@@ -8,6 +8,8 @@
 		type ChatMessage,
 		type ChatSession
 	} from '$lib/clients/chatClient';
+	import ChatToolCalls from '$lib/components/ChatToolCalls.svelte';
+	import McpConnectionPanel from '$lib/components/McpConnectionPanel.svelte';
 	import { renderMarkdown } from '$lib/utils/markdown';
 
 	// The transcript is the current session's messages. Sessions live on the
@@ -20,28 +22,20 @@
 	let error = $state<string | null>(null);
 	let transcriptEl = $state<HTMLElement | null>(null);
 
-	// The in-flight answer and the current tool activity.
+	// The in-flight answer and the tool calls of the current turn. Each call
+	// carries the app identity an MCP-sourced tool reports, so the transcript
+	// can name the app instead of a raw function name.
 	let streamText = $state('');
-	let toolActivity = $state('');
+	let toolCalls = $state<
+		{ id: number; name: string; app?: string; display?: string; tool?: string }[]
+	>([]);
+	let toolSeq = 0;
 
 	function errorMessage(e: unknown): string {
 		if (e && typeof e === 'object' && 'message' in e) {
 			return String((e as { message: string }).message);
 		}
 		return 'Something went wrong. Check that an AI provider is configured under Settings, then AI.';
-	}
-
-	function toolLabel(name: string): string {
-		switch (name) {
-			case 'list_installed_apps':
-				return 'Checking installed apps…';
-			case 'list_catalog':
-				return 'Reading the catalog…';
-			case 'read_app_logs':
-				return 'Reading app logs…';
-			default:
-				return 'Working…';
-		}
 	}
 
 	async function refreshSessions() {
@@ -82,12 +76,21 @@
 	function finishStream() {
 		if (streamText) messages = [...messages, { role: 'assistant', content: streamText }];
 		streamText = '';
-		toolActivity = '';
+		toolCalls = [];
 		void refreshSessions();
 	}
 
 	// One SSE event from the stream.
-	function handleEvent(evt: { type?: string; id?: string; text?: string; name?: string; message?: string }) {
+	function handleEvent(evt: {
+		type?: string;
+		id?: string;
+		text?: string;
+		name?: string;
+		app?: string;
+		display?: string;
+		tool?: string;
+		message?: string;
+	}) {
 		switch (evt.type) {
 			case 'session':
 				if (evt.id) currentId = evt.id;
@@ -96,13 +99,17 @@
 				streamText += evt.text ?? '';
 				break;
 			case 'tool':
-				toolActivity = toolLabel(evt.name ?? '');
+				toolCalls = [
+					...toolCalls,
+					{ id: ++toolSeq, name: evt.name ?? '', app: evt.app, display: evt.display, tool: evt.tool }
+				];
 				break;
 			case 'done':
 				finishStream();
 				break;
 			case 'error':
 				error = evt.message ?? 'The assistant failed to answer.';
+				toolCalls = [];
 				break;
 		}
 	}
@@ -149,7 +156,7 @@
 		input = '';
 		error = null;
 		streamText = '';
-		toolActivity = 'Thinking…';
+		toolCalls = [];
 		messages = [...messages, { role: 'user', content: text }];
 		pending = true;
 		try {
@@ -165,9 +172,9 @@
 			await readStream(res);
 		} catch (e) {
 			error = errorMessage(e);
+			toolCalls = [];
 		} finally {
 			pending = false;
-			toolActivity = '';
 		}
 	}
 
@@ -214,6 +221,8 @@
 				Delete
 			</button>
 		</div>
+
+		<McpConnectionPanel />
 	</header>
 
 	<div class="transcript" bind:this={transcriptEl} role="log" aria-live="polite">
@@ -237,11 +246,15 @@
 			</div>
 		{/each}
 
-		{#if pending && !streamText}
+		{#if toolCalls.length > 0}
+			<ChatToolCalls calls={toolCalls} />
+		{/if}
+
+		{#if pending && !streamText && toolCalls.length === 0}
 			<div class="message assistant">
 				<div class="bubble thinking">
 					<span class="pulse" aria-hidden="true"></span>
-					{toolActivity || 'Thinking…'}
+					Thinking…
 				</div>
 			</div>
 		{/if}
