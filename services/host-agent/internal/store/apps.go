@@ -25,8 +25,11 @@ type InstalledApp struct {
 	Port              int               `json:"port,omitempty"`
 	IsSystem          bool              `json:"is_system"`
 	IntegrationConfig map[string]string `json:"integration_config,omitempty"`
-	InstalledAt       time.Time         `json:"installed_at"`
-	UpdatedAt         time.Time         `json:"updated_at"`
+	// ClearData is the operator's data-reclamation choice for an in-flight
+	// uninstall. It lives on the row so a deferred retry makes the same choice.
+	ClearData   bool      `json:"clear_data,omitempty"`
+	InstalledAt time.Time `json:"installed_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // AppStore manages installed apps in the database
@@ -55,7 +58,7 @@ func (s *AppStore) notify(ch Change) {
 
 func (s *AppStore) GetAll() ([]*InstalledApp, error) {
 	rows, err := s.db.Query(`
-		SELECT id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, installed_at, updated_at
+		SELECT id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, clear_data, installed_at, updated_at
 		FROM apps
 		ORDER BY catalog_id
 	`)
@@ -85,7 +88,7 @@ func (s *AppStore) GetAll() ([]*InstalledApp, error) {
 // GetByCatalogID returns an installed app by catalog ID
 func (s *AppStore) GetByCatalogID(catalogID string) (*InstalledApp, error) {
 	row := s.db.QueryRow(`
-		SELECT id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, installed_at, updated_at
+		SELECT id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, clear_data, installed_at, updated_at
 		FROM apps
 		WHERE catalog_id = ?`, catalogID)
 
@@ -156,6 +159,7 @@ func (s *AppStore) Install(catalogID, displayName, version string, integrationCo
 			port = excluded.port,
 			is_system = excluded.is_system,
 			integration_config = excluded.integration_config,
+			clear_data = 0,
 			updated_at = datetime('now')
 	`, catalogID, displayName, version, AppStatusInstalling, port, isSystem, string(configJSON),
 		AppStatusRunning, AppStatusRunning, AppStatusInstalling)
@@ -273,6 +277,19 @@ func (s *AppStore) SetSSOStrategy(catalogID, strategy string) error {
 	return nil
 }
 
+// SetClearData records the operator's data-reclamation choice for an app's
+// in-flight uninstall so a deferred retry keeps it.
+func (s *AppStore) SetClearData(catalogID string, clearData bool) error {
+	_, err := s.db.Exec(`
+		UPDATE apps SET clear_data = ?, updated_at = datetime('now')
+		WHERE catalog_id = ?
+	`, clearData, catalogID)
+	if err != nil {
+		return fmt.Errorf("failed to set clear_data: %w", err)
+	}
+	return nil
+}
+
 // UpdateIntegrationConfig updates the integration config for an app
 func (s *AppStore) UpdateIntegrationConfig(catalogID string, config map[string]string) error {
 	configJSON, err := json.Marshal(config)
@@ -374,6 +391,7 @@ func (s *AppStore) scanAppColumns(scan func(dest ...any) error) (*InstalledApp, 
 		&port,
 		&app.IsSystem,
 		&configJSON,
+		&app.ClearData,
 		&installedAt,
 		&updatedAt,
 	)

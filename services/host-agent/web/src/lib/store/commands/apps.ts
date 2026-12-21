@@ -56,12 +56,12 @@ export function installApp(name: string): Promise<CommandResult<App>> {
  * snapshot no longer has the record. That is the same rule as every other
  * convergence command: a command settles when its own claim is true.
  */
-export function uninstallApp(name: string): Promise<CommandResult<IntentResponse>> {
+export function uninstallApp(name: string, clearData: boolean): Promise<CommandResult<IntentResponse>> {
 	return runCommand({
 		key: commandKey('uninstall', name),
 		failure: `Could not uninstall ${name}`,
 		unconfirmed: `${name} is still installed`,
-		run: () => apiUninstall(name),
+		run: () => apiUninstall(name, clearData),
 		optimistic: { kind: 'apps.removed', key: name, value: { catalogId: name } },
 		read: streamIsTheRead,
 		window: SNAPSHOT_WINDOW

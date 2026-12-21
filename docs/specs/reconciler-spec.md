@@ -219,11 +219,6 @@ type RenameAppIntent struct {
     DisplayName string
 }
 
-type ClearAppDataIntent struct {
-    ID      string
-    AppName string
-}
-
 // The trigger for a convergence pass. The self-heal timer submits one per idle
 // interval, and a settings save submits one right after it writes the row. It
 // carries no request and names no app: the pass that follows the drain reads
@@ -248,7 +243,7 @@ empty `ReconcileIntent` above. See
 |-----------------|-----------------|--------------|
 | `handleInstall` | Parse choices, `EnqueueInstall()`, wait for result, return `InstallResult` | Enqueue `InstallAppIntent`, return 202 |
 | `handleUninstall` | Parse clearData, `EnqueueUninstall()`, wait for result, return `UninstallResult` | Enqueue `UninstallAppIntent`, return 202 |
-| `handleClearData` | If installed: enqueue uninstall. Else: direct FS + DB cleanup | **Not built.** `ClearAppDataIntent` is in the sealed set, the drain has no arm for it, and no route reaches a clear-data handler. See the note below |
+| `handleClearData` | If installed: enqueue uninstall. Else: direct FS + DB cleanup | **Superseded.** Clear data rides `UninstallAppIntent`'s `clearData` flag, which the dashboard now sends. `ClearAppDataIntent` was deleted from the sealed set. See the note below |
 | `handleRename` | Direct `appStore.UpdateDisplayName()` | Enqueue `RenameAppIntent`, return 202 |
 | `handlePlanInstall` | Read-only dependency planning | **Removed** |
 | `handlePlanRemove` | Read-only removal impact analysis | **Removed** |
@@ -261,6 +256,14 @@ empty `ReconcileIntent` above. See
 > items 16 and 54, and
 > [`2026-10-20-resource-lifecycle.md`](../reviews/2026-10-20-resource-lifecycle.md)
 > §3.1.
+>
+> **Update (2026-12-21).** `ClearAppDataIntent` is deleted from the sealed set and
+> ledger item 16 is closed; a drain test proves no intent type falls through to the
+> unhandled warning. Clear data is now reachable: the dashboard uninstall dialog
+> offers a delete-data / keep-data choice, the client sends `clearData`, and the
+> orchestrator honours it for container and container-less apps alike. Ledger item
+> 54 is partly closed: data a keep-data uninstall leaves behind still has no
+> reclaim surface.
 
 ### Orchestrator Interface
 

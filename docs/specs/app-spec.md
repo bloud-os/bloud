@@ -433,8 +433,8 @@ so one operator-level path covers all of it, and an app named `media` or
 Uninstall with `clearData: true` removes
 `$BLOUD_DATA_DIR/apps/{appName}/` entirely.
 Uninstall with `clearData: false` removes containers but preserves data.
-No caller sends `clearData: true` today, so an uninstall preserves data in
-practice (ledger item 54).
+The dashboard uninstall dialog sends the operator's choice, and the choice is
+persisted on the app row so a deferred retry makes the same choice.
 
 **A path the upstream image declares as a `VOLUME`, and the metadata does not
 mount, is not covered by any of this.** Podman creates an anonymous volume for it

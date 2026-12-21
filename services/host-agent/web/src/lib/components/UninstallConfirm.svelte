@@ -6,12 +6,19 @@
 	interface Props {
 		appName: string;
 		onclose: () => void;
-		onuninstall: (appName: string) => void;
+		onuninstall: (appName: string, clearData: boolean) => void;
 	}
 
 	let { appName, onclose, onuninstall }: Props = $props();
 
 	let root = $state<HTMLDivElement>();
+
+	// The data choice. Keep is the default: deleting the data directory is
+	// the destructive half of an uninstall, and an operator who only meant to
+	// remove the app should not lose the app's files through an unchecked
+	// default. The consequence text above follows this choice, so the copy the
+	// operator reads is the copy that runs.
+	let clearData = $state(false);
 
 	/**
 	 * Put the caret on Cancel.
@@ -27,7 +34,7 @@
 	});
 
 	function doUninstall() {
-		onuninstall(appName);
+		onuninstall(appName, clearData);
 		onclose();
 	}
 </script>
@@ -40,9 +47,25 @@
 
 	<div class="confirm-body">
 		<p id="uninstall-consequence">
-			Are you sure you want to remove <strong>{appName}</strong>? Its containers and
-			its data directory are deleted.
+			Are you sure you want to remove <strong>{appName}</strong>?
+			{#if clearData}
+				Its containers and its data directory are deleted.
+			{:else}
+				Its containers are deleted. Its data directory is kept.
+			{/if}
 		</p>
+
+		<fieldset class="confirm-data-choice">
+			<legend>App data</legend>
+			<label class="confirm-data-option">
+				<input type="radio" name="uninstall-data-choice" bind:group={clearData} value={false} />
+				Keep data: the app's data directory stays on disk.
+			</label>
+			<label class="confirm-data-option">
+				<input type="radio" name="uninstall-data-choice" bind:group={clearData} value={true} />
+				Delete data: the app's data directory is deleted.
+			</label>
+		</fieldset>
 	</div>
 
 	<footer class="confirm-footer">
@@ -80,6 +103,27 @@
 
 	.confirm-body p {
 		margin: 0;
+	}
+
+	.confirm-data-choice {
+		margin: var(--space-lg) 0 0;
+		padding: var(--space-md);
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius-md);
+	}
+
+	.confirm-data-choice legend {
+		padding: 0 var(--space-xs);
+		font-size: 0.875rem;
+		color: var(--color-text-muted);
+	}
+
+	.confirm-data-option {
+		display: flex;
+		align-items: center;
+		gap: var(--space-sm);
+		padding: var(--space-xs) 0;
+		cursor: pointer;
 	}
 
 	.confirm-footer {

@@ -94,6 +94,8 @@ func (f *FakeAppStore) Install(catalogID, displayName, version string, integrati
 	return nil
 }
 
+func (f *FakeAppStore) SetClearData(string, bool) error { return nil }
+
 func (f *FakeAppStore) UpdateStatus(name string, status store.AppStatus) error {
 	f.mu.Lock()
 	var found bool
