@@ -62,6 +62,10 @@ const EXCEPTIONS = [
     file: `${FRONTEND}/lib/components/ClientAccessPanel.svelte`,
     reason: 'clears the "copied" badge 2s after a clipboard write. Local UI, no data.',
   },
+  {
+    file: `${FRONTEND}/lib/components/McpConnectionPanel.svelte`,
+    reason: 'clears the "copied" badge 2s after a clipboard write. Local UI, no data.',
+  },
 ];
 
 const TIMER = /(setInterval|setTimeout)\s*\(/g;

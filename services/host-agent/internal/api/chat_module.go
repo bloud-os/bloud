@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/go-chi/chi/v5"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/agent"
@@ -32,6 +33,9 @@ type chatModule struct {
 	apps    store.AppStoreInterface
 	catalog catalog.CacheInterface
 	chat    store.ChatStoreInterface
+	// secrets reads the published credentials the MCP providers' tools
+	// authenticate with.
+	secrets configurator.AppSecretsProvider
 	// logs reads container logs. Nil when the podman socket is absent, in which
 	// case the log tool reports that logs are unavailable rather than failing.
 	logs   *podman.Client
@@ -39,16 +43,17 @@ type chatModule struct {
 }
 
 // NewChatModule wires a chatModule over the endpoint pool, the read stores the
-// tools use, the session store, and the container-log reader.
+// tools use, the session store, the secret store, and the container-log reader.
 func NewChatModule(
 	ai *endpoints.Reader,
 	apps store.AppStoreInterface,
 	cat catalog.CacheInterface,
 	chat store.ChatStoreInterface,
+	secrets configurator.AppSecretsProvider,
 	logs *podman.Client,
 	logger *slog.Logger,
 ) *chatModule {
-	return &chatModule{ai: ai, apps: apps, catalog: cat, chat: chat, logs: logs, logger: logger}
+	return &chatModule{ai: ai, apps: apps, catalog: cat, chat: chat, secrets: secrets, logs: logs, logger: logger}
 }
 
 // NewChatRouter registers the chat and session routes. The chat route streams;
@@ -93,8 +98,11 @@ const chatSystemPrompt = "You are the Bloud assistant, built into the Bloud dash
 	"You answer questions about this Bloud instance and the apps on it. " +
 	"Use the tools to read the current state; never guess at what is installed. " +
 	"You can read an app's recent container logs with read_app_logs; use it to answer questions about errors. " +
-	"You are read-only in this version: you cannot install, uninstall, or change anything. " +
-	"If asked to change something, say that this version is read-only and point the operator to the dashboard. " +
+	"Installed apps may also provide their own tools. A tool whose name carries an app prefix " +
+	"belongs to that app: use those tools to answer questions about the app's own data, and tell " +
+	"the user when a tool changed something. " +
+	"You cannot change Bloud itself: you cannot install, uninstall, or change settings. " +
+	"If asked to change Bloud, say that this version is read-only for the instance and point the operator to the dashboard. " +
 	"Be concise."
 
 // ChatHandler answers one chat turn as a server-sent-events stream. It emits a
@@ -143,10 +151,11 @@ func (m *chatModule) ChatHandler() http.HandlerFunc {
 			return
 		}
 
-		client := agent.NewClient(chatBaseURL(ep.BaseURL), m.ai.APIKey(ep.ID), chatModel(ep, sel), m.tools())
+		tools, mcpMeta := m.toolSet(r.Context())
+		client := agent.NewClient(chatBaseURL(ep.BaseURL), m.ai.APIKey(ep.ID), chatModel(ep, sel), tools)
 		reply, err := client.RunStream(r.Context(), chatSystemPrompt, toAgentMessages(history),
 			func(text string) { writeSSEEvent(w, map[string]string{"type": "delta", "text": text}) },
-			func(name string) { writeSSEEvent(w, map[string]string{"type": "tool", "name": name}) },
+			func(name string) { writeSSEEvent(w, toolEvent(name, mcpMeta)) },
 		)
 		if err != nil {
 			m.logger.Warn("chat: agent run failed", "error", err)
@@ -313,7 +322,29 @@ func chatModel(ep endpoints.Endpoint, sel endpoints.Selection) string {
 	return ""
 }
 
-// tools is the read-only tool set.
+// toolSet is the tool set for one turn: the built-in read-only tools, plus
+// the tools of every installed MCP provider. A provider that cannot be reached
+// contributes nothing and logs why; the built-ins are always there.
+func (m *chatModule) toolSet(ctx context.Context) ([]agent.Tool, map[string]mcpToolMeta) {
+	tools := m.tools()
+	providerTools, meta := m.mcpTools(ctx)
+	return append(tools, providerTools...), meta
+}
+
+// toolEvent is one SSE tool event. A built-in tool carries its name alone; an
+// MCP-sourced tool also carries the app it belongs to, so the transcript can
+// render the app's identity instead of a raw function name.
+func toolEvent(name string, mcpMeta map[string]mcpToolMeta) map[string]any {
+	evt := map[string]any{"type": "tool", "name": name}
+	if meta, ok := mcpMeta[name]; ok {
+		evt["app"] = meta.App
+		evt["display"] = meta.Display
+		evt["tool"] = meta.Tool
+	}
+	return evt
+}
+
+// tools is the built-in read-only tool set.
 func (m *chatModule) tools() []agent.Tool {
 	return []agent.Tool{
 		{

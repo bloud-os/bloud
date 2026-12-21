@@ -18,3 +18,12 @@ provides:
     values:
       serverName: bloud
       path: /mcp
+    # The bearer is the one credential a human needs: an agent that is not on
+    # this machine has to hold it to connect. The endpoint is read-only and
+    # serves on the host-agent listener, so the disclosure says exactly that.
+    clientAccess:
+      secret: httpToken
+      reveal: always
+      rotate: bloud
+      label: "Agent bearer"
+      reaches: "Grants read-only access to the Bloud MCP endpoint. An agent holding this token can ask this instance what is installed, what is degraded, and how the apps are wired. It cannot change anything."

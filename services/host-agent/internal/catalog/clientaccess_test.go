@@ -184,14 +184,20 @@ func TestClientAccessDefaultsAreTheSafeOnes(t *testing.T) {
 	assert.False(t, fixed.RotateAllowed())
 }
 
-// TestClientAccessOnAHeadlessAppFails refuses a credential nobody can reach.
+// TestClientAccessOnAHeadlessAppRecordsTheSurfaceObligation pins the rule
+// that replaced the mechanical headless refusal.
 //
-// The reveal control is an item in the tile's context menu, and a headless app
-// draws no tile. The catalog still publishes the credential on every API read,
-// so the operator sees a named password with a disclosure and nothing to click.
-// arr-mcp shipped that way: the config UI it unlocks is routed and live, and the
-// password Bloud minted for it could not be read out of the product.
-func TestClientAccessOnAHeadlessAppFails(t *testing.T) {
+// The loader used to refuse a revealable credential on a headless app, because
+// the only reveal control was the tile's context menu and a headless app draws
+// no tile. arr-mcp shipped that way once: the config UI it unlocks is routed
+// and live, and the password Bloud minted for it could not be read out of the
+// product. Surfaces are no longer only tiles: bloud-mcp's agent bearer is
+// revealed from the chat page's connection panel, so the refusal is gone and
+// the invariant moved to review: a revealable clientAccess on a headless app
+// must name a surface that renders it. What the loader still refuses is the
+// same credential with no disclosure, and a credential that is never shown
+// needs no surface at all.
+func TestClientAccessOnAHeadlessAppRecordsTheSurfaceObligation(t *testing.T) {
 	headlessClientPassword := func() *App {
 		return &App{
 			CatalogID:   "thing-mcp",
@@ -207,18 +213,19 @@ func TestClientAccessOnAHeadlessAppFails(t *testing.T) {
 		}
 	}
 
-	err := validateProvides(headlessClientPassword())
-	require.Error(t, err, "a headless app has no tile, so it has no reveal control")
-	assert.Contains(t, err.Error(), "headless")
+	// The headless app loads: the surface is an obligation of the dashboard,
+	// which the loader cannot see.
+	require.NoError(t, validateProvides(headlessClientPassword()))
 
-	// The two ways out both load: take the tile, or stop promising a reveal.
+	// A credential that is never shown needs no surface, headless or not.
 	app := headlessClientPassword()
-	app.Headless = false
-	require.NoError(t, validateProvides(app), "the same credential loads once the app has a tile")
-
-	app = headlessClientPassword()
 	app.Provides["clientPassword"].ClientAccess.Reveal = ClientRevealNever
-	require.NoError(t, validateProvides(app), "a credential that is never shown needs no tile")
+	require.NoError(t, validateProvides(app))
+
+	// The disclosure is still not optional once something can be shown.
+	app = headlessClientPassword()
+	app.Provides["clientPassword"].ClientAccess.Reaches = ""
+	require.Error(t, validateProvides(app), "a revealable credential with no reaches disclosure")
 }
 
 // TestClientAccessAbsentIsNotAnError proves the field is opt-in.
