@@ -107,8 +107,8 @@ relationships working.
 | root `package.json` | npm workspaces + turbo; husky `pre-commit` runs staged-file hygiene, `pre-push` runs lint + tests (see "Validation & testing"). |
 
 Go modules are linked by `replace` directives (host-agent ↔ apps, host-agent ↔ pkg, apps ↔ pkg). CI: GitHub Actions
-(`.github/`), Go 1.25 / Node 22. The gate is local: `./bloud validate --tier pr` runs every check those
-workflows ran. Releases are cut on GitHub too: the **Cut release** workflow cuts a
+(`.github/`), Go 1.25 / Node 22. The gate runs in CI; `./bloud validate --tier pr` reproduces it locally.
+Releases are cut on GitHub too: the **Cut release** workflow cuts a
 release section onto a branch, and merging the pull request for it tags and publishes
 the release, because a ruleset will not let a workflow commit to `main` any other
 way (see
@@ -382,8 +382,14 @@ rule, and the chmod tolerance.
 | `integration` | `./bloud validate --tier integration` | Builds and deploys to the runtime, then installs apps through the real API |
 | `pr` (the gate) | `./bloud validate --tier pr` | fast + integration + the e2e legs the change selects + the lifecycle journey. About 90 minutes for a change that selects every leg |
 
-**The gate is `./bloud validate --tier pr`, run once before you open a pull
-request.** The husky hooks are a hygiene layer, not the gate: `pre-commit` checks
+**Run the `fast` tier locally for quick feedback. CI runs the integration, e2e,
+and full `pr` legs, each on a throwaway runner with a fresh runtime, and the app
+groups run in parallel, so it is faster and cleaner than a local reproduction.**
+The `pr` tier (`./bloud validate --tier pr`) reproduces the whole gate in one
+local command, but a full run takes about 90 minutes, so run it only when you
+need a local full-gate reproduction. Automated deliveries run the `fast` tier
+locally and let CI run integration and e2e.
+The husky hooks are a hygiene layer, not the gate: `pre-commit` checks
 staged files (1-2s) and `pre-push` checks the pushed range (5-25s). A hook nobody
 can bypass is a hook people disable globally, so `--no-verify` costs you seconds of
 feedback, not correctness.
