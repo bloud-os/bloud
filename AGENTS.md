@@ -790,7 +790,9 @@ flags. The ones you use every day: `./bloud dev`, `status`, `services`, `logs`,
 rules, and what a 200 from `GET /api/health` does and does not mean. The short
 version: the API listens on port 3000, answers 503 `{"error":"starting"}` until the
 first convergence pass ends (invariant 5), and treats loopback and
-`BLOUD_TRUSTED_LOCAL_NETS` as an operator position.
+`BLOUD_TRUSTED_LOCAL_NETS` as an operator position. The same doc states the
+client rule: every surface is an adapter over the same internal services, and
+no client touches a raw infrastructure client.
 
 ## Adding an app
 
