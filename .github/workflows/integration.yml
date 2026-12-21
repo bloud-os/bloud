@@ -117,8 +117,20 @@ jobs:
           # psmisc: integrationStopAgentScript kills whatever holds port 3000
           # with fuser. fuser is absent from the ubuntu base image, so install
           # it rather than depend on the runner image happening to carry it.
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ldap-utils psmisc
+          #
+          # The runner image also carries third-party apt repos that this job
+          # never installs from. packages.microsoft.com returned 403 on one
+          # run, and a failing repo fails apt-get update, which kills the step
+          # before any test runs. Drop every sources file that names that host
+          # first.
+          grep -rl "packages.microsoft.com" /etc/apt/sources.list.d/ 2>/dev/null | xargs -r sudo rm -f
+          # Install from the lists the image already carries; only update the
+          # archive when they lack the packages, so a reachable third-party
+          # repo is not on the critical path.
+          sudo apt-get install -y -qq ldap-utils psmisc || {
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq ldap-utils psmisc
+          }
           command -v ldapsearch
           command -v fuser
 
