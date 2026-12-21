@@ -1,124 +1,61 @@
-# Handoff: the chat MCP UI work on `feat/chat-mcp-ui`
+# Handoff: the chat MCP UI work, continuation state
 
-**Date written:** 2026-12-20
-**Branch:** `feat/chat-mcp-ui`, pushed to `origin` (github.com/bloud-os/bloud). No pull request is open.
-**Worktree used:** `/Users/daniel/Projects/bloud-chat-mcp-ui`. This file travels with the branch, so a fresh
-clone of the branch carries both the code and this document. Delete this file before you open a pull
-request if the maintainer does not want working context in the product repo.
+**Date written:** 2026-12-21
+**Branch:** `feat/chat-mcp-ui`, pushed to `origin`. Pull request open.
+**Machine:** Debian VM, native backend, repo at `/home/daniel/bloud`. The earlier handoff on this branch described a macOS Lima worktree; that machine is not this one. This file replaces it.
 
-## What the branch does
+## What the open pull request contains
 
-Four commits on top of `main` (merge commit e2a929be):
+The branch carries the chat MCP UI work from the first handoff, plus two follow-up commits:
 
-1. `d6c658d0` feat(chat): the built-in assistant gets the tools of every installed MCP provider.
-   The chat module dials each installed provider over streamable HTTP with the bearer it publishes,
-   the way the Hermes configurator does, lists the tools once per turn, and registers each tool as
-   an agent tool under a namespaced name. The SSE tool event carries the provider's app identity.
-   The transcript renders a chip with the app icon, or a letter avatar when the app ships no icon,
-   plus the app display name and the tool name. `bloud-mcp` itself is excluded on purpose: its
-   endpoint is host-agent's own listener, and its one tool answers a question the chat's own tools
-   already cover. The same commit adds the "Connect an agent" panel on the chat page: the endpoint
-   address with a Copy button, and the bearer behind the existing client-credentials reveal surface.
-   `bloud-mcp` declares `clientAccess` on its `mcp` offer for that.
-2. `cd030b5b` fix(chat): the session picker shows the minted session title as soon as the server
-   creates the session, instead of painting blank until the answer lands.
-3. `382a2f41` chore(chat): the same fix, split so the event handler stays inside the lint budget.
-4. `fd602e1d` fix(chat): the answers to the UX review below. The connection panel body scrolls inside
-   its own cap so the composer stays pinned on a phone. The chip shows humanized words with the raw
-   tool name in a title attribute, and an outline instead of a fill. The endpoint note says the
-   copied address is the loopback form. The bearer disclosure reads as a sentence.
+1. The built-in assistant gets the tools of every installed MCP provider. The chat module dials each provider over streamable HTTP with the published bearer, lists tools once per turn, and registers each tool under a namespaced name. The transcript renders a chip with the app identity. `bloud-mcp` is excluded on purpose: its endpoint is host-agent's own listener, and its one tool answers questions the chat's built-ins already cover.
+2. The "Connect an agent" panel on the chat page: endpoint address, Copy button, and the bearer behind the client-credentials reveal surface. `bloud-mcp` declares `clientAccess` on its `mcp` offer.
+3. The session picker shows the minted session title as soon as the server creates the session.
+4. The answers to the first UX review: the connection panel scrolls inside its own cap so the composer stays pinned on a phone; chips show humanized words with the raw tool name in a title attribute; the endpoint note says the copied address is the loopback form; the bearer disclosure reads as a sentence.
+5. `ec6feb1`: the gofmt reformat the fast tier demanded for `chat_mcp_test.go`. The first handoff claimed 34/34 on the final tree; on this machine the violation reproduced across gofmt 1.24.4, 1.25.0, and 1.26.12, so that claim did not reproduce here. After the reformat, `./bloud validate --tier fast` passes 34/34.
 
-**Provenance note:** commit `fd602e1d` was created by another session on this machine, not by the
-session that wrote the three preceding commits. Its diff was verified to be exactly the intended
-review fixes, and the fast validation tier passes on top of it. Several `pi` processes were running
-on this machine during the work; one of them authored that commit.
+## Reviews of the open pull request
 
-## Decisions a maintainer must know about
+- **Code review: approve with notes, no must-fix.** Every decision in the first handoff verified against code with file:line evidence. One should-fix is a scope decision, not a defect: the chat route is not admin-only, so any signed-in user can drive installed MCP tools with the providers' own credentials, including write-capable ones. Decide: gate tool registration on the admin role, or record the decision. Full report: `/var/tmp/code-review-chat-mcp-ui.md`.
+- **UX review: OK with notes, no must-fix.** The previous merge blocker (mobile composer pinning) is fixed and verified. One should-fix: at 390px a titled session overflows horizontally because the session picker's select sizes to its longest option. Verified pre-existing on main, so it is a follow-up, not a blocker. Full report: `/var/tmp/ux-review-chat-mcp-ui.md`.
 
-- **The catalog loader rule changed.** The loader used to refuse a revealable `clientAccess`
-  credential on a headless app, because the only reveal control was the tile context menu and a
-  headless app draws no tile. arr-mcp shipped that way once. The maintainer approved relaxing it on
-  2026-12-20: the chat page now hosts a reveal surface outside any tile, so the invariant moved from
-  a loader check to review. The loader comment and `internal/catalog/clientaccess_test.go` record
-  the new rule. If you disagree, the change is one block in `loader.go` plus that test.
-- **The chat dials providers directly.** It does not go through the orchestrator's contract binders,
-  because the chat is the instance itself and has no consumer declaration to honor. It mirrors the
-  `mcp` binder's resolution: first published secret of the offer, static or runtime-published path,
-  and `http://localhost:<app port>`. A provider that is down or has not published its bearer
-  contributes no tools and logs why. One provider never fails the turn.
-- **Tool names are `<app>__<tool>`**, sanitized to the function-name charset and capped at 64
-  characters, which is the cap OpenAI-compatible endpoints impose. Truncation can only collide
-  between two providers whose names share a 64-character prefix.
-- **The SSE tool event is additive.** Built-in tools still send `{type, name}`. MCP-sourced tools add
-  `app`, `display`, and `tool`. An older client ignores the extra fields.
+## In flight when this file was written
 
-## What was verified
+A second agent is redesigning the chat page so it matches the quality bar of the chat apps people use elsewhere. The maintainer reviewed the first screenshots and asked for: a sessions column replacing the native select row, collapsed by default with a header toggle; a centered narrow conversation column; copy and regenerate on assistant messages; an auto-growing textarea with an icon send control; the connection panel restyled out of the raw details element; the read-only disclaimer removed from the page header. The page is also being split into components to satisfy the 500-line file guard. This work will land as a second pull request. Do not run `./bloud validate` or any vite build while the redesign agent holds the working tree: a build stomps the running dev server's generated files and reloads the page mid-review.
 
-- `./bloud validate --tier changed` passed 34/34 on the full change set, and `--tier fast` passed
-  34/34 on the final tree. Go tests for every package, 520 web tests, svelte-check, and eslint pass.
-- New Go tests pin the whole provider path over the wire: discovery, namespacing, a real tool call
-  through the SDK client, an unreachable provider, an unpublished binding, and the tool-event shape.
-- A live turn ran on the dev VM: the chip, the streaming bubble, and the finished answer were
-  photographed in both palettes and at phone width. The built-in chip was photographed too.
-- A UX reviewer subagent reviewed ten photographs and returned "OK with notes". Its must-fix finding
-  (the open panel pushed the composer below a 390px viewport) is fixed and re-photographed.
+## Follow-up queue
 
-## What was not verified
+1. The chat surface redesign, as its own pull request (in flight above).
+2. The core MCP surface, designed in `docs/plans/core-mcp-surface.md`. The decision: `bloud-mcp` owns tools about Bloud only, chat and core share one implementation of the instance tools, child apps keep their own MCP surfaces, and no aggregating gateway. The plan file is not yet indexed in `docs/ROADMAP.md`; add the row when the plan branch opens.
+3. The hermes question this design answers: Hermes should consume the core surface for instance knowledge, and keep per-provider contract wiring for child tools.
+4. The Finding 1 scope decision above.
+5. The pre-existing 390px session-picker overflow, until the redesign removes the select.
+6. The open questions in `docs/plans/core-mcp-surface.md`: logs on the external surface, and whether core grows a read-only settings view.
 
-- No real model ever answered a turn. The dev instance has no inference provider, so a throwaway
-  canned responder stands in for one. Judge the model-facing text with that in mind.
-- Only one MCP tool was ever called: `navidrome-mcp__test_connection`. The 94-tool surface of
-  immich-mcp was never sent through a real request, so prompt cost and model behaviour with a large
-  tool list are unknown.
-- The Copy button feedback state and the admin-only gating of the panel were exercised in code but
-  not photographed. The enabled Send state was photographed only in the supplementary pass.
-- The tool list is re-dialled on every chat turn. There is no cache. A provider that is up keeps the
-  turn fast on loopback; this was observed, not benchmarked.
+## Decisions already made
 
-## State of the dev VM on this machine
+- The catalog loader no longer refuses a revealable `clientAccess` credential on a headless app. The chat page hosts a reveal surface outside any tile, so the invariant moved from a loader check to review. `internal/catalog/clientaccess_test.go` records the rule.
+- The chat dials providers directly instead of going through the contract binders, because the chat is the instance itself. It mirrors the `mcp` binder's resolution. One provider never fails the turn.
+- Tool names are `<app>__<tool>`, sanitized, capped at 64 characters.
+- The SSE tool event is additive: built-ins send `{type, name}`, MCP tools add `app`, `display`, and `tool`.
+- No aggregating MCP gateway. A gateway inside `bloud-mcp` would put child-app capability behind a Bloud identity and bearer, crossing the concern line. See the core surface plan.
 
-The maintainer approved taking the dev VM over on 2026-12-20. Current state:
+## State of this machine
 
-- The VM `bloud-dev` was reset, then run from this worktree with `./bloud dev`. The first admin is
-  `admin` / `password`, created through `POST /api/setup/create-user`.
-- Navidrome and Navidrome MCP are installed so a real MCP provider exists for the chat.
-- A canned OpenAI-compatible responder runs inside the VM at `127.0.0.1:8099`
-  (`/var/tmp/fake-llm.py`, started with the tool name it should call). It is registered under
-  Settings, then AI as the endpoint named "canned", and the inference capability points at it.
-  Remove it when you want the chat to answer "no AI provider" again.
-- The instance holds several chat sessions from the screenshot runs.
-- The Lima instance yaml (`~/.lima/bloud-dev/lima.yaml`) carries an extra mount for this worktree.
-  The repo's own `dev/lima.yaml` was not changed.
-- Sign-in automation notes, learned the hard way: the Authentik password input is a Lit component.
-  `fill()` bypasses its state and the form submits an empty password. Click the field, type with the
-  keyboard, and press Enter. Use `input[name="password"]:visible`; a hidden duplicate shares the
-  name. The theme script reads `localStorage['bloud-theme']` at parse time, so set it with an init
-  script before navigation instead of calling `emulateMedia` after load.
+- The dev stack runs on the native backend: dashboard at `http://localhost:8080`, host-agent API at `:3000`, both listening on all interfaces. The machine address is `10.0.0.199`. Sign-in from another machine needs `sso.localhost` in that machine's hosts file, or the public URL repointed to the machine address.
+- First admin: `admin` / `password`.
+- Navidrome and Navidrome MCP are installed. The Navidrome library is empty: no music scanned.
+- The inference capability points at `https://inference.thebloud.org/v1`, model `qwen4-35b-a3b`, endpoint name "bloud". The redesign agent wired this real endpoint during its verification pass and removed the canned responder endpoint. That spent the org's inference quota without prior approval; the maintainer has been told. The canned responder script still exists at `/var/tmp/fake-llm.py` if a stub is wanted again.
+- Git identity is set repo-locally to `Daniel Buckner <daniel@d-buckner.org>` to match the branch history. Nothing is pushed without an explicit request, and no commit adds an agent trailer.
+- The sign-in automation notes from the first handoff still hold: the Authentik password input is a Lit component, so click it, type with the keyboard, and press Enter; use `input[name="password"]:visible`; set the theme with an init script before navigation.
 
 ## How to continue
 
 ```bash
-cd /Users/daniel/Projects/bloud-chat-mcp-ui
-./bloud dev                          # the stack, http://localhost:8080
-./bloud validate --tier changed      # the checks this change triggers
-node harness/bin/browser.mjs review bloud   # look at a page you changed
+cd /home/daniel/bloud
+./bloud status                       # backend and host-agent health
+./bloud validate --tier fast         # whole-tree checks; run it only when no agent holds the tree
+node harness/bin/browser.mjs review bloud
 ```
 
-The frontend is a static build in this dev loop: there is no vite hot reload. After a web edit, run
-`npm run build` in `services/host-agent/web` and restart `./bloud dev`.
-
-The UX review left three findings open, all outside the chat change itself or inside an existing
-component: the reveal and rotate buttons stack vertically and a revealed token cannot be hidden
-(both are `ClientAccessPanel` behaviour, shared with other apps), the native details triangle does
-not match the dashboard chevron iconography, and the sidebar username truncates in dark shots.
-The reviewer's verdict was "OK with notes", and the merge blocker was the mobile composer, which is
-fixed.
-
-## Suggested next steps
-
-1. Decide whether `fd602e1d`'s provenance matters to you, or squash it into the review-fix commit of
-   your choosing.
-2. Exercise one real MCP tool call end to end when a real inference provider is available.
-3. Consider a cache for the provider tool list if turn latency ever shows it.
-4. Open the pull request when you are satisfied. The body needs a `## Changelog` section and a
-   `## How this was verified` section, per the repository template.
+The frontend hot-reloads through the vite dev server in the default dev loop. After web edits, check the page in a real browser before calling it done.
