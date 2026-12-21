@@ -278,19 +278,18 @@ func imageSizer(c *podman.Client) func(ctx context.Context, image string) (int64
 	}
 }
 
-// buildRouterModules constructs every domain module from the resolved
-// dependencies.
+// buildRouterModules constructs every domain module from the resolved dependencies.
 func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps *routerDeps) *routerModules {
+	return buildRouterModulesLines(db, cfg, logger, deps)
+}
+
+// buildRouterModulesLines holds the module construction.
+func buildRouterModulesLines(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps *routerDeps) *routerModules {
 	appsMod := NewAppsModule(deps.catalogCache, deps.appStore, deps.orchCaller, logger)
 	appsMod.SetAppsDir(cfg.AppsDir)
 	appsMod.SetDataDir(cfg.DataDir)
 	appsMod.SetExternalAppStore(deps.externalApps)
-	// The pre-flight plans read the dependency graph the orchestrator owns,
-	// so the API answers against the same installed set the next install
-	// will be planned against rather than a second graph that can fall
-	// behind. The nil check is on the concrete pointer: assigning a nil
-	// *Orchestrator to the interface field would yield a non-nil interface
-	// holding a nil pointer and defeat the handler's 503 guard.
+	// The pre-flight plans read the orchestrator's graph.
 	if deps.realOrch != nil {
 		appsMod.SetPlanSource(deps.realOrch)
 	}
@@ -298,48 +297,31 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	if sizeClient, err := podman.NewClient(); err == nil {
 		appsMod.SetImageSizeResolver(imageSizer(sizeClient))
 	}
-
 	homeMod := NewHomeModule(deps.positionStore, deps.appStore, catalogLaunchPaths(deps.catalogCache), logger)
-	// The home payload marks the apps the catalog says have no UI, so the
-	// dashboard can leave them off the grid without learning the catalog.
 	homeMod.SetHeadlessLookup(catalogHeadlessSet(deps.catalogCache))
-	// And the apps that publish a clientAccess credential, so the right-click
-	// menu offers the reveal surface only for those.
 	homeMod.SetClientAccessLookup(catalogClientAccessSet(deps.catalogCache))
 	homeMod.SetExternalApps(deps.externalApps)
-
-	// The developer graph renders each app's containers with their live
-	// lifecycle phase, so the system module needs the real orchestrator.
-	// (Typed-nil would make a non-nil interface holding a nil pointer.)
+	// The system module needs the real orchestrator. Typed-nil would make a
+	// non-nil interface holding a nil pointer.
 	var systemOrch orchestratorStatusCaller
 	if deps.realOrch != nil {
 		systemOrch = deps.realOrch
 	}
 	systemMod := NewSystemModule(deps.appStore, deps.catalogCache, systemOrch, logger)
-	// The health endpoint answers from the same check main.go runs, so a dead
-	// intent loop cannot read healthy over HTTP.
-	systemMod.SetHealthCheck(healthCheckFor(deps.realOrch, db, cfg.RuntimeHealth))
-	// The developer graph shows an AI endpoint only while a capability row points
-	// at it, so it reads the same pool the settings module writes.
+	systemMod.SetHealthCheck(func() error {
+		return checkSystemHealth(orchAsReconcilingLoop(deps.realOrch), db, cfg.RuntimeHealth)
+	})
 	systemMod.SetAIReader(endpoints.New(cfg.Settings, deps.externalApps, deps.secrets))
 	systemMod.SetExternalApps(deps.externalApps)
-	// The container DNS diagnostic compares host and container resolution of
-	// the configured public host; nil omits the endpoint.
 	systemMod.SetDNSDiagnostics(cfg.DNSDiagnostics)
-	// The ingress node is labelled with the address the operator configured,
-	// so the graph reads the same live host set the address setting writes.
 	systemMod.SetHostSet(cfg.Hosts)
-
 	// The chat module reads container logs through the podman socket.
 	chatLogs, _ := podman.NewClient()
-
 	mods := &routerModules{
 		apps: appsMod,
 		auth: NewAuthModule(deps.authentik, deps.authRef, deps.prefsStore, deps.sessionStore,
 			logger, cfg.Port, cfg.Hosts),
-		home: homeMod,
-		// The SSE snapshot is the same payload the home route serves, so the
-		// events module reads the home module rather than a second builder.
+		home:   homeMod,
 		events: NewEventsModule(deps.eventsBus, homeMod.GetLayout, logger),
 		settings: NewSettingsModule(deps.prefsStore, deps.sessionStore, deps.authentik,
 			deps.orchCaller, deps.authRef, cfg.Hosts, cfg.Settings, cfg.Timezone, cfg.Port, logger),
@@ -360,26 +342,12 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,
 		authMiddleware: authMiddlewareFn(deps.sessionStore, logger, cfg.TrustedLocalNets, cfg.APIToken),
-		// No global request timeout on the router: SSE streams must outlive a
-		// single request. Non-streaming routes opt in explicitly via With().
 		requestTimeout: middleware.Timeout(60 * time.Second),
-		// The chat route is the one non-streaming route that can run long: the
-		// agent loop makes several model calls. Five minutes is a ceiling, not a
-		// target; a healthy reply lands in seconds.
+		// The chat route runs the model loop, so it gets a five minute ceiling.
 		chatTimeout: middleware.Timeout(5 * time.Minute),
 	}
-	// The MCP module is built last: its control-plane tools read through the
-	// modules above, so it takes the finished set rather than rebuilding them.
 	mods.mcp = newMCPModule(deps, cfg, mods)
 	return mods
-}
-
-// healthCheckFor builds the health check the system module answers from, so
-// the HTTP endpoint and Server.CheckSystemHealth come from one implementation.
-func healthCheckFor(realOrch *orchestrator.Orchestrator, db *sql.DB, runtime runtimePinger) func() error {
-	return func() error {
-		return checkSystemHealth(orchAsReconcilingLoop(realOrch), db, runtime)
-	}
 }
 
 // applyRouterMiddleware installs the shared middleware stack.

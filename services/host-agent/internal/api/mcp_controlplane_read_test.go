@@ -302,7 +302,7 @@ func TestMCPControlPlane_ListUsersMissingAuthentik(t *testing.T) {
 
 	result := callTool(t, session, "bloud_list_users", nil)
 	require.True(t, result.IsError)
-	assert.Contains(t, toolErrorText(t, result), "Authentik")
+	assert.Contains(t, toolErrorText(t, result), "authentik")
 }
 
 // TestMCPControlPlane_ExternalApps covers bloud_list_external_apps: the same

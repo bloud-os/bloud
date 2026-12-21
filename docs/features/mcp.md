@@ -37,8 +37,8 @@ The built-in chat assistant is a second consumer of the contract. It registers
 the tools of every installed MCP provider as its own tools, each under a name
 that carries the provider's app name, and the transcript shows the app's
 identity next to each call. bloud-mcp, the endpoint Bloud itself serves, is
-not among them: its endpoint is host-agent's own listener, and its one tool
-answers a question the chat's own tools already cover. The chat page surfaces
+not among them: its endpoint is host-agent's own listener, and its read-only
+tools answer questions the chat's own tools already cover. The chat page surfaces
 the endpoint's address and bearer under "Connect an agent".
 
 A namespace is not the only way to give the agent a capability, and it is the

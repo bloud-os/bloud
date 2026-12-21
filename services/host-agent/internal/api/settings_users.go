@@ -13,12 +13,16 @@ import (
 	"github.com/go-chi/chi/v5"
 )
 
+// errAuthentikUnavailable separates "no identity provider" from "no users"
+// and from a provider call that failed.
+var errAuthentikUnavailable = errors.New("authentik is not available")
+
 // ListManagedUsers returns the managed users from the identity provider.
 // A missing client is an error, not an empty list: "no identity provider"
 // and "no users" are different answers.
 func (m *settingsModule) ListManagedUsers(ctx context.Context) ([]authentik.ManagedUserInfo, error) {
 	if m.authentikClient == nil {
-		return nil, errors.New("identity provider (Authentik) not available")
+		return nil, errAuthentikUnavailable
 	}
 	return m.authentikClient.ListUsers(ctx)
 }
@@ -26,12 +30,11 @@ func (m *settingsModule) ListManagedUsers(ctx context.Context) ([]authentik.Mana
 // ListUsersHandler returns all managed users from Authentik with their roles.
 func (m *settingsModule) ListUsersHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if m.authentikClient == nil {
-			respondError(w, http.StatusServiceUnavailable, "Authentik not available")
+		users, err := m.ListManagedUsers(r.Context())
+		if errors.Is(err, errAuthentikUnavailable) {
+			respondError(w, http.StatusServiceUnavailable, err.Error())
 			return
 		}
-
-		users, err := m.authentikClient.ListUsers(r.Context())
 		if err != nil {
 			m.logger.Error("failed to list users", "error", err)
 			respondError(w, http.StatusInternalServerError, "failed to list users")
@@ -48,7 +51,7 @@ func (m *settingsModule) ListUsersHandler() http.HandlerFunc {
 func (m *settingsModule) CreateManagedUserHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if m.authentikClient == nil {
-			respondError(w, http.StatusServiceUnavailable, "Authentik not available")
+			respondError(w, http.StatusServiceUnavailable, errAuthentikUnavailable.Error())
 			return
 		}
 
