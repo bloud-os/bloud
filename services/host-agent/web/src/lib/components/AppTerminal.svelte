@@ -7,10 +7,8 @@
  * `/api/apps/<app>/terminal`: binary frames carry stdin and output bytes,
  * and text JSON frames carry resize and exit or error messages. The browser
  * session cookie authenticates the request, so the URL carries no token.
- *
- * The component holds no timers. It fits the terminal when the session opens
- * and when the surface changes size, and it closes the socket and disposes
- * the terminal when the app changes or the component unmounts.
+ * The component holds no timers, and it closes the socket and disposes the
+ * terminal when the app changes or the component unmounts.
  */
 import { onMount } from 'svelte';
 import type { Terminal } from '@xterm/xterm';
