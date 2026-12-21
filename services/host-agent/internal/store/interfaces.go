@@ -15,6 +15,7 @@ type AppStoreInterface interface {
 	UpdateDisplayName(catalogID, displayName string) error
 	GetSSOStrategy(catalogID string) (string, error)
 	SetSSOStrategy(catalogID, strategy string) error
+	SetClearData(catalogID string, clearData bool) error
 	Uninstall(catalogID string) error
 	IsInstalled(catalogID string) (bool, error)
 	SetOnChange(fn func(Change))

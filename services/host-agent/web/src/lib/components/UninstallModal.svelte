@@ -6,7 +6,7 @@
 	interface Props {
 		appName: string | null;
 		onclose: () => void;
-		onuninstall: (appName: string) => void;
+		onuninstall: (appName: string, clearData: boolean) => void;
 	}
 
 	let { appName, onclose, onuninstall }: Props = $props();

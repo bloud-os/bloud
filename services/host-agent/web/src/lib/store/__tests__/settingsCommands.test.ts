@@ -268,7 +268,7 @@ describe('the app commands', () => {
 		snapshot([app('immich', 'running')]);
 		server.json('POST /api/apps/immich/uninstall', { intentId: '13' });
 
-		const promise = commands.uninstallApp('immich');
+		const promise = commands.uninstallApp('immich', true);
 		await vi.advanceTimersByTimeAsync(0);
 		expect(gridApps(getState())).toEqual([]);
 		// The record is still confirmed; only the grid rule hides it.

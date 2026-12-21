@@ -111,6 +111,8 @@ func (r *liveRuntime) resetCounts() {
 
 func (r *liveRuntime) EnsureNetwork(_ context.Context, _ string) error { return nil }
 
+func (r *liveRuntime) RemoveNetwork(_ context.Context, _ string) error { return nil }
+
 func (r *liveRuntime) Ensure(_ context.Context, spec containerruntime.Spec) (containerruntime.EnsureResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
