@@ -17,18 +17,26 @@ command, or string a reader must understand.
 <!-- home, not a contributor. Write what they can now do, or what no longer -->
 <!-- breaks. Do not name an internal component, a Go package, a file path, a config -->
 <!-- key, a refactor, or a test. -->
-<!-- Good:  - Fixed: Removing an app now asks for confirmation before it deletes anything. -->
-<!-- Bad:   - Fixed: Uninstall routes through appActions.uninstall with a modal. -->
-<!-- One bullet per user-visible change. Start each bullet with a category and a -->
-<!-- colon. The categories are Added, Changed, Deprecated, Removed, Fixed, and -->
+<!-- -->
+<!-- The format is one bullet per user-visible change. Each bullet starts with a -->
+<!-- category, a colon, and one sentence a person can read: -->
+<!-- -->
+<!--   - Added: A searchable time zone picker under Settings. -->
+<!--   - Fixed: The waiting page no longer hides an app's own 503. -->
+<!-- -->
+<!-- The categories are Added, Changed, Deprecated, Removed, Fixed, and -->
 <!-- Security. -->
-<!-- The text after the colon is a sentence: it appears in the release notes under -->
-<!-- that category, next to the sentences from every other pull request. -->
-<!-- Example: - Added: A searchable time zone picker under Settings. -->
-<!-- Write n/a on its own line when nothing a user sees changes. -->
+<!-- Good:  - Fixed: Removing an app now asks for confirmation before it -->
+<!-- deletes anything. -->
+<!-- Bad:   - Fixed: Uninstall routes through appActions.uninstall with a modal. -->
+<!-- -->
+<!-- Replace the n/a below with your entry. Keep n/a when nothing a user sees -->
+<!-- changes: the check accepts n/a and records no entry. -->
 <!-- This section is the only copy of the entry. A squash merge leaves the commit -->
 <!-- body on main empty, so a missing section loses the entry and the release notes -->
 <!-- omit the change. `./bloud changelog --check-pr` fails the build on it. -->
+
+n/a
 
 ## How this was verified
 
