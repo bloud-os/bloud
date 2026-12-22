@@ -128,15 +128,27 @@ func (m *aiSettingsModule) CreateEndpointHandler() http.HandlerFunc {
 			return
 		}
 		id := newEndpointID()
-		if err := m.ai.Save(endpoints.Endpoint{ID: id, Name: strings.TrimSpace(req.Name), BaseURL: ep.String()}); err != nil {
-			m.logger.Error("failed to store an AI endpoint", "error", err)
-			respondError(w, http.StatusInternalServerError, "could not store the AI endpoint")
-			return
-		}
+		// The credential lands first. A save that cannot store the key must not
+		// leave an endpoint behind that has none, and rolling the endpoint back
+		// with Remove cannot work either: Remove clears the secret through the
+		// same store that just refused the write. A failed key write therefore
+		// stores nothing at all.
 		if req.APIKey != nil {
 			if err := m.ai.SaveAPIKey(id, *req.APIKey); err != nil {
 				m.logger.Error("failed to store an AI endpoint credential", "error", err)
+				respondError(w, http.StatusInternalServerError, "could not store the AI endpoint credential; the endpoint was not saved")
+				return
 			}
+		}
+		if err := m.ai.Save(endpoints.Endpoint{ID: id, Name: strings.TrimSpace(req.Name), BaseURL: ep.String()}); err != nil {
+			m.logger.Error("failed to store an AI endpoint", "error", err)
+			if req.APIKey != nil {
+				if clearErr := m.ai.SaveAPIKey(id, ""); clearErr != nil {
+					m.logger.Error("could not roll back a stored AI endpoint credential", "error", clearErr)
+				}
+			}
+			respondError(w, http.StatusInternalServerError, "could not store the AI endpoint")
+			return
 		}
 		m.discover(id, derefOrEmpty(req.APIKey))
 		requestConvergence(m.orch)
@@ -163,12 +175,23 @@ func (m *aiSettingsModule) UpdateEndpointHandler() http.HandlerFunc {
 		if !ok {
 			return
 		}
-		apiKey := m.ai.APIKey(id)
+		oldKey := m.ai.APIKey(id)
+		apiKey := oldKey
 		if req.APIKey != nil {
 			apiKey = *req.APIKey
 		}
-		redial := ep.String() != existing.BaseURL || (req.APIKey != nil && *req.APIKey != m.ai.APIKey(id))
+		redial := ep.String() != existing.BaseURL || (req.APIKey != nil && *req.APIKey != oldKey)
 
+		// The credential lands first, for the same reason as on create: a refused
+		// key write must not leave the endpoint half-changed, and the endpoint
+		// write is the only one that can be rolled back when the store works.
+		if req.APIKey != nil {
+			if err := m.ai.SaveAPIKey(id, *req.APIKey); err != nil {
+				m.logger.Error("failed to store an AI endpoint credential", "error", err)
+				respondError(w, http.StatusInternalServerError, "could not store the AI endpoint credential; the endpoint keeps its previous values")
+				return
+			}
+		}
 		if err := m.ai.Save(endpoints.Endpoint{
 			ID: id, Name: strings.TrimSpace(req.Name), BaseURL: ep.String(),
 			// The list is dropped on a redial rather than kept: a list from the
@@ -177,13 +200,13 @@ func (m *aiSettingsModule) UpdateEndpointHandler() http.HandlerFunc {
 			Models: keepOrClear(existing.Models, redial),
 		}); err != nil {
 			m.logger.Error("failed to store an AI endpoint", "error", err)
+			if req.APIKey != nil {
+				if restoreErr := m.ai.SaveAPIKey(id, oldKey); restoreErr != nil {
+					m.logger.Error("could not roll back a stored AI endpoint credential", "error", restoreErr)
+				}
+			}
 			respondError(w, http.StatusInternalServerError, "could not store the AI endpoint")
 			return
-		}
-		if req.APIKey != nil {
-			if err := m.ai.SaveAPIKey(id, *req.APIKey); err != nil {
-				m.logger.Error("failed to store an AI endpoint credential", "error", err)
-			}
 		}
 		if redial {
 			m.discover(id, apiKey)
