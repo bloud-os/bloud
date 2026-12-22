@@ -49,10 +49,15 @@ type settingsModule struct {
 	selfPort int
 	// appStore and catalog answer the system-app readiness question behind
 	// GET /api/setup/status: which catalog system apps are not RUNNING yet.
-	// Both are the same shared instances the orchestrator writes.
+	// Both are the same shared instances the orchestrator writes. appStore
+	// also tells the Immich key validator whether Immich is installed.
 	appStore store.AppStoreInterface
 	catalog  catalog.CacheInterface
-	logger   *slog.Logger
+	// validateImmichKey replaces the default Immich key check, so a test does
+	// not need a live HTTP server. Nil uses the default, which reads the
+	// installed Immich through appStore.
+	validateImmichKey func(ctx context.Context, key string) error
+	logger            *slog.Logger
 }
 
 func NewSettingsModule(
@@ -174,6 +179,10 @@ func NewSetupRouter(mod *settingsModule, r chi.Router) {
 func NewSettingsRouter(mod *settingsModule, r chi.Router) {
 	r.Get("/settings/public-url", mod.GetPublicURLHandler())
 	r.Put("/settings/public-url", mod.SetPublicURLHandler())
+
+	r.Get("/settings/immich-api-key", mod.GetImmichAPIKeyHandler())
+	r.Put("/settings/immich-api-key", mod.SetImmichAPIKeyHandler())
+	r.Delete("/settings/immich-api-key", mod.ClearImmichAPIKeyHandler())
 
 	r.Get("/settings/timezone", mod.GetTimezoneHandler())
 	r.Put("/settings/timezone", mod.SetTimezoneHandler())

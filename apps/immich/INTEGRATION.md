@@ -186,6 +186,51 @@ database as the library it unlocks, and a data-dir wipe leaves a stored secret
 that no longer authenticates, which the verification step replaces on the next
 pass.
 
+## The operator API key: the key that sees the library
+
+The minted companion key belongs to the internal bootstrap admin. That account
+never signs in and owns no photos. Immich scopes asset reads to the requesting
+user and that user's partners, and there is no admin bypass, so the minted key
+sees an empty library: `list_assets`, `list_people`, people search, and smart
+search return nothing on an install that holds real photos. The server stats
+endpoint is server-wide, which is why the stats tool reports the true counts
+while the asset tools stay empty.
+
+Immich offers no way to mint a key for another user: `POST /api/api-keys`
+creates a key for the session user only. So the key that sees the library must
+belong to the account that owns the photos, and only that account's own
+session can create one.
+
+**Configure it in Settings.** Bloud has an Immich API key field on the Settings
+page. Create the key in Immich under Account Settings, API Keys, from the
+account that owns the photos, and paste it into the field. Bloud checks the key
+against the installed Immich (`GET /api/api-keys/me`, 15 second timeout) before
+it stores it:
+
+- A 401 means Immich refused the key. The save is rejected with a 400, and the
+  message names the problem next to the field. Nothing is stored.
+- A transport error, a 5xx, or no installed Immich is inconclusive. The key is
+  stored anyway, because refusing a save over a brief outage would strand the
+  operator's paste.
+
+The next convergence pass hands the stored key to the consumers in place of the
+minted key. The wrapper rewrites its env file because the bytes changed, and
+the container is recreated. A second pass writes nothing and restarts nothing.
+`PostStart` logs a warning while no operator key is stored, and the warning
+names the cause: the bootstrap admin owns no assets, so the asset tools see an
+empty library until an operator key is saved in Settings.
+
+**Revocation** has two halves, and both are needed. Delete the key in Immich
+(Account Settings, API Keys), and clear the setting in Bloud (the Clear button
+next to the field). Clearing the setting hands the consumers the minted key
+again on the next pass. PUT refuses an empty key, so Clear is the only
+remove path the API offers.
+
+**Existing installs do not migrate.** Bloud cannot know which account owns the
+photos, and only the owner's Immich session can mint a key that sees them. An
+install that predates this setting keeps the minted key and its empty asset
+views until the operator saves one.
+
 ## Verified constants
 
 | Fact | Where it was read |

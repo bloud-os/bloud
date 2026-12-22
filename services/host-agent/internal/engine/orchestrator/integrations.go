@@ -392,10 +392,11 @@ var contractBinders = map[string]contractBinder{
 		// For an external provider the same three reads answer the operator
 		// instead of a local boot, which is the whole mechanism: the consumer's
 		// configurator cannot tell the two apart, and does not need to.
+		password := o.appAPIPassword(src, offer, requires)
 		out.AppAPIs = append(out.AppAPIs, bindings.AppAPIBinding{
 			ProviderRef: ref,
 			Username:    o.contractValue(src, "appApi", offer, "username"),
-			Password:    o.publishedSecret(src, "appApi", offer, requires),
+			Password:    password,
 			WorkspaceID: o.contractValue(src, "appApi", offer, "workspaceId"),
 		})
 	},

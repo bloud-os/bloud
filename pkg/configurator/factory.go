@@ -49,6 +49,19 @@ type Deps struct {
 	// effects, so each one arrives as a callback and is nil wherever no
 	// runtime exists.
 	Runtime RuntimeDeps
+
+	// Settings reads instance-level settings rows (the admin-editable
+	// scalars). The host injects the concrete settings store. It is nil in
+	// CLI and test contexts, and a configurator that reads a setting must
+	// treat nil as "cannot tell".
+	Settings SettingsReader
+}
+
+// SettingsReader reads one instance-level settings row. It is the read half
+// of the host settings store, narrowed to what a configurator needs: Get
+// returns the stored value, or "" when the key is unset.
+type SettingsReader interface {
+	Get(key string) (string, error)
 }
 
 // IdentityDeps is the operator's own SSO identity.

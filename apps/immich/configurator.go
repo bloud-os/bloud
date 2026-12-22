@@ -40,9 +40,10 @@ var mountFolders = []string{"thumbs", "upload", "backups", "library", "profile",
 // it starts (PostStart) so SSO login is possible from the first boot.
 type Configurator struct {
 	configurator.Base
-	secrets configurator.AppSecretsProvider
-	logger  *slog.Logger
-	api     *immichAPI
+	secrets  configurator.AppSecretsProvider
+	settings configurator.SettingsReader
+	logger   *slog.Logger
+	api      *immichAPI
 }
 
 // nodeName is this app's graph node and container name; see NodeLifecycle.Name.
@@ -66,12 +67,20 @@ const mlPort = 3003
 // when registration passes 0. It matches metadata.yaml's `port`.
 const defaultPort = 2283
 
+// operatorKeySetting is the settings key holding the operator's Immich API
+// key, the one created from the account that owns the photos. It mirrors
+// store.SettingImmichAPIKey in the host-agent module, which this module
+// cannot import (invariant 14: the app SDK and the apps module stay free of
+// host-agent internals).
+const operatorKeySetting = "immich_api_key"
+
 // NewConfigurator creates a new Immich configurator from the host Deps.
 func NewConfigurator(port int, deps configurator.Deps) *Configurator {
 	c := &Configurator{
-		Base:    configurator.NewBase(port, defaultPort, nodeName),
-		secrets: deps.Secrets,
-		logger:  configurator.AppLogger(deps.Logger, appName),
+		Base:     configurator.NewBase(port, defaultPort, nodeName),
+		secrets:  deps.Secrets,
+		settings: deps.Settings,
+		logger:   configurator.AppLogger(deps.Logger, appName),
 	}
 	if deps.HTTP != nil {
 		c.api = newAPI(deps.HTTP, c.BaseURLFn())
@@ -141,8 +150,33 @@ func (c *Configurator) PostStart(ctx context.Context, _ *configurator.AppState) 
 	// session to mint a key with. The next reconciliation pass retries both.
 	if _, err := c.ensureCompanionKey(ctx, token); err != nil {
 		c.logger.Warn("the Immich companion key is not available yet; a consumer that needs it stays unresolved", "error", err)
+	} else {
+		c.warnIfNoOperatorKey()
 	}
 	return nil
+}
+
+// warnIfNoOperatorKey logs why the asset tools see an empty library when no
+// operator key is stored. The minted companion key belongs to the internal
+// bootstrap admin, an account that never signs in and owns no photos, and
+// Immich scopes asset reads to the requesting user. There is no admin bypass:
+// only a key created from the account that owns the photos sees the library,
+// and only that account's own session can create one. The warning names the
+// repair: save an operator key in Settings.
+func (c *Configurator) warnIfNoOperatorKey() {
+	if c.settings == nil {
+		return
+	}
+	key, err := c.settings.Get(operatorKeySetting)
+	if err != nil {
+		c.logger.Warn("could not read the operator Immich API key setting", "error", err)
+		return
+	}
+	if key == "" {
+		c.logger.Warn("no operator Immich API key is stored: the bootstrap admin owns no assets, " +
+			"so the asset tools see an empty library until an operator key is saved in Settings " +
+			"(Immich -> Account Settings -> API Keys, from the account that owns the photos)")
+	}
 }
 
 // ensureMountMarkers creates the upload subfolders and .immich marker files

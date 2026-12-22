@@ -1,6 +1,7 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 	import AddressSettingsSection from '$lib/components/AddressSettingsSection.svelte';
+	import ImmichSettingsSection from '$lib/components/ImmichSettingsSection.svelte';
 	import TimezoneSettingsSection from '$lib/components/TimezoneSettingsSection.svelte';
 </script>
 
@@ -8,12 +9,15 @@
 	<title>Settings · Bloud</title>
 </svelte:head>
 
-<!-- The two settings that describe the machine rather than what runs on it, and
+<!-- The settings that describe the machine rather than what runs on it, and
      the two that restart every container when they change. They pair because a
-     person who edits one is about to meet the same consequence in the other. -->
+     person who edits one is about to meet the same consequence in the other.
+     The Immich key joins them because it is one saved row and one live
+     credential, like the other two. -->
 <div class="general-grid">
 	<AddressSettingsSection />
 	<TimezoneSettingsSection />
+	<ImmichSettingsSection />
 </div>
 
 <style>

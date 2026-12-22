@@ -48,7 +48,7 @@ func (s *fakeSecrets) DeleteAppSecrets(string) error               { return nil 
 
 // boundState is the AppState the wrapper needs to render its real config: an
 // installed Immich publishing its address and its API key.
-func boundState(t *testing.T, dataDir string) *configurator.AppState {
+func boundState(t *testing.T, dataDir, apiKey string) *configurator.AppState {
 	t.Helper()
 	return &configurator.AppState{
 		DataPath:      dataDir,
@@ -62,7 +62,7 @@ func boundState(t *testing.T, dataDir string) *configurator.AppState {
 						BaseURL:   "http://apps-immich-server:2283",
 					},
 					Username: "bloud-bootstrap-admin",
-					Password: "immich-api-key-1",
+					Password: bindings.Secret(apiKey),
 				},
 			},
 		},
@@ -77,7 +77,7 @@ func boundState(t *testing.T, dataDir string) *configurator.AppState {
 func TestPreStartWritesTheEnvFile(t *testing.T) {
 	secrets := newFakeSecrets()
 	c := NewConfigurator(0, configurator.Deps{Secrets: secrets})
-	state := boundState(t, t.TempDir())
+	state := boundState(t, t.TempDir(), "immich-api-key-1")
 
 	first, err := c.PreStart(context.Background(), state)
 	require.NoError(t, err)
@@ -120,7 +120,7 @@ func TestPreStartWithoutABindingWritesAbsentVariables(t *testing.T) {
 func TestPreStartMintsTheBearerOnce(t *testing.T) {
 	secrets := newFakeSecrets()
 	c := NewConfigurator(0, configurator.Deps{Secrets: secrets})
-	state := boundState(t, t.TempDir())
+	state := boundState(t, t.TempDir(), "immich-api-key-1")
 
 	_, err := c.PreStart(context.Background(), state)
 	require.NoError(t, err)
@@ -137,7 +137,7 @@ func TestPreStartMintsTheBearerOnce(t *testing.T) {
 // what it says is worse than no file.
 func TestPreStartRefusesAnUnquotableValue(t *testing.T) {
 	c := NewConfigurator(0, configurator.Deps{Secrets: newFakeSecrets()})
-	state := boundState(t, t.TempDir())
+	state := boundState(t, t.TempDir(), "immich-api-key-1")
 	state.Integrations.AppAPIs[0].Password = "bad'\nvalue"
 
 	_, err := c.PreStart(context.Background(), state)
@@ -195,7 +195,7 @@ func TestGatePreStartWritesAndSettles(t *testing.T) {
 	secrets := newFakeSecrets()
 	require.NoError(t, secrets.SetAppSecret(appName, httpTokenKey, "bearer-value"))
 	c := NewGateConfigurator(0, configurator.Deps{Secrets: secrets})
-	state := boundState(t, t.TempDir())
+	state := boundState(t, t.TempDir(), "immich-api-key-1")
 
 	first, err := c.PreStart(context.Background(), state)
 	require.NoError(t, err)
@@ -223,4 +223,33 @@ func TestGatePostStartIsQuietWhileLocked(t *testing.T) {
 	gate.SetBaseURL(srv.URL)
 
 	require.NoError(t, gate.PostStart(context.Background(), nil))
+}
+
+// TestPreStartRewritesWhenTheKeyChanges is the convergence path an operator
+// key save takes: the pass that renders the old key wrote the file and
+// recreated the container, the save changes what the binding carries, and the
+// next pass rewrites the env file with the new key because the bytes changed.
+// The pass after that is a read-only diff: same binding, same file, no
+// restart. No reinstall is involved at any step.
+func TestPreStartRewritesWhenTheKeyChanges(t *testing.T) {
+	c := NewConfigurator(0, configurator.Deps{Secrets: newFakeSecrets()})
+	dataDir := t.TempDir()
+
+	first, err := c.PreStart(context.Background(), boundState(t, dataDir, "minted-bootstrap-admin-key"))
+	require.NoError(t, err)
+	require.True(t, first.RestartNeeded)
+
+	// The operator's saved key reaches the binding on the next pass.
+	second, err := c.PreStart(context.Background(), boundState(t, dataDir, "operator-key"))
+	require.NoError(t, err)
+	require.True(t, second.RestartNeeded, "changed bytes recreate the container")
+
+	content, err := os.ReadFile(filepath.Join(dataDir, configDir, envFileName))
+	require.NoError(t, err)
+	require.Contains(t, string(content), "IMMICH_API_KEY='operator-key'")
+	require.NotContains(t, string(content), "minted-bootstrap-admin-key")
+
+	third, err := c.PreStart(context.Background(), boundState(t, dataDir, "operator-key"))
+	require.NoError(t, err)
+	require.False(t, third.RestartNeeded, "a steady-state pass writes no bytes and asks for no restart")
 }
