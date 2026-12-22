@@ -190,7 +190,7 @@ describe('settings.publicUrl and settings.timezone', () => {
 });
 
 describe('settings.ai', () => {
-	const claim = { settings: AI };
+	const claim = { settings: AI, write: 'endpoints' as const };
 
 	it('is satisfied by the pool and the capability rows', () => {
 		expect(satisfied('settings.ai', claim, AI)).toBe(true);
@@ -204,9 +204,21 @@ describe('settings.ai', () => {
 		expect(satisfied('settings.ai', claim, null)).toBe(false);
 	});
 
-	it('is not satisfied while a capability row still points elsewhere', () => {
+	it('settles an endpoint write on the endpoints, even when a capability row moved', () => {
+		// The operator picking a capability a second after the endpoint landed is
+		// not the endpoint write's business: waiting on it would poll to the cap.
 		const moved = { ...AI, capabilities: { ...AI.capabilities, inference: { endpointId: 'ep-2' } } };
-		expect(satisfied('settings.ai', claim, moved)).toBe(false);
+		expect(satisfied('settings.ai', claim, moved)).toBe(true);
+	});
+
+	it('settles a capability write on the capability rows, not on the endpoint list', () => {
+		const capClaim = { settings: AI, write: 'capabilities' as const };
+		const moved = { ...AI, capabilities: { ...AI.capabilities, inference: { endpointId: 'ep-2' } } };
+		expect(satisfied('settings.ai', capClaim, moved)).toBe(false);
+		expect(satisfied('settings.ai', capClaim, AI)).toBe(true);
+		// An endpoint list the server changed under the write does not hold the
+		// capability claim back either.
+		expect(satisfied('settings.ai', capClaim, { ...AI, endpoints: [] })).toBe(true);
 	});
 
 	it('ignores the model list, which discovery fills rather than the save', () => {

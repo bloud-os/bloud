@@ -17,6 +17,7 @@ import type {
 } from '$lib/clients/settingsClient';
 import { select } from '../bindings.svelte';
 import type { Readable } from '../bindings.svelte';
+import type { CommandResult } from '../runner';
 import { commands } from '../commands';
 import { isLoading, readError } from '../field.svelte';
 import { aiView } from '../selectors';
@@ -31,8 +32,9 @@ export interface AIPool {
 	readonly busy: boolean;
 	readonly error: string;
 	capability(capability: AICapability): AICapabilitySetting;
-	add(input: AIEndpointRequest): void;
-	edit(id: string, input: AIEndpointRequest): void;
+	/** The save, so a form can keep its typed values when the server refuses. */
+	add(input: AIEndpointRequest): Promise<CommandResult<AIEndpoint>>;
+	edit(id: string, input: AIEndpointRequest): Promise<CommandResult<AIEndpoint>>;
 	remove(id: string): void;
 	/** Point a capability at an endpoint and model. An empty id switches it off. */
 	choose(capability: AICapability, endpointId: string, model: string): void;
@@ -60,12 +62,12 @@ class Pool implements AIPool {
 		return this.view.current.value?.capabilities[capability] ?? EMPTY;
 	}
 
-	add(input: AIEndpointRequest): void {
-		commands.addAIEndpoint(input);
+	add(input: AIEndpointRequest): Promise<CommandResult<AIEndpoint>> {
+		return commands.addAIEndpoint(input);
 	}
 
-	edit(id: string, input: AIEndpointRequest): void {
-		commands.editAIEndpoint(id, input);
+	edit(id: string, input: AIEndpointRequest): Promise<CommandResult<AIEndpoint>> {
+		return commands.editAIEndpoint(id, input);
 	}
 
 	remove(id: string): void {
