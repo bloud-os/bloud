@@ -101,7 +101,7 @@ it, authentication fails on a directory that is otherwise correct.
 | `[storage] type` | `filesystem` | Radicale's own backend. Feeds arrive over CalDAV from a sidecar, not through a plugin; see [Aggregated calendar feeds](#aggregated-calendar-feeds) |
 | `[rights] type` | `owner_only` | See [Isolation model](#isolation-model) |
 | `[web] type` | `internal` | Radicale's built-in browser UI at `/.web/` |
-| `[headers] Access-Control-Allow-*` | CORS allow-list | Lets a browser SPA (Calino) call the DAV endpoint cross-origin; see [Browser clients](#browser-clients) |
+| `[headers] Access-Control-Allow-*` | CORS allow-list | Lets a browser SPA call the DAV endpoint cross-origin; see [Browser clients](#browser-clients) |
 
 ### Locked until the provider arrives
 
@@ -297,9 +297,10 @@ model is what refused it.
 ## Browser clients
 
 The built-in web UI at `/.web/` is same-origin, but a browser-based DAV client
-is not: Calino is served from `calino.<host>` and calls `radicale.<host>`,
-which the browser treats as cross-origin. Radicale sends no CORS headers by
-default, so the generated config adds a `[headers]` section with an allow-list.
+is not: a browser DAV client is served from its own `<host>` and calls
+`radicale.<host>`, which the browser treats as cross-origin. Radicale sends no
+CORS headers by default, so the generated config adds a `[headers]` section
+with an allow-list.
 
 Two properties make that sufficient, and a wildcard origin safe:
 
@@ -310,7 +311,7 @@ Two properties make that sufficient, and a wildcard origin safe:
 - Real DAV calls authenticate with Basic credentials the client sets in the
   `Authorization` header. There is no cookie or browser session to ride, so
   `Access-Control-Allow-Origin: *` exposes nothing to a caller who does not
-  already hold the user's password, and Calino needs none of the third-party
+  already hold the user's password, and the client needs none of the third-party
   CORS proxy upstream offers as an alternative.
 
 `Access-Control-Allow-Headers` covers what a CalDAV client sends

@@ -238,7 +238,6 @@ func TestDeriveRealCatalog(t *testing.T) {
 		"8086 Home Assistant MCP",
 		"8096 Jellyfin",
 		"8123 Home Assistant",
-		"8180 Calino",
 		"8222 Vaultwarden",
 		"8282 Cinny",
 		"8626 Immich MCP",
