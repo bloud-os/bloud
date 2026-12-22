@@ -568,15 +568,17 @@ func TestDeriveSecret_UniquePerHost(t *testing.T) {
 }
 
 func TestDeriveSecret_EmptyMaster(t *testing.T) {
-	// Empty master should use fallback
-	secret := DeriveSecret("", "app-name", 32)
-
-	if secret == "" {
-		t.Error("Should return fallback for empty master")
-	}
-	if !strings.Contains(secret, "app-name") {
-		t.Error("Fallback should contain context")
-	}
+	// An empty master secret must panic instead of returning a weak fallback.
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatal("DeriveSecret did not panic on empty master secret")
+		}
+		if msg, ok := r.(string); !ok || msg != "sso.DeriveSecret: empty master secret" {
+			t.Errorf("unexpected panic value: %v", r)
+		}
+	}()
+	DeriveSecret("", "app-name", 32)
 }
 
 func TestDeriveSecret_NoPadding(t *testing.T) {
