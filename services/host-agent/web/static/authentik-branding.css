@@ -190,7 +190,11 @@ form.pf-c-form > p {
   border-radius: 12px !important;
   box-shadow: var(--bloud-shadow-card) !important;
   max-width: 420px !important;
-  width: 100% !important;
+  /* Keep a margin at phone width so the rounded corners and shadow are not
+     clipped by the screen edge. The subtraction is strictly less than the
+     container, so it cannot cause a horizontal scroll, and the max-width caps
+     it back at 420 on desktop. */
+  width: calc(100% - 2rem) !important;
   align-self: center;
 }
 
