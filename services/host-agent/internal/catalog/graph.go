@@ -36,11 +36,35 @@ func NewGraph(apps []*App) *AppGraph {
 	return g
 }
 
+// SyncApps replaces the graph's app definitions with a fresh set and rebuilds
+// the reverse index from it. The planners read this graph, and the catalog
+// moves without telling them: a refresh-catalog adds apps the startup build
+// never saw, and a plan computed against the stale set would refuse an
+// install the catalog now allows. The installed set and the configured
+// contracts do not come from the definitions, so they stay; the caller
+// refreshes them right after a sync.
+func (g *AppGraph) SyncApps(apps []*App) {
+	next := make(map[string]*App, len(apps))
+	dependents := make(map[string][]IntegrationRef)
+	for _, app := range apps {
+		next[app.CatalogID] = app
+		indexDependents(app, dependents)
+	}
+	g.Apps = next
+	g.dependents = dependents
+}
+
 // buildDependents populates the reverse index for an app
 func (g *AppGraph) buildDependents(app *App) {
+	indexDependents(app, g.dependents)
+}
+
+// indexDependents records every app that integrates with this one's
+// compatible set into the reverse index.
+func indexDependents(app *App, into map[string][]IntegrationRef) {
 	for intName, integration := range app.Integrations {
 		for _, compat := range integration.Compatible {
-			g.dependents[compat.App] = append(g.dependents[compat.App], IntegrationRef{
+			into[compat.App] = append(into[compat.App], IntegrationRef{
 				App:         app.CatalogID,
 				Integration: intName,
 			})

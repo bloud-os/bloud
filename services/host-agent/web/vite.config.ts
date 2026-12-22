@@ -5,7 +5,13 @@ import { defineConfig } from 'vite';
 export default defineConfig({
 	plugins: [sveltekit()],
 	test: {
-		exclude: ['e2e/**', 'node_modules/**']
+		exclude: ['e2e/**', 'node_modules/**'],
+		coverage: {
+			provider: 'v8',
+			include: ['src/**/*.{ts,svelte}'],
+			exclude: ['src/**/__tests__/**', 'src/**/*.test.ts'],
+			reporter: ['text-summary', 'json-summary']
+		}
 	},
 	ssr: {
 		// Fix Vite 6 SSR circular dependency with Svelte 5 stores

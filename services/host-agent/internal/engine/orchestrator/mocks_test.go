@@ -79,6 +79,11 @@ func (m *MockAppStore) SetSSOStrategy(catalogID, strategy string) error {
 	return args.Error(0)
 }
 
+func (m *MockAppStore) SetClearData(name string, clearData bool) error {
+	args := m.Called(name, clearData)
+	return args.Error(0)
+}
+
 func (m *MockAppStore) Uninstall(name string) error {
 	args := m.Called(name)
 	return args.Error(0)
@@ -298,8 +303,8 @@ func (m *MockSSOProvisioner) EnsureForwardAuth(ctx context.Context, appName, dis
 	return args.Error(0)
 }
 
-func (m *MockSSOProvisioner) EnsureNativeOIDC(ctx context.Context, appName, displayName, clientID, clientSecret string, redirectURIs []string, launchURL string, tuning authentik.OIDCTuning) error {
-	args := m.Called(appName, displayName, clientID, clientSecret, redirectURIs, launchURL, tuning)
+func (m *MockSSOProvisioner) EnsureNativeOIDC(ctx context.Context, appName, displayName, clientID, clientSecret, clientType string, redirectURIs []string, launchURL string, tuning authentik.OIDCTuning) error {
+	args := m.Called(appName, displayName, clientID, clientSecret, clientType, redirectURIs, launchURL, tuning)
 	return args.Error(0)
 }
 
@@ -378,6 +383,11 @@ type MockContainerRuntime struct {
 }
 
 func (m *MockContainerRuntime) EnsureNetwork(ctx context.Context, name string) error {
+	args := m.Called(ctx, name)
+	return args.Error(0)
+}
+
+func (m *MockContainerRuntime) RemoveNetwork(ctx context.Context, name string) error {
 	args := m.Called(ctx, name)
 	return args.Error(0)
 }

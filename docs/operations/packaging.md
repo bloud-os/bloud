@@ -67,6 +67,23 @@ the asset upload that followed was the call that started failing.
 curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh
 ```
 
+To install one published version, for a rollback, pin the version:
+
+```bash
+curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh -s -- --version v0.6.0
+```
+
+The installer accepts `vMAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH`. A version
+the releases API does not publish is an error before the download, and the
+installer never falls back to the newest release.
+
+The installer selects the `.deb` that matches the host Debian architecture
+(`dpkg --print-architecture`, or the `uname -m` mapping when `dpkg` is not
+installed) and the release version. When the release carries no `.deb` for the
+host architecture, it prints the architecture, the version, and the available
+`.deb` names, then exits 1 before the download. Published releases currently
+ship `amd64` only.
+
 [`install.sh`](../../install.sh) is deliberately thin: it resolves the newest
 published `.deb` and runs `apt-get install` on it. Everything a fresh install needs on
 disk (the `bloud` user, its subuid ranges, `/var/lib/bloud`, linger, the
@@ -76,7 +93,7 @@ the installer on purpose: `install.sh` is not covered by the packaging tests,
 so any provisioning logic that lived there could drift from the package it
 installs.
 
-Resolving the newest release costs one GitHub API call per install, and the
+Resolving the release costs one GitHub API call per install, and the
 installer makes it unauthenticated on purpose: asking a first-time user for a
 token is a barrier to entry the install path should not have. Anonymous calls
 are capped at 60 per hour per IP, and one call per install sits well inside
@@ -96,21 +113,47 @@ silently picks the wrong release. `jq` would make that a one-liner, and `jq` is
 not installed on a stock Debian box: the same barrier the installer refuses to
 add.
 
-Verification is not a security boundary. The checksum arrives over the same TLS
-origin as the file, so it cannot vouch for provenance, and the `.deb` is
-unsigned. There is no `debsig-verify` or `dpkg-sig` signature in the package,
-so `apt` establishes nothing about where the bytes came from, and immutability
-only prevents tampering after publication. It does not stop a malicious release
-from being published in the first place. Closing that gap means signing the
-package with a key the installer trusts, which is not built yet.
+A checksum is not a security boundary by itself. It arrives over the same TLS
+origin as the file, so it cannot vouch for provenance. The `.deb` is unsigned:
+there is no `debsig-verify` or `dpkg-sig` signature in the package, and
+SecureApt does not verify a standalone `.deb` passed to `apt-get install`. So
+`apt` establishes nothing about where the bytes came from, and immutability only
+prevents tampering after publication.
+
+The control that closes the provenance gap is `install.sh` itself. After the
+checksum check passes, the installer verifies the downloaded `.deb` against the
+GitHub build provenance attestation, pinned to one trust anchor:
+
+```sh
+gh attestation verify bloud_1.2.3_amd64.deb \
+  --repo bloud-os/bloud \
+  --signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml
+```
+
+This requires the `gh` CLI. The `gh` CLI must be signed in to GitHub before
+it can verify an attestation. The installer runs through `sudo`, so the root
+user must sign in. Run `sudo gh auth login`, or set the `GH_TOKEN`
+environment variable. `install.sh` requires `gh` and `sha256sum` before
+the privileged install. A missing `gh`, a missing or mismatched `SHA256SUMS`,
+or a failed attestation check prints a clear message and exits 1 before
+`apt-get` runs. No verification failure reaches the privileged install.
+
+The trust root is GitHub's OIDC identity of the `release-publish.yml`
+workflow, so there is no signing key to store or rotate. See
+[releases.md](releases.md#verifying-a-release) for the keyless identity model.
 
 Each release carries three assets: the `.deb`, `install.sh`, and `SHA256SUMS`,
 and the publish step refuses anything else. The source is the tag the release
 names, in the same repository.
 
-The manual path is the same thing with the download made by hand:
+The manual path installs with `apt` directly and skips the installer's checks,
+so verify the download by hand first:
 
 ```bash
+sha256sum bloud_*.deb   # compare the digest with the SHA256SUMS asset
+gh attestation verify bloud_*.deb \
+  --repo bloud-os/bloud \
+  --signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml
 sudo apt install ./bloud_*.deb
 ```
 

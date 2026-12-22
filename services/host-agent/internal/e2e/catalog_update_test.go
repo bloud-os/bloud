@@ -56,7 +56,14 @@ func fixtureYAML(version, strategy string, containers ...string) string {
 	fmt.Fprintf(&b, "name: %s\ndisplayName: E2E Catalog Fixture\n", fixtureApp)
 	b.WriteString("description: Integration fixture for catalog-update reconciliation\n")
 	b.WriteString("category: media\n")
-	fmt.Fprintf(&b, "version: %s\nport: 9999\nsso:\n  strategy: %s\ncontainers:\n", version, strategy)
+	fmt.Fprintf(&b, "version: %s\nport: 9999\nsso:\n  strategy: %s\n", version, strategy)
+	if strategy == "native-oidc" {
+		// The catalog loader requires sso.callbackPath on a native-oidc app:
+		// the provider registers that path on every base URL, and an empty
+		// path would register the bare origin.
+		b.WriteString("  callbackPath: /cb\n")
+	}
+	b.WriteString("containers:\n")
 	for _, c := range containers {
 		suffix, image := c, "docker.io/alpine:3.20"
 		if at := strings.Index(c, "@"); at >= 0 {

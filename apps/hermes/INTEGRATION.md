@@ -694,6 +694,15 @@ it depends on instead of inheriting one. The pin also puts both halves of the
 decision in the file an operator reads: `mcp_servers` names the namespaces, and
 `tools.tool_search` says how they reach the model.
 
+**The bearer in each entry is delivered to the agent by the harness, not by
+Bloud.** Bloud publishes the bearer into this integration's config file and
+does not expose an API for reading binding secrets back. The harness that
+launches the agent must pass the credential through its own non-redacted
+channel, such as an environment variable, a secret file, or its credential
+store. See [How the harness delivers the bearer to its
+agent](../../docs/features/mcp.md#how-the-harness-delivers-the-bearer-to-its-agent).
+A 401 on a request from inside the agent is a harness delivery problem.
+
 **The pin is adopt-once, the same rule `adoptDefaultModel` follows.** An operator
 who set `tools.tool_search.enabled` keeps that value, including `off`. Bloud adds
 the namespaces; the operator decides how many of them the model pays for. The rule

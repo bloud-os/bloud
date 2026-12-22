@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -43,6 +44,9 @@ type fakeCommandRunner struct {
 	commands   [][]string
 	failExists bool
 	failCreate bool
+	// separated is the result RunSeparated reports. nil means "ran clean".
+	separated ExecResult
+	sepErr    error
 }
 
 func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
@@ -55,6 +59,15 @@ func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) 
 		return []byte("create failed"), errors.New("create failed")
 	}
 	return nil, nil
+}
+
+func (f *fakeCommandRunner) RunSeparated(_ context.Context, name string, args ...string) (ExecResult, error) {
+	command := append([]string{name}, args...)
+	f.commands = append(f.commands, command)
+	if f.sepErr != nil {
+		return ExecResult{}, f.sepErr
+	}
+	return f.separated, nil
 }
 
 func TestClient_Ping(t *testing.T) {
@@ -457,4 +470,131 @@ func TestBuildContainerSpec_StopTimeout(t *testing.T) {
 func TestBuildContainerSpec_OmitsUnsetStopTimeout(t *testing.T) {
 	spec := buildContainerSpec(ContainerConfig{Name: "apps-x", Image: "img"})
 	assert.NotContains(t, spec, "stop_timeout")
+}
+
+// removeNetworkMock builds a handler that answers the two libpod endpoints
+// RemoveNetwork uses, and records which HTTP methods reached it. Verified
+// against a live podman 5.x socket: inspect answers 200 with a `containers`
+// map or 404, and delete answers 200, 404, or 500 while endpoints remain.
+func removeNetworkMock(t *testing.T, inspectStatus int, inspectBody string, deleteStatus int) (http.Handler, *[]string) {
+	t.Helper()
+	var calls []string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/libpod/networks/app-internal":
+			w.WriteHeader(inspectStatus)
+			_, _ = w.Write([]byte(inspectBody))
+		case r.Method == http.MethodDelete && r.URL.Path == "/libpod/networks/app-internal":
+			w.WriteHeader(deleteStatus)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	return handler, &calls
+}
+
+func TestClient_RemoveNetworkRemovesEmptyNetwork(t *testing.T) {
+	handler, calls := removeNetworkMock(t, http.StatusOK, `{"name":"app-internal","containers":{}}`, http.StatusOK)
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	require.NoError(t, client.RemoveNetwork(context.Background(), "app-internal"))
+	assert.Equal(t, []string{
+		"GET /libpod/networks/app-internal",
+		"DELETE /libpod/networks/app-internal",
+	}, *calls)
+}
+
+func TestClient_RemoveNetworkKeepsNetworkWithContainers(t *testing.T) {
+	inspect := `{"name":"app-internal","containers":{"abc123":{"name":"apps-other"}}}`
+	handler, calls := removeNetworkMock(t, http.StatusOK, inspect, http.StatusOK)
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	require.NoError(t, client.RemoveNetwork(context.Background(), "app-internal"),
+		"a network another container still uses is kept, and that is success")
+	assert.Equal(t, []string{"GET /libpod/networks/app-internal"}, *calls,
+		"delete must not run while a container is attached")
+}
+
+func TestClient_RemoveNetworkMissingNetworkIsSuccess(t *testing.T) {
+	handler, calls := removeNetworkMock(t, http.StatusNotFound, "", http.StatusOK)
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	require.NoError(t, client.RemoveNetwork(context.Background(), "app-internal"),
+		"removing a network that is already gone is idempotent")
+	assert.Equal(t, []string{"GET /libpod/networks/app-internal"}, *calls)
+}
+
+func TestClient_RemoveNetworkInspectFailureIsError(t *testing.T) {
+	handler, calls := removeNetworkMock(t, http.StatusInternalServerError, "boom", http.StatusOK)
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	require.ErrorContains(t, client.RemoveNetwork(context.Background(), "app-internal"), "inspect network app-internal")
+	assert.Equal(t, []string{"GET /libpod/networks/app-internal"}, *calls,
+		"an inspect failure keeps the network and never deletes")
+}
+
+func TestClient_RemoveNetworkDeleteFailureIsError(t *testing.T) {
+	handler, _ := removeNetworkMock(t, http.StatusOK, `{"name":"app-internal","containers":{}}`, http.StatusInternalServerError)
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	require.ErrorContains(t, client.RemoveNetwork(context.Background(), "app-internal"), "remove network app-internal")
+}
+
+func TestClient_RemoveNetworkRejectsUnsafeName(t *testing.T) {
+	client := &Client{}
+	require.ErrorContains(t, client.RemoveNetwork(context.Background(), "../apps-net"), "invalid network name")
+}
+
+// TestClient_ExecCapture_SplitsOutputAndExitCode asserts the contract the
+// container service builds on: stdout and stderr stay separate, and a command
+// that ran and exited non-zero is a result with a nil error.
+func TestClient_ExecCapture_SplitsOutputAndExitCode(t *testing.T) {
+	runner := &fakeCommandRunner{
+		separated: ExecResult{Stdout: "out", Stderr: "err", ExitCode: 3},
+	}
+	client := &Client{runner: runner}
+
+	res, err := client.ExecCapture(context.Background(), "apps-x", []string{"sh", "-c", "exit 3"})
+
+	require.NoError(t, err)
+	assert.Equal(t, ExecResult{Stdout: "out", Stderr: "err", ExitCode: 3}, res)
+	assert.Equal(t, [][]string{{"podman", "exec", "apps-x", "sh", "-c", "exit 3"}}, runner.commands)
+}
+
+// TestClient_ExecCapture_StartFailureIsAnError: a command that could not start
+// (socket gone, binary missing) is an error, not a result.
+func TestClient_ExecCapture_StartFailureIsAnError(t *testing.T) {
+	client := &Client{runner: &fakeCommandRunner{sepErr: errors.New("no such file")}}
+
+	_, err := client.ExecCapture(context.Background(), "apps-x", []string{"true"})
+
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "podman exec apps-x")
+}
+
+// TestExecRunnerRunSeparatedCancellationIsAnError: a command killed by context
+// cancellation is an error, not a result with exit code -1.
+func TestExecRunnerRunSeparatedCancellationIsAnError(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+
+	_, err := execRunner{}.RunSeparated(ctx, "sh", "-c", "sleep 5")
+
+	require.ErrorIs(t, err, context.DeadlineExceeded)
 }

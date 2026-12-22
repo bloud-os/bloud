@@ -13,11 +13,12 @@
 	import { syncGraph } from '$lib/timeline/graphSync';
 	import { theme } from '$lib/theme.svelte';
 	import type { DeveloperGraph } from '$lib/clients/developerClient';
-	import { graphView, select, startGraphPoll, stopGraphPoll } from '$lib/store';
+	import { graphView, isAdmin, select, startGraphPoll, stopGraphPoll } from '$lib/store';
 	import AppNode from '$lib/graph/AppNode.svelte';
 	import AppBox from '$lib/graph/AppBox.svelte';
 	import AppGroup from '$lib/graph/AppGroup.svelte';
 	import ContainerNode from '$lib/graph/ContainerNode.svelte';
+	import AppTerminal from '$lib/components/AppTerminal.svelte';
 
 	import '@xyflow/svelte/dist/style.css';
 
@@ -88,6 +89,27 @@
 		return () => stopGraphPoll();
 	});
 
+	// The terminal panel is an admin surface: the picker offers the user apps
+	// that own at least one container, read from the graph this page already
+	// polls. System apps stay on the diagram, but the picker hides them. A
+	// non-admin never sees the toggle or the panel.
+	const admin = select(isAdmin);
+
+	let terminalOpen = $state(false);
+
+	const appsWithContainers = $derived.by(() => {
+		const graph = payload;
+		if (!graph) return [];
+		const owners = new Set(
+			graph.nodes
+				.filter((node) => node.nodeType === 'container' && node.parentId)
+				.map((node) => node.parentId as string)
+		);
+		return graph.nodes
+			.filter((node) => node.nodeType === 'app' && !node.isSystem && owners.has(node.id))
+			.map((node) => ({ catalog_id: node.id, display_name: node.displayName }));
+	});
+
 </script>
 
 <svelte:head>
@@ -135,6 +157,20 @@
 		<div class="canvas-error" role="status">
 			{error}{#if view.current.stale} (showing the last good read){/if}
 		</div>
+	{/if}
+
+	{#if admin.current}
+		<button class="terminal-toggle" type="button" onclick={() => (terminalOpen = !terminalOpen)}>
+			{terminalOpen ? 'Close terminal' : 'Terminal'}
+		</button>
+
+		{#if terminalOpen}
+			<!-- The drawer is an overlay: the graph stays mounted underneath, so the
+			     panel never removes the diagram it sits next to. -->
+			<aside class="terminal-drawer" aria-label="App terminal">
+				<AppTerminal apps={appsWithContainers} />
+			</aside>
+		{/if}
 	{/if}
 </div>
 
@@ -201,5 +237,39 @@
 		border: 1px solid color-mix(in srgb, var(--color-error) 35%, transparent);
 		border-radius: var(--radius-md, 8px);
 		pointer-events: none;
+	}
+
+	/* The toggle and the drawer are the terminal's way in. They sit over the
+	   canvas like the zoom controls do, and the drawer covers the right edge
+	   of the graph without unmounting it. */
+	.terminal-toggle {
+		position: absolute;
+		top: var(--space-md, 16px);
+		right: var(--space-md, 16px);
+		z-index: 10;
+		padding: var(--space-xs, 4px) var(--space-md, 16px);
+		font-size: 0.875rem;
+		border: none;
+		border-radius: 6px;
+		background: color-mix(in srgb, var(--color-bg-elevated, #fff) 88%, transparent);
+		color: var(--color-text-secondary, #57534e);
+		cursor: pointer;
+	}
+
+	.terminal-toggle:hover {
+		background: var(--color-bg-elevated, #fff);
+		color: var(--color-text, #1c1917);
+	}
+
+	.terminal-drawer {
+		position: absolute;
+		top: 0;
+		right: 0;
+		bottom: 0;
+		z-index: 9;
+		width: min(560px, 100%);
+		background: var(--color-bg-elevated, #fff);
+		border-left: 1px solid var(--color-border);
+		box-shadow: -8px 0 24px color-mix(in srgb, #000 12%, transparent);
 	}
 </style>

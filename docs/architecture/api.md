@@ -48,12 +48,32 @@
 - Admin: `POST /api/apps/refresh-catalog`, `GET /api/system/rebuild/stream`,
   settings (incl. `GET/PUT /api/settings/public-url`: the address setting, and
   `GET/PUT /api/settings/timezone`: the instance clock every user-app container
-  gets as `TZ`), and the user-management router.
+  gets as `TZ`), `GET/PUT /api/settings/mcp-write-enabled`: the row that opens
+  the MCP write tools, and the user-management router.
 - A settings `PUT` answers **200 with the stored value**, not 202 with an intent id
   (invariant 1). The write is done when the response lands; applying it is the pass's
   job, and the response echoes the canonical value so the caller can compare without
   a second parser. A `PUT` that cannot store the value answers 400 with what is wrong
   with it, and writes nothing.
+
+## The dashboard OIDC client
+
+The dashboard signs in with the authorization code flow, PKCE (S256), and a nonce.
+`/auth/login` sends `code_challenge` and `nonce`, and holds the verifier and the nonce
+under the state for one callback. The callback validates the ID token claims (`iss`,
+`aud`, `exp`, `iat`, `nonce`, and `azp` when the provider sends it) before it reads the
+userinfo and opens a session. A replayed state finds no pending entry and is refused.
+
+The token endpoint authenticates the dashboard client with `client_secret_basic`:
+the credentials travel in the `Authorization` header, and the form body carries none.
+This is the method RFC 9700 prefers, and Authentik accepts it. A public client, an app
+that declares `sso.clientType: public`, is provisioned without a secret and identifies
+itself with `client_id` in the body.
+
+The session and state cookies carry `Secure` only when the configured address is https,
+and every clear repeats the attributes of the set. The cookie names carry no `__Host-`
+prefix: a plain-http instance must keep signing visitors in, and a browser drops a
+`__Host-` cookie on plain http.
 
 ## Clients are adapters
 

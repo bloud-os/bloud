@@ -13,13 +13,13 @@ import type { CommandResult } from '../runner';
 
 export interface AppActions {
 	install(name: string): Promise<CommandResult<App>>;
-	uninstall(name: string): Promise<CommandResult<IntentResponse>>;
+	uninstall(name: string, clearData: boolean): Promise<CommandResult<IntentResponse>>;
 	rename(name: string, displayName: string): Promise<CommandResult<IntentResponse>>;
 }
 
 const ACTIONS: AppActions = {
 	install: (name) => commands.installApp(name),
-	uninstall: (name) => commands.uninstallApp(name),
+	uninstall: (name, clearData) => commands.uninstallApp(name, clearData),
 	rename: (name, displayName) => commands.renameApp(name, displayName)
 };
 

@@ -4,6 +4,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -21,6 +23,13 @@ type publicURLResponse struct {
 
 func (m *settingsModule) currentPublicURL() publicURLResponse {
 	return publicURLResponse{URL: m.liveHostSet().PrimaryBaseURL()}
+}
+
+// CurrentAddress returns the live public URL, the same read the address
+// handler serves. The MCP control-plane tool calls it, so both surfaces
+// report one address.
+func (m *settingsModule) CurrentAddress() string {
+	return m.currentPublicURL().URL
 }
 
 // liveHostSet returns the live address state, or the default address when the
@@ -69,30 +78,46 @@ func (m *settingsModule) SetPublicURLHandler() http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		public, err := hostset.ParsePublicURL(req.URL)
+		origin, err := m.SetPublicURL(req.URL)
 		if err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
+			switch {
+			case errors.Is(err, errSettingsUnavailable):
+				respondError(w, http.StatusServiceUnavailable, err.Error())
+			case errors.Is(err, errSettingStoreFailed):
+				respondError(w, http.StatusInternalServerError, "could not store the address")
+			default:
+				respondError(w, http.StatusBadRequest, err.Error())
+			}
 			return
 		}
-		// Checked before the write: a stored address nothing will apply is worse
-		// than a refused save, because the UI then reports a setting that is not
-		// in force.
-		if m.orch == nil || m.settingsStore == nil {
-			respondError(w, http.StatusServiceUnavailable, "settings cannot be applied right now")
-			return
-		}
-		if err := m.settingsStore.Set(store.SettingPublicURL, public.Origin()); err != nil {
-			m.logger.Error("failed to store the public url", "error", err)
-			respondError(w, http.StatusInternalServerError, "could not store the address")
-			return
-		}
-		requestConvergence(m.orch)
 
 		// The canonical origin comes back so the caller can compare what it typed
 		// against what is stored without re-implementing the parser. It reports
 		// "saved": the apps reach the new address when the pass finishes.
-		respondJSON(w, http.StatusOK, map[string]string{"url": public.Origin()})
+		respondJSON(w, http.StatusOK, map[string]string{"url": origin})
 	}
+}
+
+// SetPublicURL validates the address, stores it, and asks for a convergence
+// pass. It returns the canonical stored origin. The MCP set-setting tool
+// calls it, so the dashboard and MCP write the row the same way.
+func (m *settingsModule) SetPublicURL(raw string) (string, error) {
+	public, err := hostset.ParsePublicURL(raw)
+	if err != nil {
+		return "", err
+	}
+	// Checked before the write: a stored address nothing will apply is worse
+	// than a refused save, because the UI then reports a setting that is not
+	// in force.
+	if m.orch == nil || m.settingsStore == nil {
+		return "", errSettingsUnavailable
+	}
+	if err := m.settingsStore.Set(store.SettingPublicURL, public.Origin()); err != nil {
+		m.logger.Error("failed to store the public url", "error", err)
+		return "", fmt.Errorf("%w: %w", errSettingStoreFailed, err)
+	}
+	requestConvergence(m.orch)
+	return public.Origin(), nil
 }
 
 // ---- Setup Wizard ----

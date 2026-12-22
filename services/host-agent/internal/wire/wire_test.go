@@ -47,6 +47,11 @@ func (r *recordingRuntime) Remove(_ context.Context, name string) error {
 	return nil
 }
 
+func (r *recordingRuntime) RemoveNetwork(_ context.Context, name string) error {
+	r.calls = append(r.calls, "RemoveNetwork:"+name)
+	return nil
+}
+
 func (r *recordingRuntime) Inspect(_ context.Context, name string) (containerruntime.State, error) {
 	r.calls = append(r.calls, "Inspect:"+name)
 	return containerruntime.State{}, nil

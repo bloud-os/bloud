@@ -18,9 +18,11 @@ import (
 	"github.com/bloud-os/bloud/pkg/authentik"
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
+	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
 	"github.com/bloud-os/bloud/services/host-agent/internal/netutil"
 	"github.com/bloud-os/bloud/services/host-agent/internal/podman"
 	"github.com/bloud-os/bloud/services/host-agent/internal/sso"
@@ -41,8 +43,16 @@ type routerOptions struct {
 	prefsStore    store.PreferencesStoreInterface
 	sessionStore  store.SessionStoreInterface
 	externalApps  store.ExternalAppStoreInterface
-	orch          any // any orchestratorCaller implementation
-	authConfig    *AuthRef
+	// containers substitutes the container service the chat log tool and the
+	// terminal sessions read through. Tests hand over a fake; production
+	// builds the podman-backed default.
+	containers containersvc.Service
+	// terminalIdleTimeout overrides the terminal session idle timeout. It
+	// exists so a test can use a short duration; production keeps the
+	// default.
+	terminalIdleTimeout time.Duration
+	orch                any // any orchestratorCaller implementation
+	authConfig          *AuthRef
 }
 
 // routerDeps bundles every store, client, and collaborator that NewRouter's
@@ -64,6 +74,11 @@ type routerDeps struct {
 	secrets       configurator.AppSecretsProvider
 	settingsStore store.SettingsStoreInterface
 	chatStore     store.ChatStoreInterface
+	// containers serves the chat log tool and the terminal sessions.
+	containers containersvc.Service
+	// terminalIdleTimeout carries the router option of the same name into
+	// the module build; zero keeps the module default.
+	terminalIdleTimeout time.Duration
 }
 
 func buildRouterDeps(
@@ -75,6 +90,14 @@ func buildRouterDeps(
 	d := &routerDeps{}
 	buildStoreDeps(d, db, cfg, options, logger)
 	buildAuthDeps(d, cfg, logger, options)
+	// The container service is the one dependency that is not a store: it
+	// comes from the router options when a test supplies it, and from the
+	// podman socket otherwise. Nil when the socket is absent.
+	d.containers = options.containers
+	if d.containers == nil {
+		d.containers = defaultContainerService()
+	}
+	d.terminalIdleTimeout = options.terminalIdleTimeout
 	return d
 }
 
@@ -251,9 +274,13 @@ type routerModules struct {
 	// against the instance's inference endpoint. It is read-only in this
 	// version, and it reads the endpoint pool, the app store, and the catalog.
 	chat *chatModule
+	// terminal is the admin-only exec session manager: one WebSocket
+	// session per request against a running app container.
+	terminal *terminalModule
 	// mcp is the Bloud-native MCP endpoint on host-agent's own listener, gated
-	// on the bearer the bloud-mcp app publishes. It is read-only in this
-	// version, and it reads the catalog, the app store, and the endpoint pool.
+	// on the bearer the bloud-mcp app publishes. It serves the read tools and
+	// the write tools, and the write tools refuse until the mcp_write_enabled
+	// settings row is on.
 	mcp *mcpModule
 
 	requestTimeout func(http.Handler) http.Handler
@@ -275,6 +302,18 @@ func imageSizer(c *podman.Client) func(ctx context.Context, image string) (int64
 		}
 		return size, found
 	}
+}
+
+// defaultContainerService builds the container service the chat log tool
+// and the terminal sessions read through. Nil when the podman socket is
+// absent: the log tool then reports that logs are unavailable, and the
+// terminal route reports that the container runtime is unavailable.
+func defaultContainerService() containersvc.Service {
+	client, err := podman.NewClient()
+	if err != nil {
+		return nil
+	}
+	return containersvc.NewPodman(client)
 }
 
 // buildRouterModules constructs every domain module from the resolved
@@ -331,19 +370,18 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// so the graph reads the same live host set the address setting writes.
 	systemMod.SetHostSet(cfg.Hosts)
 
-	// The chat module reads container logs through the podman socket.
-	chatLogs, _ := podman.NewClient()
+	// The container service serves the chat log tool and the terminal
+	// sessions; the default was resolved in buildRouterDeps.
 
-	return &routerModules{
+	mods := &routerModules{
 		apps: appsMod,
 		auth: NewAuthModule(deps.authentik, deps.authRef, deps.prefsStore, deps.sessionStore,
 			logger, cfg.Port, cfg.Hosts),
 		home: homeMod,
 		// The SSE snapshot is the same payload the home route serves, so the
 		// events module reads the home module rather than a second builder.
-		events: NewEventsModule(deps.eventsBus, homeMod.GetLayout, logger),
-		settings: NewSettingsModule(deps.prefsStore, deps.sessionStore, deps.authentik,
-			deps.orchCaller, deps.authRef, cfg.Hosts, cfg.Settings, cfg.Timezone, cfg.Port, logger),
+		events:   NewEventsModule(deps.eventsBus, homeMod.GetLayout, logger),
+		settings: NewSettingsModule(deps.prefsStore, deps.sessionStore, deps.authentik, deps.orchCaller, deps.authRef, cfg.Hosts, cfg.Settings, cfg.Timezone, cfg.Port, deps.appStore, deps.catalogCache, logger),
 		ai: &aiSettingsModule{
 			ai:       endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
 			secrets:  deps.secrets,
@@ -356,12 +394,12 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		system:   systemMod,
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
-			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatLogs, logger),
-		mcp: newMCPModule(deps, cfg),
+			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, deps.containers, logger),
+		terminal: buildTerminalModule(deps, logger),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,
-		authMiddleware: authMiddlewareFn(deps.sessionStore, logger, cfg.TrustedLocalNets, cfg.APIToken),
+		authMiddleware: authMiddlewareFn(deps.sessionStore, logger, cfg.TrustedLocalNets, cfg.APIToken, cfg.Hosts),
 		// No global request timeout on the router: SSE streams must outlive a
 		// single request. Non-streaming routes opt in explicitly via With().
 		requestTimeout: middleware.Timeout(60 * time.Second),
@@ -370,6 +408,9 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		// target; a healthy reply lands in seconds.
 		chatTimeout: middleware.Timeout(5 * time.Minute),
 	}
+	// The MCP module is built last: it reads through the finished set.
+	mods.mcp = newMCPModule(deps, cfg, mods)
+	return mods
 }
 
 // applyRouterMiddleware installs the shared middleware stack.
@@ -453,6 +494,12 @@ func (m *routerModules) registerRoutes(r chi.Router) {
 		NewSettingsRouter(m.settings, admin)
 		RegisterAIRoutes(m.ai, admin)
 		m.external.Register(admin)
+
+		// The terminal session is a long-lived WebSocket stream, so it sits on
+		// its own chain: authenticated and admin-only, but without the request
+		// timeout, the same way the SSE streams above skip it.
+		term := api.With(m.authMiddleware, adminMiddlewareFn)
+		m.terminal.Register(term)
 
 		// Client credentials: reveal and rotate for credentials a provider
 		// declares under `clientAccess`. Admin-only, because the reveal
@@ -609,7 +656,7 @@ func rebuildStreamHandler() http.HandlerFunc {
 //     the token path and lock users out.
 //   - An empty configured token disables the position path entirely (fail
 //     closed) rather than authenticating everything.
-func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Logger, trustedNets []string, apiToken string) func(http.Handler) http.Handler {
+func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Logger, trustedNets []string, apiToken string, hosts *hostset.Resolver) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if tokenGrantsAdmin(r, trustedNets, apiToken) {
@@ -633,20 +680,21 @@ func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Log
 			}
 
 			if session == nil {
-				http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
 				return
 			}
 
 			if time.Now().After(session.ExpiresAt) {
 				_ = sessionStore.Delete(session.ID)
+				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
 				return
 			}
 
 			if session.Role == "" {
 				_ = sessionStore.Delete(session.ID)
-				http.SetCookie(w, &http.Cookie{Name: sessionCookieName, Value: "", Path: "/", MaxAge: -1, HttpOnly: true})
+				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
 				return
 			}

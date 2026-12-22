@@ -275,8 +275,8 @@
 	}
 
 	// Modal actions
-	async function doUninstall(appName: string) {
-		const result = await appActions.uninstall(appName);
+	async function doUninstall(appName: string, clearData: boolean) {
+		const result = await appActions.uninstall(appName, clearData);
 		if (!result.ok) console.error('Uninstall failed:', result.error);
 	}
 

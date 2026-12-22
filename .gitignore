@@ -14,6 +14,7 @@ mise.toml
 build/
 dist/
 .svelte-kit/
+coverage/
 
 # Go
 *.exe

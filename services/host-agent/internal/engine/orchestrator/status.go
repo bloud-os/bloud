@@ -13,10 +13,35 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
 
+// statusWrite is one buffered app-store write a lifecycle graph transition
+// asked for. The graph callback runs on whichever goroutine moved the node, so
+// it only records the write here; the convergence loop applies the buffer on
+// its own goroutine. See flushStatusWrites.
+type statusWrite struct {
+	appID string
+	// status is the app status to store; empty means the write only completes
+	// an operation row.
+	status store.AppStatus
+	// lastErr is the failure text an ERROR write stores; clearErr says a
+	// successful write erases the stored error instead.
+	lastErr  string
+	clearErr bool
+	// opNode names the graph node whose drive row this write completes; empty
+	// touches no operation row.
+	opNode string
+}
+
 // setupStatusSync registers a graph event handler that keeps the app store's
 // status field in sync with lifecycle graph transitions. This is the single
-// authoritative path from graph state → DB status; no caller needs to call
+// authoritative path from graph state to DB status; no caller needs to call
 // appStore.UpdateStatus for lifecycle-driven transitions.
+//
+// The handler never writes the store itself: it runs on whichever goroutine
+// moved the node (a level worker, the drain, the promotion loop), and a
+// handler-goroutine write would race the pass that owns the rows. It buffers
+// the writes instead, and the loop applies them at the end of every pass
+// (flushStatusWrites), which keeps the single-writer rule structural instead
+// of a convention.
 func (o *Orchestrator) setupStatusSync() {
 	if o.appStore == nil {
 		return
@@ -27,12 +52,9 @@ func (o *Orchestrator) setupStatusSync() {
 			// Single-container node: direct status mapping.
 			switch node.ActualStatus {
 			case graph.StatusRunning:
-				_ = o.appStore.UpdateStatus(appID, store.AppStatusRunning)
-				_ = o.appStore.SetLastError(appID, "")
-				o.recordOpComplete(appID, node.ID)
+				o.bufferStatusWrites(statusWrite{appID: appID, status: store.AppStatusRunning, clearErr: true, opNode: node.ID})
 			case graph.StatusError:
-				_ = o.appStore.UpdateStatus(appID, store.AppStatusError)
-				_ = o.appStore.SetLastError(appID, node.Error)
+				o.bufferStatusWrites(statusWrite{appID: appID, status: store.AppStatusError, lastErr: node.Error})
 			}
 			return
 		}
@@ -40,19 +62,63 @@ func (o *Orchestrator) setupStatusSync() {
 		// Error fires immediately on any container; running only when all are up.
 		switch node.ActualStatus {
 		case graph.StatusError:
-			_ = o.appStore.UpdateStatus(appID, store.AppStatusError)
-			_ = o.appStore.SetLastError(appID, node.Error)
+			o.bufferStatusWrites(statusWrite{appID: appID, status: store.AppStatusError, lastErr: node.Error})
 		case graph.StatusRunning:
 			// The node reached RUNNING, so this node's own drive row is
 			// done. Whether the app as a whole is Running is the separate,
 			// aggregated question on the next line.
-			o.recordOpComplete(appID, node.ID)
+			write := statusWrite{appID: appID, opNode: node.ID}
 			if o.allContainersRunning(appID) {
-				_ = o.appStore.UpdateStatus(appID, store.AppStatusRunning)
-				_ = o.appStore.SetLastError(appID, "")
+				write.status = store.AppStatusRunning
+				write.clearErr = true
 			}
+			o.bufferStatusWrites(write)
 		}
 	})
+}
+
+// bufferStatusWrites appends writes to the pass-owned buffer. The graph
+// callback fires from worker goroutines, so the buffer is mutex-guarded; the
+// loop drains it single-goroutine at the end of a pass.
+func (o *Orchestrator) bufferStatusWrites(writes ...statusWrite) {
+	o.pendingMu.Lock()
+	defer o.pendingMu.Unlock()
+	o.pendingStatusWrites = append(o.pendingStatusWrites, writes...)
+}
+
+// flushStatusWrites applies the buffered app-row writes. It is the
+// loop-owned half of the status projection: Reconcile calls it on the
+// convergence goroutine after the promotion events have been buffered, so
+// every lifecycle status write lands on the single writer, in event order.
+func (o *Orchestrator) flushStatusWrites() {
+	if o.appStore == nil {
+		return
+	}
+	o.pendingMu.Lock()
+	writes := o.pendingStatusWrites
+	o.pendingStatusWrites = nil
+	o.pendingMu.Unlock()
+
+	for _, w := range writes {
+		if w.status != "" {
+			if err := o.appStore.UpdateStatus(w.appID, w.status); err != nil {
+				o.logger.Warn("status projection: failed to update app status", "app", w.appID, "error", err)
+			}
+			switch {
+			case w.clearErr:
+				if err := o.appStore.SetLastError(w.appID, ""); err != nil {
+					o.logger.Warn("status projection: failed to clear app error", "app", w.appID, "error", err)
+				}
+			case w.status == store.AppStatusError:
+				if err := o.appStore.SetLastError(w.appID, w.lastErr); err != nil {
+					o.logger.Warn("status projection: failed to record app error", "app", w.appID, "error", err)
+				}
+			}
+		}
+		if w.opNode != "" {
+			o.recordOpComplete(w.appID, w.opNode)
+		}
+	}
 }
 
 // setupNodeEvents broadcasts lifecycle node transitions on the event bus so

@@ -187,8 +187,10 @@ so a half-finished release stops the next one instead of hiding it.
 
 ### The package architecture is amd64
 
-`install.sh` takes the first `.deb` asset of the newest release. It matches no
-architecture, so one build serves every machine, and a home server is x86_64.
+Published releases carry one `linux/amd64` `.deb`. `install.sh` selects the
+asset by the host Debian architecture and fails clearly when the release has no
+`.deb` for it, so a second architecture needs no installer change. A home
+server is x86_64, and one build serves every machine.
 
 `./bloud release publish` therefore builds `linux/amd64` by default, whatever
 the machine that runs it is, and `release check` refuses any other
@@ -204,9 +206,9 @@ an input to the release: an arm64 build published from an arm64 laptop is a
 package `apt` refuses on every machine a user has. Passing `--arch` is for a
 local `./bloud package` run, not for a publish.
 
-The open fix removes the constraint instead of guarding it: publish both
-architectures, list both in `SHA256SUMS`, and let `install.sh` choose with
-`dpkg --print-architecture`. Item 3 of
+The installer side of that fix is already in place: `install.sh` chooses the
+asset with `dpkg --print-architecture`. What remains is publishing both
+architectures. Item 3 of
 [the 2026-10-28 review](../reviews/2026-10-28-release-publish.md) files it.
 
 `collect` fails, and changes nothing, when:
@@ -300,8 +302,18 @@ object code can get the corresponding source. The source is public, so a publish
 Every release stays immutable, because the repository has GitHub's release
 immutability setting enabled. See
 [packaging.md](packaging.md#why-there-is-no-rolling-asset) for what that rules
-out, and for how [`install.sh`](../../install.sh) resolves the newest release at
-install time.
+out, and for how [`install.sh`](../../install.sh) resolves the newest or a
+pinned release at install time.
+
+To install one published version, for a rollback, pin the version:
+
+```bash
+curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh -s -- --version v0.6.0
+```
+
+The installer accepts `vMAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH`. A version
+the releases API does not publish is an error before the download, and the
+installer never falls back to the newest release.
 
 **A version number is spent the moment it publishes, and deleting the release
 does not give it back.** GitHub reserves the tag name of every release
@@ -317,6 +329,33 @@ succeeds. So publish, delete, and re-publish is not a recovery path: a wrong
 artifact forces the next version number. That is what a wrong architecture cost
 on 2026-10-28, and it is why the gate refuses one instead of warning. See
 [the review](../reviews/2026-10-28-release-publish.md).
+
+### Verifying a release
+
+Every published `.deb` and `SHA256SUMS` carries a GitHub build provenance
+attestation. The `release-publish.yml` workflow creates it with
+`actions/attest-build-provenance`, and the trust root is GitHub's OIDC
+identity of that workflow. The model is keyless: there is no signing key to
+store, publish, or rotate, and no key to leak.
+
+`install.sh` pins that identity when it verifies a download, after the
+`SHA256SUMS` check passes and before `apt-get` runs:
+
+```sh
+gh attestation verify bloud_1.2.3_amd64.deb \
+  --repo bloud-os/bloud \
+  --signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml
+```
+
+The same command verifies a release by hand against a downloaded `.deb`. A
+failed check stops the install with a clear message; no verification failure
+reaches `apt-get`. See
+[packaging.md](packaging.md#integrity) for the full installer behavior.
+
+Rotation applies to the pinned identity, not to a key. Moving the attestation
+to another workflow path, or to another repository, means updating the pinned
+verification identity in `install.sh` and in the docs together, in one change.
+An installer that still pins the old identity refuses every new release.
 
 ## The checks, and where each one runs
 

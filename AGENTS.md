@@ -107,8 +107,8 @@ relationships working.
 | root `package.json` | npm workspaces + turbo; husky `pre-commit` runs staged-file hygiene, `pre-push` runs lint + tests (see "Validation & testing"). |
 
 Go modules are linked by `replace` directives (host-agent ↔ apps, host-agent ↔ pkg, apps ↔ pkg). CI: GitHub Actions
-(`.github/`), Go 1.25 / Node 22. The gate is local: `./bloud validate --tier pr` runs every check those
-workflows ran. Releases are cut on GitHub too: the **Cut release** workflow cuts a
+(`.github/`), Go 1.25 / Node 22. The gate runs in CI; `./bloud validate --tier pr` reproduces it locally.
+Releases are cut on GitHub too: the **Cut release** workflow cuts a
 release section onto a branch, and merging the pull request for it tags and publishes
 the release, because a ruleset will not let a workflow commit to `main` any other
 way (see
@@ -116,10 +116,13 @@ way (see
 [`github.com/bloud-os/bloud`](https://github.com/bloud-os/bloud).
 
 **The published `.deb` is `linux/amd64`, whatever machine runs the publish.**
-`install.sh` takes the first `.deb` of the newest release and matches no
-architecture, so one build serves every machine, and a home server is x86_64.
-The release command defaults to `amd64` and refuses any other architecture;
-`--arch` is for a local `./bloud package`, never for a publish. See
+`install.sh` resolves the newest release, or the one `--version` pins, and
+selects the `.deb` that matches the host Debian architecture. It refuses the
+install when the release has no `.deb` for that architecture. Published
+releases carry `amd64` only, so one build serves every machine, and a home
+server is x86_64. The release command defaults to `amd64` and refuses any
+other architecture; `--arch` is for a local `./bloud package`, never for a
+publish. See
 [docs/operations/releases.md](docs/operations/releases.md#the-package-architecture-is-amd64).
 
 ## Toolchain & first-time setup
@@ -372,18 +375,24 @@ once you hand-write a section you must name the version
 
 [`validation.yaml`](validation.yaml) is the single source of truth for what to run,
 and [`docs/guides/validation.md`](docs/guides/validation.md) is the full guide:
-each tier, how to run one suite directly, the two ratchets, the license-header
-rule, and the chmod tolerance.
+each tier, how to run one suite directly, the ratchets (file length, comment
+length, and unit coverage), the license-header rule, and the chmod tolerance.
 
 | Tier | Command | What it is |
 |---|---|---|
-| `fast` (~30s) | `./bloud validate --tier fast` | Every whole-tree check: Go tests and lint, web vitest and `svelte-check`, prose, links, pins, ratchets, guards |
+| `fast` (~30s) | `./bloud validate --tier fast` | Every whole-tree check: Go tests and lint, web and harness unit tests, coverage floors, `svelte-check`, prose, links, pins, ratchets, guards |
 | `changed` (default) | `./bloud validate` | The subset the `git diff` triggers, inferred from `inference.paths` globs. The `pr` tier runs this one with the merge base as the diff base |
 | `integration` | `./bloud validate --tier integration` | Builds and deploys to the runtime, then installs apps through the real API |
 | `pr` (the gate) | `./bloud validate --tier pr` | fast + integration + the e2e legs the change selects + the lifecycle journey. About 90 minutes for a change that selects every leg |
 
-**The gate is `./bloud validate --tier pr`, run once before you open a pull
-request.** The husky hooks are a hygiene layer, not the gate: `pre-commit` checks
+**Run the `fast` tier locally for quick feedback. CI runs the integration, e2e,
+and full `pr` legs, each on a throwaway runner with a fresh runtime, and the app
+groups run in parallel, so it is faster and cleaner than a local reproduction.**
+The `pr` tier (`./bloud validate --tier pr`) reproduces the whole gate in one
+local command, but a full run takes about 90 minutes, so run it only when you
+need a local full-gate reproduction. Automated deliveries run the `fast` tier
+locally and let CI run integration and e2e.
+The husky hooks are a hygiene layer, not the gate: `pre-commit` checks
 staged files (1-2s) and `pre-push` checks the pushed range (5-25s). A hook nobody
 can bypass is a hook people disable globally, so `--no-verify` costs you seconds of
 feedback, not correctness.
@@ -854,9 +863,11 @@ per-slice plan for it. Closed items move to
 [`docs/reviews/`](docs/reviews/) holds every dated review, oldest first.
 
 Two open P1s, both from the resource-lifecycle review: nothing in the product can
-remove a container image, so the store grows on every catalog bump, and no surface
-can reclaim the data an uninstalled app leaves behind. Read the ledger before you
-add a third.
+remove a container image, so the store grows on every catalog bump. The data half
+now has a surface: the uninstall dialog offers a delete-data choice that the
+orchestrator honours for container and container-less apps alike (ledger item 54
+is partly closed), but data a keep-data uninstall leaves behind still has no
+reclaim surface. Read the ledger before you add a third.
 
 ## Environment conventions (by design)
 

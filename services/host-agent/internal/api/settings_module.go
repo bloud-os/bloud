@@ -6,8 +6,10 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"sort"
 
 	"github.com/bloud-os/bloud/pkg/authentik"
+	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/bloud-os/bloud/services/host-agent/internal/timezone"
@@ -45,6 +47,11 @@ type settingsModule struct {
 	// tell a browser origin apart from an automation origin; see
 	// adoptFirstRunHost.
 	selfPort int
+	// appStore and catalog answer the system-app readiness question behind
+	// GET /api/setup/status: which catalog system apps are not RUNNING yet.
+	// Both are the same shared instances the orchestrator writes.
+	appStore store.AppStoreInterface
+	catalog  catalog.CacheInterface
 	logger   *slog.Logger
 }
 
@@ -58,6 +65,8 @@ func NewSettingsModule(
 	settingsStore store.SettingsStoreInterface,
 	timezoneState *timezone.Resolver,
 	selfPort int,
+	appStore store.AppStoreInterface,
+	catalogCache catalog.CacheInterface,
 	logger *slog.Logger,
 ) *settingsModule {
 	return &settingsModule{
@@ -70,8 +79,37 @@ func NewSettingsModule(
 		settingsStore:   settingsStore,
 		timezone:        timezoneState,
 		selfPort:        selfPort,
+		appStore:        appStore,
+		catalog:         catalogCache,
 		logger:          logger,
 	}
+}
+
+// systemAppsNotReady names the catalog system apps whose store row is missing
+// or is not RUNNING, sorted for a stable response. An unknown row counts as
+// not ready: a system app the first pass never recorded has not converged.
+// With no store or no catalog the question has no subject, and the answer is
+// an empty list.
+func systemAppsNotReady(appStore store.AppStoreInterface, cat catalog.CacheInterface) []string {
+	if appStore == nil || cat == nil {
+		return nil
+	}
+	all, err := cat.GetAll()
+	if err != nil {
+		return nil
+	}
+	var notReady []string
+	for _, app := range all {
+		if app == nil || !app.IsSystem {
+			continue
+		}
+		row, err := appStore.GetByCatalogID(app.CatalogID)
+		if err != nil || row == nil || row.Status != store.AppStatusRunning {
+			notReady = append(notReady, app.CatalogID)
+		}
+	}
+	sort.Strings(notReady)
+	return notReady
 }
 
 // ---- Setup ----
@@ -91,10 +129,13 @@ func (m *settingsModule) SetupStatusHandler() http.HandlerFunc {
 
 		authentikReady := m.authentikClientIsAvailable(r.Context(), m.authentikClient)
 
+		notReady := systemAppsNotReady(m.appStore, m.catalog)
 		respondJSON(w, http.StatusOK, SetupStatusResponse{
-			SetupRequired:  !hasUsers,
-			AuthentikReady: authentikReady,
-			AuthReady:      m.authConfig.Get() != nil,
+			SetupRequired:      !hasUsers,
+			AuthentikReady:     authentikReady,
+			AuthReady:          m.authConfig.Get() != nil,
+			SystemReady:        len(notReady) == 0,
+			SystemAppsNotReady: notReady,
 		})
 	}
 }
@@ -137,6 +178,9 @@ func NewSettingsRouter(mod *settingsModule, r chi.Router) {
 	r.Get("/settings/timezone", mod.GetTimezoneHandler())
 	r.Put("/settings/timezone", mod.SetTimezoneHandler())
 
+	r.Get("/settings/mcp-write-enabled", mod.GetMCPWriteEnabledHandler())
+	r.Put("/settings/mcp-write-enabled", mod.SetMCPWriteEnabledHandler())
+
 	r.Get("/admin/users", mod.ListUsersHandler())
 	r.Post("/admin/users", mod.CreateManagedUserHandler())
 	r.Delete("/admin/users/{username}", mod.DeleteManagedUserHandler())
@@ -148,4 +192,13 @@ type SetupStatusResponse struct {
 	SetupRequired  bool `json:"setupRequired"`
 	AuthentikReady bool `json:"authentikReady"`
 	AuthReady      bool `json:"authReady"`
+	// SystemReady reports that every catalog system app is RUNNING. The
+	// bootstrap gate opens when the first convergence pass returns, which is
+	// not the same fact: a pass that finished with a system app in ERROR opens
+	// the gate too. This field carries the app-level truth, so a client can
+	// tell a live control plane from a failed bootstrap.
+	SystemReady bool `json:"systemReady"`
+	// SystemAppsNotReady names the system apps that are not RUNNING. Empty
+	// when SystemReady is true.
+	SystemAppsNotReady []string `json:"systemAppsNotReady,omitempty"`
 }

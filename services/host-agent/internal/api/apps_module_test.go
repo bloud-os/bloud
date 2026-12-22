@@ -34,15 +34,13 @@ func addAppToCache(cache *FakeCatalogCache, app *catalog.App) {
 
 // FakeOrchestrator collects submitted intents for testing.
 //
-// When appStore is set, Submit emulates the real orchestrator's
-// record-at-enqueue behavior: an install intent upserts the app row
-// (status "installing") synchronously before being recorded, so handler
-// tests can verify the 202-response app record.
+// Submit only records the intent: the real orchestrator writes no store row
+// at submit time, and the handler synthesizes the 202 response's app record
+// from the catalog, so the fake must not emulate a write either.
 type FakeOrchestrator struct {
-	mu       sync.Mutex
-	intents  []orchestrator.Intent
-	readyCh  chan struct{}
-	appStore store.AppStoreInterface
+	mu      sync.Mutex
+	intents []orchestrator.Intent
+	readyCh chan struct{}
 }
 
 func newFakeOrchestrator() *FakeOrchestrator {
@@ -50,11 +48,6 @@ func newFakeOrchestrator() *FakeOrchestrator {
 }
 
 func (f *FakeOrchestrator) Submit(intent orchestrator.Intent) {
-	if f.appStore != nil {
-		if i, ok := intent.(orchestrator.InstallAppIntent); ok {
-			_ = f.appStore.Install(i.AppName, i.AppName, "", nil, nil)
-		}
-	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.intents = append(f.intents, intent)
@@ -103,7 +96,6 @@ func TestAppsModule_Install_EnqueuesIntent(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 
 	mod := NewAppsModule(cache, appStore, orch, logger)
-	orch.appStore = appStore // emulate record-at-enqueue
 
 	ref, app, err := mod.Install("jellyfin")
 	require.NoError(t, err)
@@ -114,8 +106,8 @@ func TestAppsModule_Install_EnqueuesIntent(t *testing.T) {
 	assert.True(t, ok, "expected InstallAppIntent")
 	assert.Equal(t, "jellyfin", intent.AppName)
 
-	// The app record is read back after submit and returned alongside the
-	// intent ref.
+	// The app record is synthesized from the catalog and returned alongside
+	// the intent ref: no store row exists yet, because Submit writes nothing.
 	require.NotNil(t, app)
 	assert.Equal(t, "jellyfin", app.CatalogID)
 	assert.Equal(t, store.AppStatusInstalling, app.Status)
@@ -441,7 +433,6 @@ func TestAppsHTTP_Install_Returns202WithAppRecord(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 
 	mod := NewAppsModule(cache, appStore, orch, logger)
-	orch.appStore = appStore // emulate record-at-enqueue
 	appMod := mod
 	r := chi.NewRouter()
 	NewAppsRouter(appMod, r)

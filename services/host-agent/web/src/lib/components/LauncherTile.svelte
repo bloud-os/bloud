@@ -2,6 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { select } from '$lib/store';
 	import AppIcon from '$lib/components/AppIcon.svelte';
+	import IconButton from '$lib/components/IconButton.svelte';
 	import TileShell from '$lib/components/TileShell.svelte';
 
 	const launchers = select((s) => s.launchers.items);
@@ -34,6 +35,16 @@
 		event.preventDefault();
 		onContextMenu?.(event, itemId);
 	}
+
+	/**
+	 * The visible actions button routes into the same callback the right-click
+	 * uses, so there is one menu for both paths. The click stops here so the
+	 * grid never reads it as a tile activation and opens the launcher URL.
+	 */
+	function openMenu(event: MouseEvent) {
+		event.stopPropagation();
+		onContextMenu?.(event, itemId);
+	}
 </script>
 
 <!-- A launcher is a tile with no lifecycle: it always opens the operator's URL
@@ -51,6 +62,19 @@
 		{:else}
 			<span class="launcher-glyph" aria-hidden="true">↗</span>
 		{/if}
+	{/snippet}
+
+	{#snippet menu()}
+		<!-- The same menu the right-click opens, given a control a person can see.
+		     Configure and Remove were reachable only through `oncontextmenu`, which
+		     has no visible affordance and no touch path. -->
+		<IconButton
+			icon="more-vertical"
+			size={16}
+			title="{displayName} actions"
+			variant="ghost"
+			onclick={openMenu}
+		/>
 	{/snippet}
 </TileShell>
 

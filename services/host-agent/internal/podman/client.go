@@ -12,9 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
@@ -89,16 +87,6 @@ type ContainerDetails struct {
 	Labels map[string]string
 }
 
-type commandRunner interface {
-	Run(ctx context.Context, name string, args ...string) ([]byte, error)
-}
-
-type execRunner struct{}
-
-func (execRunner) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
-	return exec.CommandContext(ctx, name, args...).CombinedOutput()
-}
-
 // NewClient creates a Podman client connected to the default socket
 func NewClient() (*Client, error) {
 	socketPath := defaultSocketPath()
@@ -149,31 +137,6 @@ func defaultSocketPath() string {
 	return fmt.Sprintf("/run/user/%d/podman/podman.sock", uid)
 }
 
-// Exec runs a command inside a running container and returns the output.
-func (c *Client) Exec(ctx context.Context, containerName string, cmd []string) ([]byte, error) {
-	return c.ExecWithEnv(ctx, containerName, nil, cmd)
-}
-
-// ExecWithEnv runs a command inside a running container with extra environment
-// variables and returns the output. env entries are passed as `-e KEY=VALUE`,
-// which keeps their values out of the command argv.
-func (c *Client) ExecWithEnv(ctx context.Context, containerName string, env map[string]string, cmd []string) ([]byte, error) {
-	if c.runner == nil {
-		c.runner = execRunner{}
-	}
-	args := []string{"exec"}
-	for _, key := range sortedKeys(env) {
-		args = append(args, "-e", key+"="+env[key])
-	}
-	args = append(args, containerName)
-	args = append(args, cmd...)
-	out, err := c.runner.Run(ctx, "podman", args...)
-	if err != nil {
-		return nil, fmt.Errorf("podman exec %s %v: %w: %s", containerName, cmd, err, strings.TrimSpace(string(out)))
-	}
-	return out, nil
-}
-
 // RemoveHostPath deletes a host path from inside the user namespace with
 // `podman unshare rm -rf`. A container that runs as a non-root user writes its
 // files as a mapped uid the host-agent user cannot delete (a "permission
@@ -191,17 +154,6 @@ func (c *Client) RemoveHostPath(ctx context.Context, path string) error {
 		return fmt.Errorf("podman unshare rm -rf %s: %w: %s", path, err, strings.TrimSpace(string(out)))
 	}
 	return nil
-}
-
-// sortedKeys returns a map's keys in sorted order, so command arguments built
-// from a map are deterministic.
-func sortedKeys(m map[string]string) []string {
-	keys := make([]string, 0, len(m))
-	for k := range m {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-	return keys
 }
 
 // EnsureNetwork creates a network if it does not already exist.
