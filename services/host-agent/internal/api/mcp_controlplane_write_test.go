@@ -103,7 +103,7 @@ func newMCPWriteServer(t *testing.T) *mcpWriteServer {
 		eventsBus:     bus,
 		settingsStore: settings,
 	}
-	mod := newMCPModule(deps, ServerConfig{}, mods, nil)
+	mod := newMCPModule(deps, ServerConfig{}, mods)
 
 	r := chi.NewRouter()
 	NewMCPRouter(mod, r)

@@ -117,7 +117,7 @@ func newMCPControlPlaneServer(t *testing.T, auth AuthentikUserManagerInterface) 
 	}
 	// The control-plane tools never read container state, so the log tool's
 	// container service is nil here.
-	mod := newMCPModule(deps, ServerConfig{}, mods, nil)
+	mod := newMCPModule(deps, ServerConfig{}, mods)
 
 	r := chi.NewRouter()
 	NewMCPRouter(mod, r)
@@ -197,6 +197,7 @@ func TestMCPControlPlane_ToolList(t *testing.T) {
 		"bloud_uninstall_app",
 		"bloud_rename_app",
 		"bloud_refresh_catalog",
+		"bloud_app_exec",
 	}, names)
 }
 

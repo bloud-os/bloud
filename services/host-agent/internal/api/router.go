@@ -408,7 +408,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		chatTimeout: middleware.Timeout(5 * time.Minute),
 	}
 	// The MCP module is built last: it reads through the finished set.
-	mods.mcp = newMCPModule(deps, cfg, mods, deps.containers)
+	mods.mcp = newMCPModule(deps, cfg, mods)
 	return mods
 }
 
