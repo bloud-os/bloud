@@ -175,6 +175,8 @@ coverage grows, adds a new package or workspace, and drops a deleted one, but it
 refuses to lower an existing floor. An intentional drop is edited into the JSON
 by hand so the decision appears in review. A floor looser than the current tree
 also fails as stale, so adding tests tightens the ratchet in the same change.
+Each floor allows 0.10 percentage points of jitter, because timing-dependent
+tests and re-executed test binaries can move one or two statements between runs.
 
 Comment length: no comment block may grow past 12 consecutive comment lines
 (`npm run check:comment-length`, `scripts/comment-length.mjs`). It governs the

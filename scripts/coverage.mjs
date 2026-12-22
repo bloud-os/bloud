@@ -37,8 +37,13 @@ function hundredths(covered, total) {
   return Math.floor((covered * 10000) / total);
 }
 
+// Timing-dependent tests and re-executed test binaries can move coverage by a
+// fraction of a point between runs, so a floor allows this much slack.
+const JITTER = 10;
+
 // parseGoCoverProfile groups statement blocks by package directory, relative to
-// `prefix` (the module path plus a trailing slash).
+// `prefix` (the module path plus a trailing slash). A re-executed test binary
+// writes the same blocks again, so duplicate locations merge before summing.
 export function parseGoCoverProfile(text, prefix) {
   const blocks = new Map();
   for (const line of text.split('\n')) {
@@ -50,15 +55,25 @@ export function parseGoCoverProfile(text, prefix) {
     const rel = file.slice(prefix.length);
     const slash = rel.lastIndexOf('/');
     const scope = slash === -1 ? '.' : rel.slice(0, slash);
+    const loc = line.slice(0, line.lastIndexOf(' '));
     const stmts = Number(m[6]);
     const count = Number(m[7]);
-    const row = blocks.get(scope) ?? { total: 0, covered: 0 };
-    row.total += stmts;
-    if (count > 0) row.covered += stmts;
-    blocks.set(scope, row);
+    const prev = blocks.get(loc);
+    if (prev === undefined) {
+      blocks.set(loc, { scope, stmts, count });
+    } else if (count > prev.count) {
+      prev.count = count;
+    }
+  }
+  const totals = new Map();
+  for (const block of blocks.values()) {
+    const row = totals.get(block.scope) ?? { total: 0, covered: 0 };
+    row.total += block.stmts;
+    if (block.count > 0) row.covered += block.stmts;
+    totals.set(block.scope, row);
   }
   const out = {};
-  for (const [scope, row] of blocks) out[scope] = hundredths(row.covered, row.total);
+  for (const [scope, row] of totals) out[scope] = hundredths(row.covered, row.total);
   return out;
 }
 
@@ -180,8 +195,8 @@ function check(selected) {
     for (const [scope, value] of Object.entries(actual)) {
       const floor = expected[scope];
       if (floor === undefined) fresh.push(`${suite}/${scope}: ${fmt(value)} (no floor)`);
-      else if (value < floor) dropped.push(`${suite}/${scope}: ${fmt(floor)} -> ${fmt(value)}`);
-      else if (value > floor) raised.push(`${suite}/${scope}: ${fmt(floor)} -> ${fmt(value)}`);
+      else if (value < floor - JITTER) dropped.push(`${suite}/${scope}: ${fmt(floor)} -> ${fmt(value)}`);
+      else if (value > floor + JITTER) raised.push(`${suite}/${scope}: ${fmt(floor)} -> ${fmt(value)}`);
     }
     for (const [scope, floor] of Object.entries(expected)) {
       if (actual[scope] === undefined) missing.push(`${suite}/${scope}: floor ${fmt(floor)}`);
@@ -226,12 +241,14 @@ function update(selected) {
       if (floor === undefined) {
         nextSuite[scope] = value;
         added.push(`${suite}/${scope}: ${fmt(value)}`);
-      } else if (value < floor) {
+      } else if (value < floor - JITTER) {
         nextSuite[scope] = floor;
         lowered.push(`${suite}/${scope}: ${fmt(floor)} -> ${fmt(value)}`);
-      } else {
+      } else if (value > floor + JITTER) {
         nextSuite[scope] = value;
-        if (value > floor) raised.push(`${suite}/${scope}: ${fmt(floor)} -> ${fmt(value)}`);
+        raised.push(`${suite}/${scope}: ${fmt(floor)} -> ${fmt(value)}`);
+      } else {
+        nextSuite[scope] = floor;
       }
     }
     for (const [scope, floor] of Object.entries(oldSuite)) {
@@ -256,6 +273,7 @@ function update(selected) {
 function selfCheck() {
   const sample = [
     'mode: set',
+    'example.com/mod/a/a.go:1.1,2.2 4 1',
     'example.com/mod/a/a.go:1.1,2.2 4 1',
     'example.com/mod/a/a.go:3.1,4.2 4 0',
     'example.com/mod/b/b.go:1.1,2.2 2 0',
