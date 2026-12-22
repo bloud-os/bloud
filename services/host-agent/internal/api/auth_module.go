@@ -14,7 +14,6 @@ import (
 	"github.com/bloud-os/bloud/pkg/authentik"
 	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
-	"github.com/go-chi/chi/v5"
 )
 
 // ---------------------------------------------------------------------------
@@ -274,12 +273,4 @@ func (m *authModule) getAuthConfig() *AuthConfig {
 		return nil
 	}
 	return m.authConfig.Get()
-}
-
-// NewAuthRouter registers all auth-related routes on the given router.
-func NewAuthRouter(mod *authModule, r chi.Router) {
-	r.Get("/auth/me", mod.GetCurrentUserHandler())
-	r.Get("/auth/login", mod.LoginHandler())
-	r.Get("/auth/callback", mod.CallbackHandler())
-	r.Post("/auth/logout", mod.LogoutHandler())
 }

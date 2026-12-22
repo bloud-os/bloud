@@ -35,6 +35,18 @@ func newAuthModule(t *testing.T, cfg *AuthConfig) (*authModule, *FakeAuthentikCl
 	return mod, client, sessStore
 }
 
+// authHTTPTestRouter builds a test-only router with the same auth routes the
+// production router registers, so the handler tests do not depend on an
+// exported production helper.
+func authHTTPTestRouter(mod *authModule) chi.Router {
+	r := chi.NewRouter()
+	r.Get("/auth/me", mod.GetCurrentUserHandler())
+	r.Get("/auth/login", mod.LoginHandler())
+	r.Get("/auth/callback", mod.CallbackHandler())
+	r.Post("/auth/logout", mod.LogoutHandler())
+	return r
+}
+
 // ---- Unit tests (no HTTP) ----
 
 func TestAuthModule_Login_NoConfig(t *testing.T) {
@@ -109,8 +121,7 @@ func TestAuthModule_Logout_ReducesToAuthentik(t *testing.T) {
 func TestAuthHTTP_GetCurrentUser_NoSession(t *testing.T) {
 	cfg := &AuthConfig{}
 	mod, _, _ := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
 	w := httptest.NewRecorder()
@@ -132,8 +143,7 @@ func TestAuthHTTP_GetCurrentUser_NoSessionStore(t *testing.T) {
 		sessionStore:    nil,
 		logger:          logger,
 	}
-	r := chi.NewRouter()
-	NewAuthRouter(authMod, r)
+	r := authHTTPTestRouter(authMod)
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
 	req.AddCookie(&http.Cookie{Name: "bloud_session", Value: "some-session"})
@@ -149,8 +159,7 @@ func TestAuthHTTP_GetCurrentUser_ValidSession(t *testing.T) {
 
 	_, _ = sessStore.Create("user1", "bob", store.RoleAdmin)
 
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
 	req.AddCookie(&http.Cookie{Name: "bloud_session", Value: "fake-session-bob"})
@@ -169,8 +178,7 @@ func TestAuthHTTP_GetCurrentUser_ValidSession(t *testing.T) {
 func TestAuthHTTP_GetCurrentUser_InvalidSession(t *testing.T) {
 	cfg := &AuthConfig{}
 	mod, _, _ := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
 	req.AddCookie(&http.Cookie{Name: "bloud_session", Value: "nonexistent-session"})
@@ -182,8 +190,7 @@ func TestAuthHTTP_GetCurrentUser_InvalidSession(t *testing.T) {
 
 func TestAuthHTTP_Login_NoConfig(t *testing.T) {
 	mod, _, _ := newAuthModule(t, nil)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/login", nil)
 	w := httptest.NewRecorder()
@@ -195,8 +202,7 @@ func TestAuthHTTP_Login_NoConfig(t *testing.T) {
 func TestAuthHTTP_Login_DirectAgentPort(t *testing.T) {
 	client := NewFakeAuthentikClient()
 	mod := NewAuthModule(client, newAuthRef(&AuthConfig{OIDCConfig: &authentik.OIDCConfig{AuthURL: "/application/o/authorize/"}}), NewFakePreferencesStore(), newFakeSessionStore(), slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError})), 3000, hostset.Static(hostset.New(hostset.PublicURL{Scheme: hostset.SchemeHTTP, Host: "localhost", Port: 8080}).WithServedPort(8080)))
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/login", nil)
 	req.Host = "localhost:3000"
@@ -209,8 +215,7 @@ func TestAuthHTTP_Login_DirectAgentPort(t *testing.T) {
 func TestAuthHTTP_Logout_ClearsCookie(t *testing.T) {
 	cfg := &AuthConfig{}
 	mod, _, _ := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
 	req.AddCookie(&http.Cookie{Name: "bloud_session", Value: "some-session-id"})
@@ -235,8 +240,7 @@ func TestAuthHTTP_Logout_ClearsCookie(t *testing.T) {
 func TestAuthHTTP_Logout_DefaultRedirect(t *testing.T) {
 	cfg := &AuthConfig{}
 	mod, _, _ := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodPost, "/auth/logout", nil)
 	w := httptest.NewRecorder()
@@ -254,8 +258,7 @@ func TestAuthHTTP_Callback_MissingState(t *testing.T) {
 		},
 	}
 	mod, _, _ := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/callback?code=abc123&state=xyz", nil)
 	w := httptest.NewRecorder()
@@ -272,8 +275,7 @@ func TestAuthHTTP_Callback_StateMismatch(t *testing.T) {
 		},
 	}
 	mod, _, _ := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/callback?code=abc123&state=wrong-state", nil)
 	req.AddCookie(&http.Cookie{Name: "bloud_oauth_state", Value: "expected-state"})
@@ -291,8 +293,7 @@ func TestAuthHTTP_Callback_NoCode(t *testing.T) {
 		},
 	}
 	mod, _, _ := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	req := httptest.NewRequest(http.MethodGet, "/auth/callback?state=correct-state", nil)
 	req.AddCookie(&http.Cookie{Name: "bloud_oauth_state", Value: "correct-state"})
@@ -310,8 +311,7 @@ func TestAuthHTTP_Callback_WithOAuthError(t *testing.T) {
 		},
 	}
 	mod, _, _ := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	// The state names a login this instance started, so the callback reaches
 	// the provider-error branch instead of refusing the state.
@@ -380,8 +380,7 @@ func TestAuthHTTP_Callback_FullFlow(t *testing.T) {
 		},
 	}
 	mod, client, sessStore := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	state, nonce := loginForCallback(t, mod)
 	client.exchangeCodeResp = &authentik.TokenResponse{
@@ -846,8 +845,7 @@ func TestAuthHTTP_Logout_ClearsCookieAttributes(t *testing.T) {
 func TestAuthHTTP_GetCurrentUser_ExpiredOrEmptyRole(t *testing.T) {
 	cfg := &AuthConfig{}
 	mod, _, sessStore := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	// Expired: 401, and the row is deleted.
 	_, _ = sessStore.Create("user-exp", "expired-user", store.RoleMember)
@@ -982,8 +980,7 @@ func TestServer_InitAuth_NilRefIsNoop(t *testing.T) {
 func TestAuthRouter_RegistersRoutes(t *testing.T) {
 	cfg := &AuthConfig{}
 	mod, _, _ := newAuthModule(t, cfg)
-	r := chi.NewRouter()
-	NewAuthRouter(mod, r)
+	r := authHTTPTestRouter(mod)
 
 	routes := []struct {
 		method string
