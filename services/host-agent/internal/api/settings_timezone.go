@@ -4,6 +4,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -62,29 +64,48 @@ func (m *settingsModule) SetTimezoneHandler() http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		zone := strings.TrimSpace(req.Zone)
-		if zone != "" {
-			parsed, err := timezone.Parse(zone)
-			if err != nil {
+		zone, err := m.SetTimezone(req.Zone)
+		if err != nil {
+			switch {
+			case errors.Is(err, errSettingsUnavailable):
+				respondError(w, http.StatusServiceUnavailable, err.Error())
+			case errors.Is(err, errSettingStoreFailed):
+				respondError(w, http.StatusInternalServerError, "could not store the timezone")
+			default:
 				respondError(w, http.StatusBadRequest, err.Error())
-				return
 			}
-			zone = parsed
-		}
-		if m.orch == nil || m.settingsStore == nil {
-			respondError(w, http.StatusServiceUnavailable, "settings cannot be applied right now")
 			return
 		}
-		if err := m.settingsStore.Set(store.SettingTimezone, zone); err != nil {
-			m.logger.Error("failed to store the timezone", "error", err)
-			respondError(w, http.StatusInternalServerError, "could not store the timezone")
-			return
-		}
-		requestConvergence(m.orch)
 
 		// The accepted zone comes back so the caller sees the canonical form
 		// rather than what it typed: surrounding space is gone, and an empty
 		// request stays empty rather than turning into a zone nobody chose.
 		respondJSON(w, http.StatusOK, map[string]string{"zone": zone})
 	}
+}
+
+// SetTimezone validates the zone, stores it, and asks for a convergence
+// pass. It returns the canonical stored zone. The MCP set-setting tool
+// calls it, so the dashboard and MCP write the row the same way.
+//
+// An empty zone is accepted and means "state nothing": it clears the setting
+// and returns every container to its image default.
+func (m *settingsModule) SetTimezone(raw string) (string, error) {
+	zone := strings.TrimSpace(raw)
+	if zone != "" {
+		parsed, err := timezone.Parse(zone)
+		if err != nil {
+			return "", err
+		}
+		zone = parsed
+	}
+	if m.orch == nil || m.settingsStore == nil {
+		return "", errSettingsUnavailable
+	}
+	if err := m.settingsStore.Set(store.SettingTimezone, zone); err != nil {
+		m.logger.Error("failed to store the timezone", "error", err)
+		return "", fmt.Errorf("%w: %w", errSettingStoreFailed, err)
+	}
+	requestConvergence(m.orch)
+	return zone, nil
 }

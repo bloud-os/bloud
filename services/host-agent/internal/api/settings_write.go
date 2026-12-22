@@ -3,6 +3,8 @@
 package api
 
 import (
+	"errors"
+
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
 )
 
@@ -23,3 +25,14 @@ func requestConvergence(orch orchestratorCaller) {
 	}
 	orch.Submit(orchestrator.NewReconcileIntent())
 }
+
+// errSettingsUnavailable reports that a settings write cannot run right now:
+// the orchestrator or the settings store is not wired. A handler answers it
+// with 503, and an MCP tool returns it as the tool error.
+var errSettingsUnavailable = errors.New("settings cannot be applied right now")
+
+// errSettingStoreFailed wraps a settings row write that the store refused.
+// The wrapped error keeps the store's own text for the log; the caller answers
+// with its own generic message, because the store's error is not the caller's
+// to echo.
+var errSettingStoreFailed = errors.New("could not store the setting")

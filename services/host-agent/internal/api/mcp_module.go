@@ -188,14 +188,8 @@ func registerMCPWriteTools(server *mcp.Server, mod *mcpModule) {
 		Description: "Reload the app catalog from disk. Requires MCP writes " +
 			"enabled. Input: {}.",
 	}, mod.bloudRefreshCatalog)
-	mcp.AddTool(server, &mcp.Tool{
-		Name: "bloud_app_exec",
-		Description: "Run one command inside one installed app's container and " +
-			"report the exit code, stdout, and stderr. The command runs without a " +
-			"shell: command is the argv. Requires MCP writes enabled and a " +
-			"confirm argument exactly equal to the app. " +
-			"Input: {\"app\": \"<id>\", \"command\": [\"<argv>\"], \"confirm\": \"<id>\"}.",
-	}, mod.bloudAppExec)
+	registerMCPControlPlaneWriteMoreTools(server, mod)
+	registerMCPExecTools(server, mod)
 }
 
 // withBearer gates the endpoint on the published bearer. An empty published

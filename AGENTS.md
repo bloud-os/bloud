@@ -375,12 +375,12 @@ once you hand-write a section you must name the version
 
 [`validation.yaml`](validation.yaml) is the single source of truth for what to run,
 and [`docs/guides/validation.md`](docs/guides/validation.md) is the full guide:
-each tier, how to run one suite directly, the two ratchets, the license-header
-rule, and the chmod tolerance.
+each tier, how to run one suite directly, the ratchets (file length, comment
+length, and unit coverage), the license-header rule, and the chmod tolerance.
 
 | Tier | Command | What it is |
 |---|---|---|
-| `fast` (~30s) | `./bloud validate --tier fast` | Every whole-tree check: Go tests and lint, web vitest and `svelte-check`, prose, links, pins, ratchets, guards |
+| `fast` (~30s) | `./bloud validate --tier fast` | Every whole-tree check: Go tests and lint, web and harness unit tests, coverage floors, `svelte-check`, prose, links, pins, ratchets, guards |
 | `changed` (default) | `./bloud validate` | The subset the `git diff` triggers, inferred from `inference.paths` globs. The `pr` tier runs this one with the merge base as the diff base |
 | `integration` | `./bloud validate --tier integration` | Builds and deploys to the runtime, then installs apps through the real API |
 | `pr` (the gate) | `./bloud validate --tier pr` | fast + integration + the e2e legs the change selects + the lifecycle journey. About 90 minutes for a change that selects every leg |

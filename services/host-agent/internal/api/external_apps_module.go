@@ -4,6 +4,7 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -263,10 +264,22 @@ func (m *externalAppsModule) decodeSpec(w http.ResponseWriter, r *http.Request, 
 		respondError(w, http.StatusBadRequest, "invalid request body")
 		return orchestrator.ExternalAppSpec{}, false
 	}
+	spec, err := m.validateSpec(req, existingID)
+	if err != nil {
+		respondError(w, http.StatusBadRequest, err.Error())
+		return orchestrator.ExternalAppSpec{}, false
+	}
+	return spec, true
+}
+
+// validateSpec validates the shared add/update body and returns the spec the
+// intent carries. existingID is the record being updated, or empty on add.
+// The MCP add-external-app tool calls it with a fresh UUID, so the dashboard
+// handler and MCP validate an external app the same way.
+func (m *externalAppsModule) validateSpec(req setExternalAppRequest, existingID string) (orchestrator.ExternalAppSpec, error) {
 	name := strings.TrimSpace(req.Name)
 	if name == "" {
-		respondError(w, http.StatusBadRequest, "name is required")
-		return orchestrator.ExternalAppSpec{}, false
+		return orchestrator.ExternalAppSpec{}, errors.New("name is required")
 	}
 	kind := strings.TrimSpace(req.Kind)
 	if kind == "" {
@@ -278,8 +291,7 @@ func (m *externalAppsModule) decodeSpec(w http.ResponseWriter, r *http.Request, 
 	case string(store.ExternalAppKindLauncher):
 		canonicalURL, err := validateLauncherURL(rawURL)
 		if err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
-			return orchestrator.ExternalAppSpec{}, false
+			return orchestrator.ExternalAppSpec{}, err
 		}
 		return orchestrator.ExternalAppSpec{
 			ID:     existingID,
@@ -288,17 +300,11 @@ func (m *externalAppsModule) decodeSpec(w http.ResponseWriter, r *http.Request, 
 			URL:    canonicalURL,
 			Icon:   strings.TrimSpace(req.Icon),
 			Values: normalizeStringMap(req.Values),
-		}, true
+		}, nil
 	case string(store.ExternalAppKindProvider):
-		spec, err := m.decodeProvider(name, rawURL, strings.TrimSpace(req.Icon), req, existingID)
-		if err != nil {
-			respondError(w, http.StatusBadRequest, err.Error())
-			return orchestrator.ExternalAppSpec{}, false
-		}
-		return spec, true
+		return m.decodeProvider(name, rawURL, strings.TrimSpace(req.Icon), req, existingID)
 	default:
-		respondError(w, http.StatusBadRequest, fmt.Sprintf("unknown kind %q", kind))
-		return orchestrator.ExternalAppSpec{}, false
+		return orchestrator.ExternalAppSpec{}, fmt.Errorf("unknown kind %q", kind)
 	}
 }
 
