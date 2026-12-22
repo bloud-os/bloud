@@ -6,9 +6,13 @@ tiers:
       # core (go test, golangci-lint) and must not run alongside another heavy
       # command. The fast tier runs heavy commands one at a time and runs the
       # light commands concurrently with them; see runCommands in cli/validate.go.
+      # The Go and TS unit commands run through scripts/coverage.mjs: it runs
+      # the same suites with coverage and fails the command when a package or
+      # workspace drops below its recorded floor. This avoids running every
+      # suite twice, once plain and once for coverage.
       - id: go-host-agent
         cwd: services/host-agent
-        run: go test ./...
+        run: node ../../scripts/coverage.mjs --suite host-agent
         heavy: true
       - id: go-host-agent-race
         cwd: services/host-agent
@@ -16,11 +20,11 @@ tiers:
         heavy: true
       - id: go-apps
         cwd: apps
-        run: go test ./...
+        run: node ../scripts/coverage.mjs --suite apps
         heavy: true
       - id: go-cli
         cwd: cli
-        run: go test ./...
+        run: node ../scripts/coverage.mjs --suite cli
         heavy: true
       # The app SDK is its own Go module. `go test ./...` in host-agent or apps
       # never reaches it, because a module scope stops at its own go.mod. Before
@@ -29,7 +33,7 @@ tiers:
       # was the one module CI did not compile.
       - id: go-pkg
         cwd: pkg
-        run: go test ./...
+        run: node ../scripts/coverage.mjs --suite pkg
         heavy: true
       # The configurator boundary is a fifth module, for the same reason pkg/ is
       # a module: it links go-plugin and the app catalog together, and `pkg/`
@@ -37,7 +41,7 @@ tiers:
       # gRPC stack. See docs/plans/configurator-executables.md.
       - id: go-pluginboundary
         cwd: pluginboundary
-        run: go test ./...
+        run: node ../scripts/coverage.mjs --suite pluginboundary
         heavy: true
       - id: go-lint-host-agent
         cwd: .
@@ -62,7 +66,7 @@ tiers:
         run: npm run check:gofmt
       - id: web-unit
         cwd: .
-        run: npm run test --workspace=@bloud/host-agent-web
+        run: node scripts/coverage.mjs --suite web
       - id: web-check-host-agent
         cwd: .
         run: npm run check --workspace=@bloud/host-agent-web
@@ -77,7 +81,7 @@ tiers:
         run: npm run check
       - id: harness-unit
         cwd: harness
-        run: npm test
+        run: node ../scripts/coverage.mjs --suite harness
       # The static bundle is the artifact host-agent actually serves
       # (invariant 11), so a broken production build is a real failure --
       # typecheck alone does not catch adapter/build-time errors.

@@ -8,7 +8,7 @@ pruned to the newest 20).
 
 | Tier | Command | What happens |
 |---|---|---|
-| `fast` (~30s) | `./bloud validate --tier fast` | host-agent go tests, orchestrator race tests, apps go tests, cli go tests, pkg go tests, Go lint (golangci-lint cyclop complexity gate + nolintlint, `.golangci.yml`), Go formatting (gofmt), web vitest + svelte-check, harness vitest + typecheck (`tsc --noEmit`), license header check, image pin check, file length ratchet, comment length ratchet, write-path check (`check:no-component-writes`: no mutating client call outside `store/commands/`), chmod guard (`check:no-bare-chmod`: no `os.Chmod` outside the two `pkg/managedfile` helpers that tolerate a container-owned directory), commit-message check (`check:no-harness-attribution`: no commit credits a coding agent), prose lint (Vale), em dash check, docs link check, generated-doc check (`depgraph --check` + `catalogdoc --check` + `ports --check`), changelog check (`changelog --check`: a release the workflow cannot publish notes for) |
+| `fast` (~30s) | `./bloud validate --tier fast` | host-agent go tests, orchestrator race tests, apps go tests, cli go tests, pkg go tests, pluginboundary go tests, coverage ratchet (per Go package and per TS workspace), Go lint (golangci-lint cyclop complexity gate + nolintlint, `.golangci.yml`), Go formatting (gofmt), web vitest + svelte-check, harness vitest + typecheck (`tsc --noEmit`), license header check, image pin check, file length ratchet, comment length ratchet, write-path check (`check:no-component-writes`: no mutating client call outside `store/commands/`), chmod guard (`check:no-bare-chmod`: no `os.Chmod` outside the two `pkg/managedfile` helpers that tolerate a container-owned directory), commit-message check (`check:no-harness-attribution`: no commit credits a coding agent), prose lint (Vale), em dash check, docs link check, generated-doc check (`depgraph --check` + `catalogdoc --check` + `ports --check`), changelog check (`changelog --check`: a release the workflow cannot publish notes for) |
 | `changed` (default) | `./bloud validate` | `git diff` (default base `HEAD`; `--since <ref>`) → infer commands via `inference.paths` globs in validation.yaml; reports risk areas + affected apps. The `**` catch-all always runs the whole-tree checks, and a root config/script change triggers the full tier, so no file is ever unmapped. The `pr` tier runs this one with the merge base as the diff base; use it directly while you work |
 | `integration` | `./bloud validate --tier integration` | Requires the VM: builds host-agent and the integration test binary locally (no frontend build, see below); deploys them plus the app catalog to the guest's `/var/tmp/bloud-validate-runtime` behind a systemd user service (`bloud-validate-host-agent.service`) with `init-secrets`; waits for API convergence; then runs the prebuilt test binary in the VM (the tests install an app through the real API). `--test-run <regex>` narrows the suite to one app group, so CI runs one matrix leg per group in parallel |
 | `pr` (the pre-PR gate) | `./bloud validate --tier pr` | Every gate the CI workflows ran, in one command: the `fast` tier, the `integration` tier, one `./bloud e2e app` leg per project the change selects (see `./bloud e2e affected`), and the `./bloud e2e lifecycle` journey. The change base is the merge base with `origin/main`, so the gate sees every commit on the branch; `--since <ref>` overrides it. Each gate runs as its own process and streams its output, and the tier ends with one verdict plus per-gate duration. That is about 90 minutes on a developer host for a change that selects every leg, so run it once before you open a pull request, not on every save. A full run pulls each app image set, so the tier prunes unused images on the native backend when the container store drops below 6 GB. |
@@ -79,6 +79,8 @@ npm run check:file-length                       # no source file grows past its 
 npm run check:file-length:update                # lower the ratchet baseline after a split (it cannot raise one)
 npm run check:comment-length                    # no comment block grows past its recorded ceiling (see "Comment length" below)
 npm run check:comment-length:update             # lower the comment baseline after a cleanup (it cannot raise one)
+npm run check:coverage                          # run unit coverage and compare every floor (see "Coverage ratchet" below)
+npm run check:coverage:update                   # raise floors to current coverage (it cannot lower one)
 npm run check:no-bare-chmod                     # no os.Chmod outside pkg/managedfile (see "The chmod tolerance" below)
 npm run test --workspace=@bloud/host-agent-web    # vitest
 npm run check --workspace=@bloud/host-agent-web   # svelte-check (typecheck)
@@ -162,6 +164,17 @@ exemption has to be typed into the block by hand and shows up in the diff.
 This is the same shape as the `EXCEPTIONS` table above and the `internal/wire`
 completeness test: the exemption is data, it is reviewed, and an exemption that
 guards nothing is itself a failure.
+
+Coverage ratchet: unit-test line coverage has a floor for each Go package (in
+all five Go modules) and each TypeScript workspace (`web` and `harness`),
+recorded in `scripts/coverage.baseline.json` (`npm run check:coverage`,
+`scripts/coverage.mjs`). The `fast` tier's unit commands run through that script,
+so the tests run once and the coverage check is part of the same command. The
+baseline floors only rise: `npm run check:coverage:update` raises a floor when
+coverage grows, adds a new package or workspace, and drops a deleted one, but it
+refuses to lower an existing floor. An intentional drop is edited into the JSON
+by hand so the decision appears in review. A floor looser than the current tree
+also fails as stale, so adding tests tightens the ratchet in the same change.
 
 Comment length: no comment block may grow past 12 consecutive comment lines
 (`npm run check:comment-length`, `scripts/comment-length.mjs`). It governs the
