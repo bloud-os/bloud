@@ -162,6 +162,27 @@ func TestNewestVersionTagIgnoresOtherTagFamilies(t *testing.T) {
 	}
 }
 
+// A branch cut before a release fails the check when the newest tag is one the
+// branch never saw: its CHANGELOG has no section for a version it never merged.
+// The tag read must therefore be limited to tags merged into HEAD.
+func TestNewestVersionTagReadsOnlyMergedTags(t *testing.T) {
+	var tagArgs []string
+	run := func(name string, args ...string) (string, error) {
+		joined := strings.Join(args, " ")
+		if strings.Contains(joined, "tag --list") {
+			tagArgs = args
+			return "v0.10.0\n", nil
+		}
+		return "", fmt.Errorf("unexpected call: %s %s", name, joined)
+	}
+	if _, err := newestVersionTag(run, "/repo"); err != nil {
+		t.Fatalf("newestVersionTag: %v", err)
+	}
+	if got := strings.Join(tagArgs, " "); got != "-C /repo tag --list --merged HEAD" {
+		t.Fatalf("tag call = %q, want it to read only tags merged into HEAD", got)
+	}
+}
+
 func TestMergedPRNumbers(t *testing.T) {
 	// A revert names the commit it reverted, not a pull request, so it contributes
 	// no number. The author of a revert writes the entry in their own pull request.

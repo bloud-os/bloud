@@ -60,7 +60,7 @@ func writeTestChangelog(t *testing.T, root, version string) {
 // families that are not versions.
 func TestReleaseResolvesNewestTag(t *testing.T) {
 	f := newReleaseTool(t.TempDir())
-	f.out["git -C @ROOT tag --list"] = "iso-20260402\nlatest\nv0.4.0\nv0.5.0\n"
+	f.out["git -C @ROOT tag --list --merged HEAD"] = "iso-20260402\nlatest\nv0.4.0\nv0.5.0\n"
 	f.out["git -C @ROOT remote get-url origin"] = "https://github.com/bloud-os/bloud.git"
 
 	r := releaseRun{arch: "amd64"}
