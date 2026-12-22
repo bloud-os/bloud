@@ -137,6 +137,25 @@ func (f *FakeAppStore) UpdateIntegrationConfig(name string, config map[string]st
 	return nil
 }
 
+func (f *FakeAppStore) SetAppConfig(catalogID string, values map[string]any) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if app, ok := f.apps[catalogID]; ok {
+		app.Config = values
+		app.UpdatedAt = time.Now()
+	}
+	return nil
+}
+
+func (f *FakeAppStore) GetAppConfig(catalogID string) (map[string]any, error) {
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	if app, ok := f.apps[catalogID]; ok && app.Config != nil {
+		return app.Config, nil
+	}
+	return map[string]any{}, nil
+}
+
 func (f *FakeAppStore) UpdateDisplayName(name, displayName string) error {
 	f.mu.Lock()
 	var found bool

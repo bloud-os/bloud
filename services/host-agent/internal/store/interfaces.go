@@ -12,6 +12,11 @@ type AppStoreInterface interface {
 	SetLastError(catalogID, lastError string) error
 	EnsureSystemApp(catalogID, displayName string, port int) error
 	UpdateIntegrationConfig(catalogID string, config map[string]string) error
+	// SetAppConfig stores the operator's values for one app's declared
+	// config block; GetAppConfig reads them back, returning the empty map
+	// when no value has been stored.
+	SetAppConfig(catalogID string, values map[string]any) error
+	GetAppConfig(catalogID string) (map[string]any, error)
 	UpdateDisplayName(catalogID, displayName string) error
 	GetSSOStrategy(catalogID string) (string, error)
 	SetSSOStrategy(catalogID, strategy string) error

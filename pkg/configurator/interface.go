@@ -264,4 +264,11 @@ type AppState struct {
 	// with no provider is an empty slice, and a `multi` contract can hold one
 	// binding per provider.
 	Integrations bindings.Integrations
+
+	// Config holds the effective value of the app's declared `config:` block:
+	// the schema defaults overlaid with the operator's stored values. A value
+	// the operator never set reads as its declared default, or the zero value
+	// for its type when no default is declared. Never nil for an app that
+	// declares config.
+	Config map[string]any
 }

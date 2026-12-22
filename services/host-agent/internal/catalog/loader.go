@@ -118,6 +118,9 @@ func (l *Loader) validateApp(app *App) error {
 	if err := validateProvides(app); err != nil {
 		return err
 	}
+	if err := validateConfig(app); err != nil {
+		return err
+	}
 	if err := validateContainers(app); err != nil {
 		return err
 	}
