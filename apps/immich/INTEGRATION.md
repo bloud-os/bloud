@@ -136,20 +136,32 @@ and would report a change on every pass, so this one file is written directly.
 ## The bootstrap admin
 
 Immich shows a first-admin registration page until an admin exists, which would
-put SSO login behind a form Bloud cannot fill. `PostStart` creates an internal
-admin through `/api/auth/admin-sign-up` and keeps its password in the secrets
-store. It is never shown to a user. Immich answers 400 when an admin already
-exists, and the message wording changed across releases, so `api.go` accepts
-both known wordings as "already done".
+put SSO login behind a form Bloud cannot fill. `PostStart` creates the admin
+through `/api/auth/admin-sign-up` and keeps its password in the secrets store.
+The password is never shown to a user.
+
+The admin's email is the operator's SSO identity (`deps.Identity.OperatorEmail`,
+the same pattern AFFiNE uses), not a synthetic Bloud account. Immich links an
+OIDC login to an existing account by email when the account has no OAuth id
+yet, so the operator's SSO sign-in lands on this admin account. The operator
+therefore owns the library under the same account Bloud controls, and the
+companion API key minted from that session sees the library. A local fallback
+email is used only when no operator email exists, as in direct CLI use.
+
+Immich answers 400 when an admin already exists, and the message wording
+changed across releases, so `api.go` accepts both known wordings as "already
+done".
 
 ## The companion API key
 
 Machine companions authenticate to the Immich API with an API key, never with
-the internal admin password. `PostStart` mints one from the admin's session and
+the admin password. `PostStart` mints one from the admin's session and
 publishes it under the `appApi` contract; `apps/immich-mcp` is the consumer
-today. The mint is `POST /api/api-keys` (the global `/api` prefix plus the
-controller's own name; `/api-keys` answers 404), which returns the secret
-exactly once;
+today. Because the admin account carries the operator's SSO email, the key
+belongs to the account that owns the photos, so asset reads see the library
+without an operator setting. The mint is `POST /api/api-keys` (the global
+`/api` prefix plus the controller's own name; `/api-keys` answers 404), which
+returns the secret exactly once;
 Immich stores only its hash. The key is named "Bloud immich-mcp" so it is
 recognizable in the admin's API Keys screen.
 
