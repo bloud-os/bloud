@@ -173,7 +173,8 @@ func toolErrorText(t *testing.T, result *mcp.CallToolResult) string {
 }
 
 // TestMCPControlPlane_ToolList covers the registration: the wiring tool,
-// the log tool, and the five control-plane read tools, and nothing else.
+// the log tool, the control-plane read tools, and the write tools, and
+// nothing else.
 func TestMCPControlPlane_ToolList(t *testing.T) {
 	ts, _ := newMCPControlPlaneServer(t, NewFakeSettingsAuthentikClient())
 	session := mcpReadSession(t, ts)
@@ -192,6 +193,10 @@ func TestMCPControlPlane_ToolList(t *testing.T) {
 		"bloud_get_settings",
 		"bloud_list_users",
 		"bloud_list_external_apps",
+		"bloud_install_app",
+		"bloud_uninstall_app",
+		"bloud_rename_app",
+		"bloud_refresh_catalog",
 	}, names)
 }
 

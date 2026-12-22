@@ -40,7 +40,8 @@
 - Admin: `POST /api/apps/refresh-catalog`, `GET /api/system/rebuild/stream`,
   settings (incl. `GET/PUT /api/settings/public-url`: the address setting, and
   `GET/PUT /api/settings/timezone`: the instance clock every user-app container
-  gets as `TZ`), and the user-management router.
+  gets as `TZ`), `GET/PUT /api/settings/mcp-write-enabled`: the row that opens
+  the MCP write tools, and the user-management router.
 - A settings `PUT` answers **200 with the stored value**, not 202 with an intent id
   (invariant 1). The write is done when the response lands; applying it is the pass's
   job, and the response echoes the canonical value so the caller can compare without

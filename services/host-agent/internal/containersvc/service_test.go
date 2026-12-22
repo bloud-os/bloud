@@ -19,11 +19,13 @@ type fakePodmanClient struct {
 	details    *podman.ContainerDetails
 	logs       string
 	execRes    podman.ExecResult
+	stream     podman.Stream
 
 	listErr    error
 	inspectErr error
 	logsErr    error
 	execErr    error
+	streamErr  error
 
 	listCalls int
 	logsCalls []LogsCall
@@ -57,6 +59,13 @@ func (f *fakePodmanClient) ExecCapture(_ context.Context, name string, cmd []str
 		return podman.ExecResult{}, f.execErr
 	}
 	return f.execRes, nil
+}
+
+func (f *fakePodmanClient) ExecStream(_ context.Context, _ string, _ []string, _ podman.StreamOptions) (podman.Stream, error) {
+	if f.streamErr != nil {
+		return nil, f.streamErr
+	}
+	return f.stream, nil
 }
 
 // TestListContainersStripsLeadingSlash: podman names carry a leading slash;

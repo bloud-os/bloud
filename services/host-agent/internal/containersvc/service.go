@@ -22,6 +22,29 @@ type ExecResult struct {
 	ExitCode int
 }
 
+// StreamOptions selects how a streaming exec session is attached.
+type StreamOptions struct {
+	// TTY attaches a pseudo-terminal: stdout and stderr arrive merged on
+	// Read and stdin is line-buffered by the remote terminal.
+	TTY bool
+	// Cols and Rows set the initial terminal size.
+	Cols int
+	Rows int
+}
+
+// Stream is one open exec session. Read carries the command output (stdout
+// and stderr combined), Write feeds stdin, Resize changes the terminal size,
+// Wait blocks until the command exits or the context is canceled and returns
+// the exit code, and Close closes stdin and the underlying connection. Close
+// is safe to call twice.
+type Stream interface {
+	Read(p []byte) (int, error)
+	Write(p []byte) (int, error)
+	Resize(ctx context.Context, cols, rows int) error
+	Wait(ctx context.Context) (int, error)
+	Close() error
+}
+
 // Service reads container state, logs, and one-shot command output.
 type Service interface {
 	// ListContainers returns every container with its name and labels.
@@ -35,6 +58,10 @@ type Service interface {
 	// is returned only when the command could not start or the runtime call
 	// failed.
 	Exec(ctx context.Context, name string, cmd []string) (ExecResult, error)
+	// Stream opens a streaming exec session inside a container: stdin, output,
+	// resize, and an exit wait stay open for the life of the command. An error
+	// is returned only when the session could not start.
+	Stream(ctx context.Context, container string, cmd []string, opts StreamOptions) (Stream, error)
 }
 
 // podmanClient is the narrow slice of podman.Client the service needs. Tests
@@ -44,6 +71,7 @@ type podmanClient interface {
 	InspectContainer(ctx context.Context, nameOrID string) (*podman.ContainerDetails, error)
 	Logs(ctx context.Context, nameOrID string, tail int) (string, error)
 	ExecCapture(ctx context.Context, containerName string, cmd []string) (podman.ExecResult, error)
+	ExecStream(ctx context.Context, containerName string, cmd []string, opts podman.StreamOptions) (podman.Stream, error)
 }
 
 // Podman is the Service backed by the podman API.
@@ -99,4 +127,9 @@ func (s *Podman) Exec(ctx context.Context, name string, cmd []string) (ExecResul
 		return ExecResult{}, err
 	}
 	return ExecResult{Stdout: res.Stdout, Stderr: res.Stderr, ExitCode: res.ExitCode}, nil
+}
+
+// Stream opens a streaming exec session inside the named container.
+func (s *Podman) Stream(ctx context.Context, container string, cmd []string, opts StreamOptions) (Stream, error) {
+	return s.client.ExecStream(ctx, container, cmd, podman.StreamOptions{TTY: opts.TTY, Cols: opts.Cols, Rows: opts.Rows})
 }
