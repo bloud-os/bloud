@@ -7,9 +7,9 @@
 //   node harness/bin/browser.mjs run app-terminal
 //   node harness/bin/browser.mjs run app-terminal jellyfin
 //
-// The app name is the first extra argument, or the target the command named
-// when it is not the developer screen, or traefik. The check holds no timers:
-// it waits with the harness `waitFor` and Playwright locator waits.
+// The app name is the first extra argument, or the named target when it is
+// not the developer screen, or the first installed user app that owns a
+// running container. The picker hides system apps.
 
 export const name = 'app terminal';
 export const description =
@@ -17,13 +17,43 @@ export const description =
 export const options = { target: 'developer', timeoutMs: 5 * 60_000, open: false };
 
 export default async function ({ args, target, targetGiven, api, page, check, open, shot, note, harness }) {
-  const app = args[0] ?? (targetGiven && target !== 'developer' ? target : 'traefik');
+  // The picker offers user apps only, so the check reads the same graph the
+  // picker reads: it picks the default, rejects a named system app, and later
+  // asserts the picker hides the system apps.
+  const graph = await check.must('the API reports the developer graph', async () => {
+    const res = await api.request('GET', '/api/system/developer');
+    if (!res.ok) return false;
+    return JSON.parse(res.body);
+  });
+  const nodes = graph.nodes ?? [];
+  const ownedBy = new Set(
+    nodes.filter((n) => n.nodeType === 'container' && n.parentId).map((n) => n.parentId),
+  );
+  const systemApps = nodes.filter((n) => n.nodeType === 'app' && n.isSystem).map((n) => n.id);
+
+  let app = args[0] ?? (targetGiven && target !== 'developer' ? target : undefined);
+  if (!app) {
+    app = nodes.find(
+      (n) => n.nodeType === 'app' && !n.isSystem && ownedBy.has(n.id) && n.status === 'running',
+    )?.id;
+  }
+  if (!app) {
+    note(
+      'no user app with a running container is installed, and the picker hides ' +
+        'system apps, so it has nothing to offer. Install one first: ' +
+        "node harness/bin/browser.mjs api POST /api/apps/<app>/install '{}'",
+    );
+    return check.fail('a user app with a container is installed', 'the picker would be empty');
+  }
+  const named = nodes.find((n) => n.nodeType === 'app' && n.id === app);
+  if (named?.isSystem) {
+    return check.fail(`the terminal can check ${app}`, `${app} is a system app, and the picker hides system apps`);
+  }
   note(`checking the terminal of "${app}"`);
 
   // 1. The app is installed and running, or every later step reads as noise.
-  //    The installed list carries user apps only. A system app such as
-  //    traefik is asserted against the developer graph, which is the read the
-  //    terminal picker itself uses.
+  //    The installed list carries user apps. A named app the list does not
+  //    carry is asserted against the developer graph.
   const apps = await check.must('the API reports what is installed', () => api.listInstalledApps());
   const installed = apps.find((a) => a.catalog_id === app);
   if (installed) {
@@ -75,6 +105,17 @@ export default async function ({ args, target, targetGiven, api, page, check, op
   await check.must('the terminal picker appears', async () => {
     await picker.waitFor({ state: 'visible', timeout: 30_000 });
     return true;
+  });
+  // The product hides system apps from the picker: this is the change under
+  // test, asserted on the live options, not on the source.
+  await check.must('the picker hides system apps', async () => {
+    const offered = await picker.locator('option').evaluateAll((options) =>
+      options.map((option) => option.value),
+    );
+    const leaked = offered.filter((value) => systemApps.includes(value));
+    if (leaked.length === 0) return true;
+    note(`the picker offers system apps: ${leaked.join(', ')}`);
+    return false;
   });
   await check.must(`the picker offers ${app}`, async () => {
     if ((await picker.locator(`option[value="${app}"]`).count()) > 0) return true;

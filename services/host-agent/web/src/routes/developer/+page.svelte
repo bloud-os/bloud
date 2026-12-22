@@ -89,11 +89,10 @@
 		return () => stopGraphPoll();
 	});
 
-	// The terminal panel is an admin surface: the picker offers the installed
-	// apps that own at least one container, read from the graph this page already
-	// polls. System apps are in the graph and can own containers, so the graph is
-	// the source the picker and the diagram agree on. A non-admin never sees the
-	// toggle or the panel.
+	// The terminal panel is an admin surface: the picker offers the user apps
+	// that own at least one container, read from the graph this page already
+	// polls. System apps stay on the diagram, but the picker hides them. A
+	// non-admin never sees the toggle or the panel.
 	const admin = select(isAdmin);
 
 	let terminalOpen = $state(false);
@@ -107,7 +106,7 @@
 				.map((node) => node.parentId as string)
 		);
 		return graph.nodes
-			.filter((node) => node.nodeType === 'app' && owners.has(node.id))
+			.filter((node) => node.nodeType === 'app' && !node.isSystem && owners.has(node.id))
 			.map((node) => ({ catalog_id: node.id, display_name: node.displayName }));
 	});
 
