@@ -38,6 +38,31 @@
 		else sessionsVisible = !sessionsVisible;
 	}
 
+	// The drawer owns the keyboard, the same contract the navigation drawer
+	// makes: Escape closes it, and closing gives focus back to the toggle
+	// that opened it instead of leaving it under the scrim.
+	let toggleEl = $state<HTMLButtonElement | null>(null);
+	let drawerWasOpen = false;
+
+	$effect(() => {
+		if (sessionsOpen) {
+			drawerWasOpen = true;
+			return;
+		}
+		if (!drawerWasOpen) return;
+		drawerWasOpen = false;
+		toggleEl?.focus();
+	});
+
+	$effect(() => {
+		if (!sessionsOpen) return;
+		const closeOnEscape = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') sessionsOpen = false;
+		};
+		window.addEventListener('keydown', closeOnEscape);
+		return () => window.removeEventListener('keydown', closeOnEscape);
+	});
+
 	// The message index carrying the "Copied" badge, or -1 for none. One badge
 	// at a time: copying another answer retires this one, and a new turn or a
 	// session switch clears it. The page holds the value so the badge never
@@ -261,6 +286,9 @@
 		isNarrow = mq.matches;
 		const onChange = (e: MediaQueryListEvent) => {
 			isNarrow = e.matches;
+			// A drawer that was open on a phone must not stay open, with its
+			// scrim, when the window widens into the column layout.
+			if (!e.matches) sessionsOpen = false;
 		};
 		mq.addEventListener('change', onChange);
 		return () => mq.removeEventListener('change', onChange);
@@ -295,9 +323,10 @@
 				type="button"
 				aria-label={conversationsHidden ? 'Show conversations' : 'Hide conversations'}
 				aria-expanded={!conversationsHidden}
+				bind:this={toggleEl}
 				onclick={toggleSessions}
 			>
-				<Icon name="menu" size={20} />
+				<Icon name="chat" size={20} />
 			</button>
 			<span class="current-title">{currentTitle}</span>
 		</header>

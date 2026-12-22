@@ -31,6 +31,15 @@
 	// in the consequence and lands the caret on Cancel.
 	let pendingDelete = $state<ChatSession | null>(null);
 
+	// The drawer owns its own opening move: focus lands on the first control,
+	// so a keyboard user is inside it the moment it appears. The page gives
+	// focus back to the toggle when the drawer closes.
+	let newChatEl = $state<HTMLButtonElement | null>(null);
+
+	$effect(() => {
+		if (open) newChatEl?.focus();
+	});
+
 	function titleOf(s: ChatSession): string {
 		return s.title || 'Untitled';
 	}
@@ -53,7 +62,7 @@
 
 <aside class="sessions" class:open class:visible aria-label="Conversations">
 	<div class="sessions-header">
-		<button class="new-chat" type="button" onclick={onnew}>
+		<button class="new-chat" type="button" bind:this={newChatEl} onclick={onnew}>
 			<Icon name="plus" size={16} />
 			<span>New chat</span>
 		</button>
@@ -258,12 +267,19 @@
 			width: 17rem;
 			z-index: 90;
 			transform: translateX(-100%);
-			transition: transform 0.2s ease;
+			/* A closed drawer is off-canvas, not gone. Without this the controls
+			   stay in the tab order, and a phone keyboard user tabs through four
+			   invisible controls. The slide-out stays painted until the slide
+			   ends, the same allowance the navigation drawer uses. */
+			visibility: hidden;
+			transition: transform 0.2s ease, visibility 0s linear 0.2s;
 			box-shadow: var(--shadow-popover);
 		}
 
 		.sessions.open {
 			transform: none;
+			visibility: visible;
+			transition: transform 0.2s ease, visibility 0s;
 		}
 
 		.close-drawer {

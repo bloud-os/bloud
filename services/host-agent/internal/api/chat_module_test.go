@@ -5,6 +5,10 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -12,6 +16,8 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
+	"github.com/bloud-os/bloud/services/host-agent/internal/testdb"
+	"github.com/go-chi/chi/v5"
 )
 
 func TestChatBaseURLNormalizes(t *testing.T) {
@@ -122,5 +128,38 @@ func TestErrorLines(t *testing.T) {
 	got := errorLines("INFO ok\nERROR boom\na warning\nfatal crash\n")
 	if len(got) != 2 {
 		t.Fatalf("expected 2 error lines, got %d: %v", len(got), got)
+	}
+}
+
+// TestListSessionsAnswersWithAnEmptyArray: a store with no sessions answers
+// with an empty JSON array, never null. The dashboard reads the body as an
+// array. A null body made the chat page's render throw, so a fresh install
+// never reached the "No conversations yet." empty state.
+func TestListSessionsAnswersWithAnEmptyArray(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	mod := &chatModule{
+		chat:   store.NewChatStore(db),
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	router := chi.NewRouter()
+	NewChatRouter(mod, router)
+	server := httptest.NewServer(router)
+	t.Cleanup(server.Close)
+
+	resp, err := http.Get(server.URL + "/chat/sessions")
+	if err != nil {
+		t.Fatalf("GET /chat/sessions: %v", err)
+	}
+	t.Cleanup(func() { _ = resp.Body.Close() })
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status = %d, want 200", resp.StatusCode)
+	}
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body: %v", err)
+	}
+	if got := strings.TrimSpace(string(body)); got != "[]" {
+		t.Errorf("empty session list answered %q, want []", got)
 	}
 }

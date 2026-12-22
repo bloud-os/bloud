@@ -292,6 +292,13 @@ func (m *chatModule) ListSessionsHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "could not list sessions")
 			return
 		}
+		// An empty session list answers with an empty array, never null.
+		// The dashboard reads the body as an array. A null body made the
+		// chat page's render throw on a fresh install. GetSessionHandler
+		// coerces nil messages the same way.
+		if sessions == nil {
+			sessions = []*store.ChatSession{}
+		}
 		respondJSON(w, http.StatusOK, sessions)
 	}
 }
