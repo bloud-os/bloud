@@ -683,6 +683,45 @@ hand-chosen model.
 The whole map is re-rendered each pass, so a removed provider leaves no entry
 behind rather than lingering as a stale namespace.
 
+### How the harness delivers the bearer to its agent
+
+Bloud publishes the bearer into the consumer app's configuration. That is the
+end of Bloud's job for that credential. Bloud does not expose an API for a
+running consumer or an agent to read binding secrets back. The only credential
+reveal surface in the API is the admin-gated `client-credentials/reveal` path
+for providers that declare `clientAccess`, and that is a provider's own client
+credentials, not a binding read API.
+
+The harness that launches the agent owns delivery of the credential to the
+agent process. The harness must pass the credential to the agent through its
+own channel that is not redacted. Valid channels include:
+
+- an environment variable the harness sets,
+- a secret file the harness reads without redaction,
+- the harness credential store.
+
+Shell expansion, terminal output, and tool output are not valid delivery
+channels, because the harness redacts secrets there. A production transcript
+showed the failure this produces: an agent made a hand-rolled request, got a
+401, and scraped the token out of the wrapper config file because its own
+delivery path had dropped it.
+
+A 401 on a request from inside the agent is a harness delivery problem, not a
+missing Bloud API. Diagnose the harness's delivery path first.
+
+#### The rejected alternative: a scoped own-binding secret read API
+
+One alternative was considered and rejected: an API that lets a consumer read
+back only its own binding secrets. It was rejected for three reasons. It adds
+a new secret exposure surface that nothing in the product needs. The current
+authentication position model is operator-level (loopback and trusted nets),
+not per-app, so a consumer could not be authenticated as itself. And scoping
+the read across apps needs a new authentication design that does not exist
+today. Bloud already publishes the credential to the consumer app, so the
+harness can provide the delivery without a new surface. If a scoped read API
+becomes worth building later, it needs its own design issue with a concrete
+per-app authentication and audit design.
+
 ### Tool Search: how the namespaces reach the model
 
 The same pass that writes a namespace pins Hermes' progressive-disclosure layer
