@@ -120,27 +120,9 @@ SecureApt does not verify a standalone `.deb` passed to `apt-get install`. So
 `apt` establishes nothing about where the bytes came from, and immutability only
 prevents tampering after publication.
 
-The control that closes the provenance gap is `install.sh` itself. After the
-checksum check passes, the installer verifies the downloaded `.deb` against the
-GitHub build provenance attestation, pinned to one trust anchor:
-
-```sh
-gh attestation verify bloud_1.2.3_amd64.deb \
-  --repo bloud-os/bloud \
-  --signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml
-```
-
-This requires the `gh` CLI. The `gh` CLI must be signed in to GitHub before
-it can verify an attestation. The installer runs through `sudo`, so the root
-user must sign in. Run `sudo gh auth login`, or set the `GH_TOKEN`
-environment variable. `install.sh` requires `gh` and `sha256sum` before
-the privileged install. A missing `gh`, a missing or mismatched `SHA256SUMS`,
-or a failed attestation check prints a clear message and exits 1 before
-`apt-get` runs. No verification failure reaches the privileged install.
-
-The trust root is GitHub's OIDC identity of the `release-publish.yml`
-workflow, so there is no signing key to store or rotate. See
-[releases.md](releases.md#verifying-a-release) for the keyless identity model.
+`install.sh` requires `sha256sum` before the privileged install. A missing
+`SHA256SUMS`, a missing entry, or a mismatch prints a clear message and exits 1
+before `apt-get` runs. No verification failure reaches the privileged install.
 
 Each release carries three assets: the `.deb`, `install.sh`, and `SHA256SUMS`,
 and the publish step refuses anything else. The source is the tag the release
@@ -151,9 +133,6 @@ so verify the download by hand first:
 
 ```bash
 sha256sum bloud_*.deb   # compare the digest with the SHA256SUMS asset
-gh attestation verify bloud_*.deb \
-  --repo bloud-os/bloud \
-  --signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml
 sudo apt install ./bloud_*.deb
 ```
 
