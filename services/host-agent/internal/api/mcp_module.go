@@ -23,21 +23,17 @@ import (
 )
 
 // mcpModule serves the Bloud-native MCP endpoint on host-agent's own
-// listener. The plan for it (docs/plans/native-mcp-endpoint.md) puts the
-// endpoint beside the API rather than in a container: the tools read the
-// graph, the bindings, and the catalog from the process that already holds
-// them. The tool set is the wiring picture, the control-plane read tools
-// through the dashboard modules, the app lifecycle write tools and the
-// one-shot app exec tool behind the mcp_write_enabled gate; the write tools
-// submit intents through the same services the HTTP handlers use.
+// listener. The plan (docs/plans/native-mcp-endpoint.md) puts the endpoint
+// beside the API rather than in a container: the tools read the graph, the
+// bindings, and the catalog from the process that already holds them. The
+// tool set is the wiring picture, the control-plane reads, the lifecycle
+// writes behind the mcp_write_enabled gate, and the one-shot exec tool;
+// the writes submit intents through the same services the HTTP handlers use.
 //
 // The endpoint is direct-only on the agent port: the base Traefik config
 // excludes /mcp from the public catch-all, and it serves plain http on
-// host-agent's own port.
-//
-// The credential is the bearer the bloud-mcp app publishes under the `mcp`
-// contract. A request without the published bearer, or with a wrong one, gets
-// 401 and nothing else.
+// host-agent's own port. The credential is the bearer the bloud-mcp app
+// publishes under the `mcp` contract; a missing or wrong bearer gets 401.
 type mcpModule struct {
 	catalog catalog.CacheInterface
 	apps    store.AppStoreInterface
