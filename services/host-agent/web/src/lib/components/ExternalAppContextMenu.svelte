@@ -6,7 +6,7 @@
 	// Bloud owns and renames, gates, and uninstalls; an external record is a
 	// pointer the operator declared, so the actions are "edit the pointer" and
 	// "stop pointing".
-	import { onDestroy, onMount } from 'svelte';
+	import { onDestroy, onMount, tick } from 'svelte';
 	import { browser } from '$app/environment';
 	import Icon from './Icon.svelte';
 	import { isAdmin, select } from '$lib/store';
@@ -48,6 +48,28 @@
 		onClose?.();
 	}
 
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			onClose?.();
+			return;
+		}
+		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+		event.preventDefault();
+		const items = [...(menuEl?.querySelectorAll<HTMLElement>('.context-item') ?? [])];
+		if (items.length === 0) return;
+		const current = items.indexOf(document.activeElement as HTMLElement);
+		const step = event.key === 'ArrowDown' ? 1 : -1;
+		items[(current + step + items.length) % items.length]?.focus();
+	}
+
+	// The component stays mounted while the prop is null, so onMount is not
+	// enough: move focus into the first item when the menu opens.
+	$effect(() => {
+		if (!itemId) return;
+		void tick().then(() => menuEl?.querySelector<HTMLElement>('.context-item')?.focus());
+	});
+
 	onMount(() => {
 		document.addEventListener('click', handleDocumentClick);
 	});
@@ -67,13 +89,14 @@
 		role="menu"
 		aria-label={`Menu for ${displayName}`}
 		tabindex="-1"
+		onkeydown={handleKeydown}
 	>
-		<button class="context-item" onclick={handleConfigure}>
+		<button class="context-item" role="menuitem" onclick={handleConfigure}>
 			<Icon name="settings" size={16} />
 			Configure {isProvider ? 'remote app' : 'launcher'}
 		</button>
-		<hr class="context-divider" />
-		<button class="context-item danger" onclick={handleRemove}>
+		<hr class="context-divider" role="separator" />
+		<button class="context-item danger" role="menuitem" onclick={handleRemove}>
 			<Icon name="trash" size={16} />
 			Remove
 		</button>
