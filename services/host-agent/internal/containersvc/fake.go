@@ -20,6 +20,13 @@ type ExecCall struct {
 	Cmd  []string
 }
 
+// StreamCall is one recorded Stream call.
+type StreamCall struct {
+	Container string
+	Cmd       []string
+	Options   StreamOptions
+}
+
 // Fake is a programmable Service for tests. It records every call and answers
 // with the preconfigured value or error.
 type Fake struct {
@@ -27,15 +34,20 @@ type Fake struct {
 	State      container.State
 	LogText    string
 	Result     ExecResult
+	// Session is the stream the Stream method answers with. nil answers
+	// with a nil stream, which callers must not use.
+	Session Stream
 
 	ListErr    error
 	InspectErr error
 	LogsErr    error
 	ExecErr    error
+	StreamErr  error
 
 	ListCalls    int
 	LogsCalls    []LogsCall
 	ExecCalls    []ExecCall
+	StreamCalls  []StreamCall
 	InspectCalls []string
 }
 
@@ -71,4 +83,12 @@ func (f *Fake) Exec(_ context.Context, name string, cmd []string) (ExecResult, e
 		return ExecResult{}, f.ExecErr
 	}
 	return f.Result, nil
+}
+
+func (f *Fake) Stream(_ context.Context, container string, cmd []string, opts StreamOptions) (Stream, error) {
+	f.StreamCalls = append(f.StreamCalls, StreamCall{Container: container, Cmd: cmd, Options: opts})
+	if f.StreamErr != nil {
+		return nil, f.StreamErr
+	}
+	return f.Session, nil
 }
