@@ -4,6 +4,8 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
@@ -55,19 +57,41 @@ func (m *settingsModule) SetMCPWriteEnabledHandler() http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
-		if m.settingsStore == nil {
-			respondError(w, http.StatusServiceUnavailable, "settings cannot be stored right now")
-			return
-		}
 		value := "false"
 		if req.Enabled {
 			value = "true"
 		}
-		if err := m.settingsStore.Set(store.SettingMCPWriteEnabled, value); err != nil {
-			m.logger.Error("failed to store the MCP write flag", "error", err)
-			respondError(w, http.StatusInternalServerError, "could not store the setting")
+		if err := m.SetMCPWriteEnabled(value); err != nil {
+			switch {
+			case errors.Is(err, errSettingsUnavailable):
+				respondError(w, http.StatusServiceUnavailable, err.Error())
+			case errors.Is(err, errSettingStoreFailed):
+				respondError(w, http.StatusInternalServerError, "could not store the setting")
+			default:
+				respondError(w, http.StatusBadRequest, err.Error())
+			}
 			return
 		}
 		respondJSON(w, http.StatusOK, mcpWriteEnabledResponse{Enabled: m.mcpWriteEnabled()})
 	}
+}
+
+// SetMCPWriteEnabled stores the gate flag as the literal string "true" or
+// "false". Any other value is refused: the gate reads exactly one of those two
+// strings, so anything else would read as "not enabled" while the row claimed
+// otherwise. The MCP set-setting tool calls it, so both surfaces store the
+// flag the same way. No reconcile pass is submitted, because no container or
+// app reads the row.
+func (m *settingsModule) SetMCPWriteEnabled(value string) error {
+	if value != "true" && value != "false" {
+		return fmt.Errorf("the %s setting must be \"true\" or \"false\"", store.SettingMCPWriteEnabled)
+	}
+	if m.settingsStore == nil {
+		return errSettingsUnavailable
+	}
+	if err := m.settingsStore.Set(store.SettingMCPWriteEnabled, value); err != nil {
+		m.logger.Error("failed to store the MCP write flag", "error", err)
+		return fmt.Errorf("%w: %w", errSettingStoreFailed, err)
+	}
+	return nil
 }
