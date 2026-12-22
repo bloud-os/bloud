@@ -116,10 +116,13 @@ way (see
 [`github.com/bloud-os/bloud`](https://github.com/bloud-os/bloud).
 
 **The published `.deb` is `linux/amd64`, whatever machine runs the publish.**
-`install.sh` takes the first `.deb` of the newest release and matches no
-architecture, so one build serves every machine, and a home server is x86_64.
-The release command defaults to `amd64` and refuses any other architecture;
-`--arch` is for a local `./bloud package`, never for a publish. See
+`install.sh` resolves the newest release, or the one `--version` pins, and
+selects the `.deb` that matches the host Debian architecture. It refuses the
+install when the release has no `.deb` for that architecture. Published
+releases carry `amd64` only, so one build serves every machine, and a home
+server is x86_64. The release command defaults to `amd64` and refuses any
+other architecture; `--arch` is for a local `./bloud package`, never for a
+publish. See
 [docs/operations/releases.md](docs/operations/releases.md#the-package-architecture-is-amd64).
 
 ## Toolchain & first-time setup

@@ -305,6 +305,16 @@ immutability setting enabled. See
 out, and for how [`install.sh`](../../install.sh) resolves the newest or a
 pinned release at install time.
 
+To install one published version, for a rollback, pin the version:
+
+```bash
+curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh -s -- --version v0.6.0
+```
+
+The installer accepts `vMAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH`. A version
+the releases API does not publish is an error before the download, and the
+installer never falls back to the newest release.
+
 **A version number is spent the moment it publishes, and deleting the release
 does not give it back.** GitHub reserves the tag name of every release
 immutability has ever published on that repository:
