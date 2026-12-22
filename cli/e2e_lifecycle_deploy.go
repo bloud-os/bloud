@@ -151,14 +151,15 @@ func (r *lifecycle) ingressCanonicalPort() string {
 // entrypoint and on the always-present 8080 compat entrypoint that app
 // containers use to resolve `sso.localhost` for OIDC discovery. The 200 from
 // /api/health on each proves requests are routed through to host-agent, not
-// just that Traefik is alive. Runs after buildAndDeploy, which waits for the
-// API, so the system apps have converged.
+// just that Traefik is alive. The Traefik control plane (/ping) is
+// loopback-only on the internal entrypoint, so it is probed there. Runs after
+// buildAndDeploy, which waits for the API, so the system apps have converged.
 func (r *lifecycle) assertIngressEntrypoints() error {
 	r.step("Asserting ingress entrypoints (" + r.ingressCanonicalPort() + " canonical, 8080 compat)")
 	return r.remoteRun(remoteAssertIngressScript, r.ingressCanonicalPort())
 }
 
-var remoteAssertIngressScript = `for port in "$1" 8080; do
-  curl -fsS "http://localhost:$port/ping" | grep -qi ok
+var remoteAssertIngressScript = `curl -fsS "http://127.0.0.1:18081/ping" | grep -qi ok
+for port in "$1" 8080; do
   test "$(curl -s -o /dev/null -w '%{http_code}' "http://localhost:$port/api/health")" = 200
 done`

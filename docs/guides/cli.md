@@ -92,7 +92,7 @@ ports and the documents that list them cannot disagree. Before this, the same nu
 five hand-written places, and two of them were wrong: the QEMU launch list omitted guest 8000
 and 8222 while the backend's port map advertised both, and every app added later was in no
 forward list at all. A declared port that cannot be forwarded is named in the block with its
-reason rather than dropped: Traefik's own dashboard on guest 8080 yields to the public
+reason rather than dropped: Traefik's declared port on guest 8080 yields to the public
 entrypoint, which is already published on host 8080.
 
 The login table has one override, the `loginQuirks` table in `cli/catalogdoc.go`, for the

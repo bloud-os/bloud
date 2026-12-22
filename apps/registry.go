@@ -24,7 +24,6 @@ import (
 	_ "github.com/bloud-os/bloud/apps/affine"
 	_ "github.com/bloud-os/bloud/apps/affine-mcp"
 	_ "github.com/bloud-os/bloud/apps/arr-mcp"
-	_ "github.com/bloud-os/bloud/apps/calino"
 	_ "github.com/bloud-os/bloud/apps/cinny"
 	_ "github.com/bloud-os/bloud/apps/coder"
 	_ "github.com/bloud-os/bloud/apps/dav-mcp"
@@ -69,7 +68,6 @@ func NodeNames() []string {
 		"apps-affine",
 		"apps-affine-mcp",
 		"apps-arr-mcp",
-		"apps-calino",
 		"apps-cinny",
 		"apps-coder",
 		"apps-dav-mcp",

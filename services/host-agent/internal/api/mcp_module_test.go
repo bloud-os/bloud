@@ -23,9 +23,17 @@ const testBearer = "test-bearer-DO-NOT-LEAK"
 // the secret store, the catalog and installed set the wiring tool reads.
 func newMCPTestServer(t *testing.T, installed []string, apps []*catalog.App) *httptest.Server {
 	t.Helper()
+	return newMCPTestServerWithToken(t, testBearer, installed, apps)
+}
+
+// newMCPTestServerWithToken wires the endpoint with a chosen published
+// bearer: the empty string is the "endpoint disabled" case the listener has to
+// fail closed on.
+func newMCPTestServerWithToken(t *testing.T, token string, installed []string, apps []*catalog.App) *httptest.Server {
+	t.Helper()
 
 	secrets := newFakeSecrets()
-	require.NoError(t, secrets.SetAppSecret("bloud-mcp", "httpToken", testBearer))
+	require.NoError(t, secrets.SetAppSecret("bloud-mcp", "httpToken", token))
 
 	cat := NewFakeCatalogCache()
 	for _, a := range apps {
@@ -71,6 +79,41 @@ func TestMCPEndpointRejectsMissingAndWrongBearer(t *testing.T) {
 		_ = resp.Body.Close()
 		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "bearer %q", token)
 	}
+}
+
+// An empty published bearer disables the endpoint entirely: the listener fails
+// closed, the same rule the operator token path follows. No bearer at all, and
+// not even the wrong one's 401-with-a-chance: nothing gets through.
+func TestMCPEndpointEmptyPublishedBearerFailsClosed(t *testing.T) {
+	ts := newMCPTestServerWithToken(t, "", nil, nil)
+
+	for _, token := range []string{"", "wrong", testBearer} {
+		req, err := http.NewRequest(http.MethodPost, ts.URL+"/mcp", nil)
+		require.NoError(t, err)
+		if token != "" {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		_ = resp.Body.Close()
+		assert.Equal(t, http.StatusUnauthorized, resp.StatusCode, "bearer %q", token)
+	}
+}
+
+// The published bearer opens the endpoint: the request reaches the MCP handler
+// instead of the 401 gate. The handler answers 400 to an empty body, which is
+// what separates "accepted and unanswered" from "never accepted".
+func TestMCPEndpointValidBearerIsAccepted(t *testing.T) {
+	ts := newMCPTestServer(t, nil, nil)
+
+	req, err := http.NewRequest(http.MethodPost, ts.URL+"/mcp", nil)
+	require.NoError(t, err)
+	req.Header.Set("Authorization", "Bearer "+testBearer)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.NotEqual(t, http.StatusUnauthorized, resp.StatusCode,
+		"a valid bearer must reach the MCP handler")
 }
 
 // TestMCPBloudWiringAnswersOverTheWire drives a real MCP session against the

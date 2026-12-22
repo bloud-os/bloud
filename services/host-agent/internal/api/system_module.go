@@ -208,10 +208,10 @@ func (m *systemModule) StorageHandler() http.HandlerFunc {
 
 // ---- Router ----
 
-// NewSystemRouter registers all system-related routes on the given router.
-// /system/diagnostics is registered on the authenticated router, not here (see
-// registerRoutes): the other system routes are public info, but resolver
-// upstreams are operator-only.
+// NewSystemRouter mounts all system routes on one router. It is the unit-test
+// mount: the production router registers /health publicly and the other three
+// behind the session middleware (see registerRoutes), because status, storage,
+// and the developer graph report the host and its container topology.
 func NewSystemRouter(mod *systemModule, r chi.Router) {
 	r.Get("/health", mod.HealthHandler())
 	r.Get("/system/status", mod.SystemStatusHandler())
