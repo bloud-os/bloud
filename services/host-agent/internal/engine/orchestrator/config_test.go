@@ -42,7 +42,7 @@ func configSchema() map[string]catalog.ConfigField {
 func TestBuildAppConfig_DefaultsWithoutStoredValues(t *testing.T) {
 	app := &catalog.App{CatalogID: configApp, Config: configSchema()}
 
-	got := buildAppConfig(app, nil)
+	got := BuildAppConfig(app, nil)
 
 	assert.Equal(t, map[string]any{
 		"mode":  "fast",
@@ -55,7 +55,7 @@ func TestBuildAppConfig_DefaultsWithoutStoredValues(t *testing.T) {
 func TestBuildAppConfig_StoredValuesOverrideDefaults(t *testing.T) {
 	app := &catalog.App{CatalogID: configApp, Config: configSchema()}
 
-	got := buildAppConfig(app, map[string]any{
+	got := BuildAppConfig(app, map[string]any{
 		"mode":  "slow",
 		"limit": float64(30), // stored values arrive from JSON, where a number is a float64
 		"debug": true,
@@ -70,7 +70,7 @@ func TestBuildAppConfig_StoredValuesOverrideDefaults(t *testing.T) {
 func TestBuildAppConfig_InvalidStoredValueIsIgnored(t *testing.T) {
 	app := &catalog.App{CatalogID: configApp, Config: configSchema()}
 
-	got := buildAppConfig(app, map[string]any{
+	got := BuildAppConfig(app, map[string]any{
 		"mode":  5,      // a number where a string is declared
 		"limit": "soon", // a string where an int is declared
 		"ghost": true,   // a key the app does not declare
@@ -86,7 +86,7 @@ func TestBuildAppConfig_InvalidStoredValueIsIgnored(t *testing.T) {
 func TestBuildAppConfig_FractionalStoredIntIsIgnored(t *testing.T) {
 	app := &catalog.App{CatalogID: configApp, Config: configSchema()}
 
-	got := buildAppConfig(app, map[string]any{"limit": 30.5})
+	got := BuildAppConfig(app, map[string]any{"limit": 30.5})
 
 	assert.Equal(t, 60, got["limit"], "a stored 30.5 does not match the int type")
 }

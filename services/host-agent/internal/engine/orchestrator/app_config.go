@@ -28,16 +28,18 @@ func (o *Orchestrator) loadAppConfig(catalogApp *catalog.App) map[string]any {
 	} else if installed != nil {
 		stored = installed.Config
 	}
-	return buildAppConfig(catalogApp, stored)
+	return BuildAppConfig(catalogApp, stored)
 }
 
-// buildAppConfig computes the effective config values for one app: the
+// BuildAppConfig computes the effective config values for one app: the
 // declared defaults (or the zero value for the type when no default is
 // declared) overlaid with the operator's stored values. A stored value is
 // applied only when the key is declared and the value carries the field's
 // type; anything else is ignored and the default stands. The result is never
-// nil, so a configurator can read a declared key without a nil check.
-func buildAppConfig(catalogApp *catalog.App, stored map[string]any) map[string]any {
+// nil, so a configurator can read a declared key without a nil check. The
+// MCP config tools call it, so a tool reports the same effective values the
+// orchestrator hands to a configurator.
+func BuildAppConfig(catalogApp *catalog.App, stored map[string]any) map[string]any {
 	out := make(map[string]any, len(catalogApp.Config))
 	for name, field := range catalogApp.Config {
 		out[name] = configDefaultValue(field)

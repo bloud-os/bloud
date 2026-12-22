@@ -162,6 +162,7 @@ func registerMCPReadTools(server *mcp.Server, mod *mcpModule) {
 		Description: "List the external apps registered on this instance: " +
 			"launchers and providers. Never returns credential values.",
 	}, mod.bloudListExternalApps)
+	registerMCPAppConfigReadTools(server, mod)
 }
 
 // registerMCPWriteTools registers the tools that change state. Every one of
@@ -188,6 +189,7 @@ func registerMCPWriteTools(server *mcp.Server, mod *mcpModule) {
 		Description: "Reload the app catalog from disk. Requires MCP writes " +
 			"enabled. Input: {}.",
 	}, mod.bloudRefreshCatalog)
+	registerMCPAppConfigWriteTools(server, mod)
 	registerMCPControlPlaneWriteMoreTools(server, mod)
 	registerMCPExecTools(server, mod)
 }
