@@ -1,6 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
-	import { onMount, onDestroy } from 'svelte';
+	import { onMount, onDestroy, tick } from 'svelte';
 	import { browser } from '$app/environment';
 	import Icon from './Icon.svelte';
 	import type { App } from '$lib/types';
@@ -35,6 +35,13 @@
 		}
 	}
 
+	// The component stays mounted while the prop is null, so onMount is not
+	// enough: move focus into the first item when the menu opens.
+	$effect(() => {
+		if (!app) return;
+		void tick().then(() => menuEl?.querySelector<HTMLElement>('.context-item')?.focus());
+	});
+
 	function handleClientAccess() {
 		if (app) {
 			onClientAccess?.(app);
@@ -47,6 +54,21 @@
 		// must not close it before the button's own handler runs.
 		if (menuEl && event.target instanceof Node && menuEl.contains(event.target)) return;
 		onClose?.();
+	}
+
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape') {
+			event.preventDefault();
+			onClose?.();
+			return;
+		}
+		if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+		event.preventDefault();
+		const items = [...(menuEl?.querySelectorAll<HTMLElement>('.context-item') ?? [])];
+		if (items.length === 0) return;
+		const current = items.indexOf(document.activeElement as HTMLElement);
+		const step = event.key === 'ArrowDown' ? 1 : -1;
+		items[(current + step + items.length) % items.length]?.focus();
 	}
 
 	// Nudge set after the menu is measured, so a menu opened near an edge stays
@@ -82,20 +104,22 @@
 		class="context-menu"
 		style="left: {position.x + nudge.x}px; top: {position.y + nudge.y}px;"
 		role="menu"
+		aria-label={`Menu for ${app.display_name}`}
 		tabindex="-1"
+		onkeydown={handleKeydown}
 	>
-		<button class="context-item" onclick={handleRename}>
+		<button class="context-item" role="menuitem" onclick={handleRename}>
 			<Icon name="edit" size={16} />
 			Rename
 		</button>
 		{#if app.has_client_access}
-			<button class="context-item" onclick={handleClientAccess}>
+			<button class="context-item" role="menuitem" onclick={handleClientAccess}>
 				<Icon name="key" size={16} />
 				Client access
 			</button>
 		{/if}
-		<hr class="context-divider" />
-		<button class="context-item danger" onclick={handleUninstall}>
+		<hr class="context-divider" role="separator" />
+		<button class="context-item danger" role="menuitem" onclick={handleUninstall}>
 			<Icon name="trash" size={16} />
 			Uninstall
 		</button>
