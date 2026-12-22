@@ -3,6 +3,7 @@
 package api
 
 import (
+	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,6 +13,27 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
+
+// The system info routes are behind the session middleware: the developer
+// graph reports container names, topology, and lifecycle phases, and status
+// and storage report the host. A public caller gets 401; a signed-in user
+// gets what the UI renders.
+func TestSystemHTTP_RequiresSession(t *testing.T) {
+	server := newAuthTestServer(t, nil)
+	const public = "203.0.113.9:5555"
+	routes := []string{"/api/system/developer", "/api/system/status", "/api/system/storage"}
+
+	for _, path := range routes {
+		w := do(t, server, http.MethodGet, path, public, nil)
+		require.Equal(t, http.StatusUnauthorized, w.Code, "%s without a session", path)
+	}
+
+	cookie := newSession(t, server, "alice", store.RoleMember)
+	for _, path := range routes {
+		w := do(t, server, http.MethodGet, path, public, nil, cookie)
+		require.Equal(t, http.StatusOK, w.Code, "%s with a valid session", path)
+	}
+}
 
 // containerGraph puts a multi-container app in the store and its catalog entry
 // in the cache, then hands back the graph built from the given node states.

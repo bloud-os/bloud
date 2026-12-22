@@ -219,7 +219,7 @@ func NewRouter(
 	// ---- Wire middleware and routes ----
 
 	r := chi.NewRouter()
-	applyRouterMiddleware(r)
+	applyRouterMiddleware(r, cfg)
 
 	// Public routes
 	pub := r.With(mods.requestTimeout)
@@ -235,9 +235,10 @@ func NewRouter(
 
 	mods.registerRoutes(r)
 
-	// The MCP endpoint is outside the /api subtree and outside the operator
-	// middleware: its credential is the bearer the bloud-mcp app publishes,
-	// and it is not on the public Traefik origin.
+	// The MCP endpoint is direct-only on the agent port: the base Traefik
+	// config excludes /mcp from the public catch-all, so it is reachable only
+	// on host-agent's own listener. It is also outside the operator middleware:
+	// its credential is the bearer the bloud-mcp app publishes.
 	NewMCPRouter(mods.mcp, r)
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {
@@ -413,7 +414,14 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 }
 
 // applyRouterMiddleware installs the shared middleware stack.
-func applyRouterMiddleware(r *chi.Mux) {
+//
+// The credentialed CORS allowlist is a development-mode switch
+// (BLOUD_DEV_CORS): the Vite dev server and the local e2e runs keep their
+// localhost origins. Production installs no CORS middleware at all, because
+// go-chi/cors treats an empty AllowedOrigins list as "allow every origin",
+// and a credentialed allowlist for localhost origins would let any page on
+// the machine read the API with the session cookie.
+func applyRouterMiddleware(r *chi.Mux, cfg ServerConfig) {
 	r.Use(middleware.RequestID)
 	// NOTE: no middleware.RealIP. It rewrites r.RemoteAddr from client-supplied
 	// True-Client-IP / X-Real-IP / X-Forwarded-For, and RemoteAddr is the input
@@ -422,14 +430,16 @@ func applyRouterMiddleware(r *chi.Mux) {
 	// for anything else in host-agent.
 	r.Use(middleware.Logger)
 	r.Use(middleware.Recoverer)
-	r.Use(cors.Handler(cors.Options{
-		AllowedOrigins:   []string{"http://localhost:5173", "http://localhost:8080"},
-		AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
-		AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
-		ExposedHeaders:   []string{"Link"},
-		AllowCredentials: true,
-		MaxAge:           300,
-	}))
+	if cfg.DevCORS {
+		r.Use(cors.Handler(cors.Options{
+			AllowedOrigins:   []string{"http://localhost:5173", "http://localhost:8080"},
+			AllowedMethods:   []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"},
+			AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+			ExposedHeaders:   []string{"Link"},
+			AllowCredentials: true,
+			MaxAge:           300,
+		}))
+	}
 }
 
 // registerRoutes mounts the /api subtree: the long-lived streams, the
@@ -445,19 +455,26 @@ func (m *routerModules) registerRoutes(r chi.Router) {
 
 		// Non-streaming public routes. The setup pair must be reachable before
 		// any credential exists: first-run has no user to authenticate as.
+		// Everything else under /api is authenticated: the system info routes
+		// report the host's CPU, memory, disk, and container topology, and a
+		// public origin has no business serving them.
 		npub := api.With(m.requestTimeout)
 		npub.Get("/health", m.system.HealthHandler())
 		NewSetupRouter(m.settings, npub)
 		npub.Get("/auth/me", m.auth.GetCurrentUserHandler())
 
-		// System info (public, no auth required)
-		NewSystemRouter(m.system, npub)
-
 		// Authenticated non-streaming routes
 		auth := api.With(m.requestTimeout, m.authMiddleware)
 
-		// Operator-only diagnostics: unlike the public system-info routes,
-		// this reports resolver upstreams and container names.
+		// System info: status and storage report the host, the developer graph
+		// reports container names, topology, and lifecycle phases. The UI needs
+		// them for a signed-in user; an unauthenticated caller gets 401.
+		auth.Get("/system/status", m.system.SystemStatusHandler())
+		auth.Get("/system/storage", m.system.StorageHandler())
+		auth.Get("/system/developer", m.system.DeveloperGraphHandler())
+
+		// Operator-only diagnostics: reports resolver upstreams and container
+		// names from inside the runtime.
 		auth.Get("/system/diagnostics", m.system.DiagnosticsHandler())
 
 		// User-accessible routes (registered directly)

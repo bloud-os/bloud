@@ -2,11 +2,12 @@
 /**
  * The address an external agent dials to reach the Bloud MCP endpoint.
  *
- * The endpoint is host-agent's own listener, not a routed app: it is not on
- * the public Traefik origin, and it serves plain http on the agent's port.
- * The instance address gives the host; the port and the path are the
- * listener's, and the port is the agent's default bind, the same 3000 the
- * port table forwards.
+ * The endpoint is host-agent's own listener, not a routed app: the base
+ * Traefik config excludes /mcp from the public catch-all, and it serves
+ * plain http on the agent's port. That is a documented local-only exception
+ * to the public HTTPS origin: an agent can use it only from a machine that
+ * can reach the Bloud machine's port 3000 directly. The instance address
+ * gives the host; the port and the path are the listener's.
  */
 
 /** The port host-agent's listener serves the /mcp endpoint on. */

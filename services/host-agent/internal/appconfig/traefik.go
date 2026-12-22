@@ -148,6 +148,13 @@ func (c *TraefikConfigurator) Remove(ctx context.Context, _ *configurator.AppSta
 // alone by setting BLOUD_TRAEFIK_PORT=8080.
 const traefikCompatPort = 8080
 
+// traefikInternalPort is the loopback-only entrypoint that serves the Traefik
+// control plane (/ping). Traefik runs on the host network, so binding it to
+// 127.0.0.1 keeps the container health check and the operator working while no
+// public entrypoint serves api@internal or ping@internal. The port is not in
+// any app's debug port table, so nothing else claims it.
+const traefikInternalPort = 18081
+
 func (c *TraefikConfigurator) staticConfig() string {
 	// Traefik's default is to discard client-supplied X-Forwarded-* / X-Real-Ip
 	// from untrusted peers and set them itself. That default stays unless the
@@ -160,16 +167,18 @@ func (c *TraefikConfigurator) staticConfig() string {
 	if c.traefikPort != traefikCompatPort {
 		entrypoints += c.entrypointYaml("web-local", traefikCompatPort)
 	}
+	// The internal entrypoint is loopback-only: it serves the Traefik control
+	// plane (/ping) to the container health check and to a local operator, and
+	// no public entrypoint routes to api@internal or ping@internal. No
+	// forwardedHeaders block: a loopback bind has no upstream proxy to trust.
+	entrypoints += "  internal:\n    address: \"127.0.0.1:" + strconv.Itoa(traefikInternalPort) + "\"\n"
 	return `entryPoints:
 ` + entrypoints + `providers:
   file:
     directory: "/dynamic"
     watch: true
-api:
-  dashboard: true
 # manualRouting keeps the ping@internal service but drops Traefik's default
-# ping router, so base.yml can route /ping on every entrypoint (the container
-# health check probes the compat port, which is not always the canonical one).
+# ping router, so base.yml can route /ping on the internal entrypoint only.
 ping:
   manualRouting: true
 log:
@@ -207,18 +216,15 @@ func (c *TraefikConfigurator) baseDynamicConfig() string {
 	agentURL := "http://localhost:" + strconv.Itoa(c.hostAgentPort)
 	return `http:
   routers:
-    # Liveness probe, served by Traefik itself on every entrypoint (the static
-    # config enables ping.manualRouting so this router can own /ping).
+    # Liveness probe, served by Traefik itself on the internal (loopback-only)
+    # entrypoint. The static config enables ping.manualRouting so this router
+    # can own /ping; no public entrypoint serves ping@internal.
     traefik-ping:
       rule: "PathPrefix(` + "`" + `/ping` + "`" + `)"
       service: ping@internal
+      entryPoints:
+        - internal
       priority: 96
-
-    # Traefik dashboard (access via /dashboard/)
-    traefik-dashboard:
-      rule: "PathPrefix(` + "`" + `/dashboard` + "`" + `)"
-      service: api@internal
-      priority: 95
 
     # Host agent API
     host-api:
@@ -232,9 +238,12 @@ func (c *TraefikConfigurator) baseDynamicConfig() string {
       service: host-agent
       priority: 89
 
-    # Bloud UI (catch-all)
+    # Bloud UI (catch-all). /mcp is excluded: the MCP endpoint is direct-only
+    # on the agent port behind its bearer, and the public origin must not
+    # forward to it. A request to /mcp here matches no router and Traefik
+    # answers 404.
     bloud-ui:
-      rule: "PathPrefix(` + "`" + `/` + "`" + `)"
+      rule: "PathPrefix(` + "`" + `/` + "`" + `) && !PathPrefix(` + "`" + `/mcp` + "`" + `)"
       service: host-agent
       priority: 1
 
