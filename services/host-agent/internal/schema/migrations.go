@@ -94,6 +94,7 @@ var Migrations = []Migration{
 		return err
 	}},
 	{15, "apps.clear_data", ensureColumn("apps", "clear_data", "INTEGER NOT NULL DEFAULT 0")},
+	{16, "apps.config", ensureColumn("apps", "config", "TEXT NOT NULL DEFAULT '{}'")},
 }
 
 // retiredChange is the body of a ledger entry whose subject no longer
@@ -281,6 +282,8 @@ type queryable interface {
 // ensureColumn returns a migration that adds a column only when the
 // table lacks it (checked, not error-suppressed like the old
 // duplicate-column tolerance).
+//
+//nolint:unparam // table keeps its parameter so the helper reads like ensureColumnIfTable, and a future migration on another table should not force a signature change
 func ensureColumn(table, column, definition string) func(*sql.Tx) error {
 	return func(tx *sql.Tx) error {
 		ok, err := tableExists(tx, table)

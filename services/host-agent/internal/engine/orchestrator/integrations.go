@@ -64,6 +64,7 @@ func (o *Orchestrator) buildAppState(id string) *configurator.AppState {
 	}
 
 	state.Integrations = o.buildIntegrations(catalogApp.CatalogID, catalogApp)
+	state.Config = o.loadAppConfig(catalogApp)
 
 	return state
 }
