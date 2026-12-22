@@ -154,16 +154,16 @@ check is green on a clean tree and gets stricter on its own every time someone
 splits a file. A plain cap over a tree that already contains long files is red
 for reasons nobody introduced, which makes it safe to ignore. The baseline is
 empty today: the nine files that needed the ratchet are split, so the plain cap
-applies everywhere and the block is the assertion that nothing is exempt. Four
-things fail: a new file over 500 with no exemption; an exempt file grown past its
-recorded ceiling; a baseline entry for a file that no longer exists; and a
-baseline entry looser than the file it guards, because that leaves headroom for
-the file to grow back. `npm run check:file-length:update` fixes the last two and
-can only ever lower a number or drop an entry. It cannot add one, so a new
+applies everywhere and the block is the assertion that nothing is exempt. Two
+things fail: a new file over 500 with no exemption, and an exempt file grown
+past its recorded ceiling. A baseline entry for a file that no longer exists,
+or one looser than the file it guards, is an improvement. The check prints it
+and passes, and the CI ratchet job lowers the baseline after merge. The update
+command can only lower a number or drop an entry. It cannot add one, so a new
 exemption has to be typed into the block by hand and shows up in the diff.
 This is the same shape as the `EXCEPTIONS` table above and the `internal/wire`
 completeness test: the exemption is data, it is reviewed, and an exemption that
-guards nothing is itself a failure.
+guards nothing is removed on its own.
 
 Coverage ratchet: unit-test line coverage has a floor for each Go package (in
 all five Go modules) and each TypeScript workspace (`web` and `harness`),
@@ -174,16 +174,21 @@ baseline floors only rise: `npm run check:coverage:update` raises a floor when
 coverage grows, adds a new package or workspace, and drops a deleted one, but it
 refuses to lower an existing floor. An intentional drop is edited into the JSON
 by hand so the decision appears in review. A floor looser than the current tree
-also fails as stale, so adding tests tightens the ratchet in the same change.
-Each floor allows 0.10 percentage points of jitter, because timing-dependent
-tests and re-executed test binaries can move one or two statements between runs.
+is an improvement: the check prints it and passes, and the CI ratchet job
+rewrites the floor after merge. Each floor allows 0.10 percentage points of
+jitter, because timing-dependent tests and re-executed test binaries can move
+one or two statements between runs.
 
 Comment length: no comment block may grow past 12 consecutive comment lines
 (`npm run check:comment-length`, `scripts/comment-length.mjs`). It governs the
 same file set as the code-length ratchet plus the `.mjs` tooling, and it is a
-ratchet with the same four failures and the same `--update` that can only lower.
+ratchet with the same two failures and the same behavior on an improvement.
 The recorded ceilings live in
 `scripts/comment-length.baseline.json`.
+
+Ratchet updates run in CI. The `Ratchet baselines` workflow runs on every push
+to main. It runs the three update commands and commits the new baselines with
+`[skip ci]`. No author has to run an update command by hand for an improvement.
 
 The check exists because both other size gates exclude comments on purpose:
 `funlen` sets `ignore-comments: true`, and `check:file-length` counts non-comment

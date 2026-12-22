@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
@@ -389,7 +388,7 @@ func (m *appsModule) buildClientAccessSet() map[string]bool {
 func (m *appsModule) IconHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
-		if m.appsDir == "" || name == "" || strings.ContainsAny(name, "\\/") {
+		if m.appsDir == "" || !catalog.ValidID(name) {
 			http.NotFound(w, r)
 			return
 		}

@@ -1,0 +1,83 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Ratchets the baseline files down after a merge. The three ratchet checks
+# (file length, comment length, coverage) fail a regression, and pass an
+# improvement without requiring the author to run the update command by hand.
+# This job runs on every push to main, rewrites the baselines to the tree as it
+# stands, and commits the result.
+#
+# Each update command can only tighten a ceiling or drop a stale entry, never
+# raise or add one, so an exemption stays a reviewed decision in the diff. The
+# coverage update refuses to lower a floor and fails the job if one dropped.
+#
+# The commit is marked [skip ci] so it does not start another validation pass.
+name: Ratchet baselines
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ratchet-baselines-main
+  cancel-in-progress: false
+
+jobs:
+  ratchet:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          ref: refs/heads/main
+          fetch-depth: 1
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.25'
+          cache-dependency-path: |
+            services/host-agent/go.sum
+            apps/go.sum
+            cli/go.sum
+            pkg/go.sum
+            pluginboundary/go.sum
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install the browser harness
+        run: npm --prefix harness ci
+
+      - name: Ratchet the file-length baseline
+        run: npm run check:file-length:update
+
+      - name: Ratchet the comment-length baseline
+        run: npm run check:comment-length:update
+
+      - name: Ratchet the coverage baseline
+        run: npm run check:coverage:update
+
+      - name: Commit the ratchet
+        run: |
+          set -euo pipefail
+          files='scripts/file-length.mjs scripts/comment-length.baseline.json scripts/coverage.baseline.json'
+          if git diff --quiet -- $files; then
+            echo "ratchet baselines already tight; nothing to commit"
+            exit 0
+          fi
+          git config user.name "ratchet bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add $files
+          git commit --no-verify -m "chore: ratchet baselines [skip ci]"
+          git push origin HEAD:main
