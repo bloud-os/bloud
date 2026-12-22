@@ -146,6 +146,7 @@ function check(listFlag) {
   const baseline = readBaseline();
   const files = listFlag ? listFlag.split(',').filter(langOf) : trackedSources();
   const errors = [];
+  const notices = [];
 
   for (const file of files) {
     if (!langOf(file)) continue;
@@ -166,21 +167,18 @@ function check(listFlag) {
   for (const [file, ceiling] of Object.entries(baseline)) {
     const actual = longestBlock(file);
     if (actual === 0) {
-      errors.push(`${BASELINE_PATH}: entry for ${file} guards nothing: the file is gone or no longer governed`);
+      notices.push(`${file}: entry guards nothing: the file is gone or no longer governed`);
       continue;
     }
     if (actual <= MAX_BLOCK) {
-      errors.push(
-        `${BASELINE_PATH}: entry for ${file} guards nothing: its longest block is ${actual}, ` +
-          `at or under the cap of ${MAX_BLOCK}. Run: npm run check:comment-length:update`,
+      notices.push(
+        `${file}: entry guards nothing: its longest block is ${actual}, ` +
+          `at or under the cap of ${MAX_BLOCK}`,
       );
       continue;
     }
     if (actual < ceiling) {
-      errors.push(
-        `${BASELINE_PATH}: entry for ${file} is looser than the file it guards ` +
-          `(${ceiling} recorded, ${actual} actual). Run: npm run check:comment-length:update`,
-      );
+      notices.push(`${file}: entry is looser than the file it guards (${ceiling} recorded, ${actual} actual)`);
     }
   }
 
@@ -188,6 +186,13 @@ function check(listFlag) {
     console.error(`comment-length: ${errors.length} problem(s)`);
     for (const e of errors) console.error(`  ${e}`);
     process.exit(1);
+  }
+  if (notices.length) {
+    // A stale entry is an improvement, not a regression. The CI ratchet job
+    // lowers it after merge, so the build does not fail for a cleanup.
+    console.log(`comment-length: ${notices.length} entry(ies) can ratchet:`);
+    for (const n of notices) console.log(`  ${n}`);
+    console.log('  The CI ratchet job updates the baseline after merge. No action is needed.');
   }
   const exempt = Object.keys(baseline).length;
   console.log(
