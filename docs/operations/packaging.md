@@ -96,21 +96,44 @@ silently picks the wrong release. `jq` would make that a one-liner, and `jq` is
 not installed on a stock Debian box: the same barrier the installer refuses to
 add.
 
-Verification is not a security boundary. The checksum arrives over the same TLS
-origin as the file, so it cannot vouch for provenance, and the `.deb` is
-unsigned. There is no `debsig-verify` or `dpkg-sig` signature in the package,
-so `apt` establishes nothing about where the bytes came from, and immutability
-only prevents tampering after publication. It does not stop a malicious release
-from being published in the first place. Closing that gap means signing the
-package with a key the installer trusts, which is not built yet.
+A checksum is not a security boundary by itself. It arrives over the same TLS
+origin as the file, so it cannot vouch for provenance. The `.deb` is unsigned:
+there is no `debsig-verify` or `dpkg-sig` signature in the package, and
+SecureApt does not verify a standalone `.deb` passed to `apt-get install`. So
+`apt` establishes nothing about where the bytes came from, and immutability only
+prevents tampering after publication.
+
+The control that closes the provenance gap is `install.sh` itself. After the
+checksum check passes, the installer verifies the downloaded `.deb` against the
+GitHub build provenance attestation, pinned to one trust anchor:
+
+```sh
+gh attestation verify bloud_1.2.3_amd64.deb \
+  --repo bloud-os/bloud \
+  --signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml
+```
+
+This requires the `gh` CLI. `install.sh` requires `gh` and `sha256sum` before
+the privileged install. A missing `gh`, a missing or mismatched `SHA256SUMS`,
+or a failed attestation check prints a clear message and exits 1 before
+`apt-get` runs. No verification failure reaches the privileged install.
+
+The trust root is GitHub's OIDC identity of the `release-publish.yml`
+workflow, so there is no signing key to store or rotate. See
+[releases.md](releases.md#verifying-a-release) for the keyless identity model.
 
 Each release carries three assets: the `.deb`, `install.sh`, and `SHA256SUMS`,
 and the publish step refuses anything else. The source is the tag the release
 names, in the same repository.
 
-The manual path is the same thing with the download made by hand:
+The manual path installs with `apt` directly and skips the installer's checks,
+so verify the download by hand first:
 
 ```bash
+sha256sum bloud_*.deb   # compare the digest with the SHA256SUMS asset
+gh attestation verify bloud_*.deb \
+  --repo bloud-os/bloud \
+  --signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml
 sudo apt install ./bloud_*.deb
 ```
 
