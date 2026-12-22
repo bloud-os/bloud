@@ -1,5 +1,44 @@
 # Changelog
 
+## [v0.2.14] - 2026-12-22
+
+### Added
+
+- An agent with your Bloud MCP key can now read your instance: the apps you have installed and their status, your instance settings, your users, and your external apps. The tools are read-only, and no response contains a stored credential. (#71)
+- The uninstall dialog now lets you choose whether to delete the app's data or keep it. Keeping the data is the default. (#67)
+- Every release artifact now carries a signed build attestation, so you can verify that a download was built by Bloud's official release process. (#72)
+- Answers can be copied, and the last answer can be regenerated. (#40)
+- The built-in assistant can now use the tools of installed apps that provide them, so you can ask it about your own data. With Navidrome MCP installed, for example, you can ask it to check the connection or search the library. (#39)
+- The chat page has a "Connect an agent" panel for administrators. It shows the endpoint address and the access token for connecting your own agent to this instance. (#39)
+- A built-in MCP endpoint that lets agents ask this Bloud instance what is installed, what is degraded, and which integrations are wired. Read-only in this version. (#38)
+- bloud checks that network backend at install and at every startup, and warns with the fix when the system one has the known bug. (#37)
+- A chat assistant in the dashboard. It answers questions about the instance and its apps, reads an app's recent container logs, and keeps sessions you can revisit or delete. (#36)
+
+### Changed
+
+- The app terminal on the developer page now offers user apps only in its picker. (#86)
+- The chat page now lays out like the chat apps people already use: a session list tucked behind a header toggle, a centered readable conversation column, lighter message bubbles, and a composer that grows as you type with a send icon and a stop control. (#40)
+- Every app in the catalog now installs its newest release; 24 apps moved off outdated versions. (#34)
+
+### Fixed
+
+- The Immich photo tools now see the library in the Immich instance automatically, without a separate key setting. (#87)
+- Uninstalling an app now removes everything it created, so no leftover network or stored credential remains behind. (#67)
+- If a step of an uninstall fails, Bloud keeps the app listed and retries, instead of leaving it half-removed. (#67)
+- An expired or role-less session no longer counts as signed in. (#60)
+- Apps that sign in with a public client are now set up correctly, so their sign-in works as intended. (#60)
+- Bloud now shuts down cleanly: requests already in flight finish, and the database closes only after the server has stopped, so a restart does not lose work. (#59)
+- An app is no longer shown as running if its routes failed to generate; Bloud retries on the next pass instead. (#59)
+- The chat no longer scrolls sideways on a phone. (#40)
+- The session title appears in the session list as soon as you send your first message, instead of staying blank until the answer arrives. (#39)
+- On a phone, the composer stays pinned and visible while the connection panel is open. (#39)
+- app containers no longer see random network timeouts while the host reaches the same services fine. The network backend that ships with Debian 13 has a known TCP bug that causes this; bloud now installs a fixed backend when the system one is too old. (#37)
+
+### Security
+
+- Dashboard sign-in is hardened: Bloud now verifies the identity provider's response and protects session cookies when you use HTTPS. (#60)
+- The Home Assistant sign-in component updated to a release that fixes two published security advisories. (#34)
+
 ## [v0.2.13] - 2026-12-13
 
 ### Added
