@@ -261,7 +261,7 @@ function check(listFlag) {
     console.log('');
   }
 
-  const failed = grown.length + fresh.length + stale.length > 0;
+  const failed = grown.length + fresh.length > 0;
 
   if (grown.length > 0) {
     console.error(`\nfile-length: ${grown.length} file(s) grew past their recorded ceiling`);
@@ -291,22 +291,20 @@ function check(listFlag) {
   }
 
   if (stale.length > 0) {
-    console.error(`\nfile-length: ${stale.length} baseline entr(ies) no longer describe the tree`);
+    // A stale entry is an improvement, not a regression: the baseline is now
+    // looser than the tree. The CI ratchet job lowers it after merge, so the
+    // build does not fail for a cleanup.
+    console.log(`\nfile-length: ${stale.length} baseline entr(ies) can ratchet:`);
     for (const s of stale) {
       if (s.kind === 'missing') {
-        console.error(`  ${s.path}: exempt at ${s.recorded} lines, but the file does not exist`);
+        console.log(`  ${s.path}: exempt at ${s.recorded} lines, but the file does not exist`);
       } else if (s.kind === 'retired') {
-        console.error(`  ${s.path}: exempt at ${s.recorded} lines, now ${s.now} and compliant`);
+        console.log(`  ${s.path}: exempt at ${s.recorded} lines, now ${s.now} and compliant`);
       } else {
-        console.error(`  ${s.path}: ceiling ${s.recorded} lines, now ${s.now}`);
+        console.log(`  ${s.path}: ceiling ${s.recorded} lines, now ${s.now}`);
       }
     }
-    console.error(
-      '\n  A stale exemption is a claim about the code that stopped being true,\n' +
-        '  and it leaves headroom for the file to grow back. Run:\n' +
-        '    npm run check:file-length:update\n' +
-        '  and commit the smaller baseline.',
-    );
+    console.log('\n  The CI ratchet job updates the baseline after merge. No action is needed.');
   }
 
   if (failed) process.exit(1);
