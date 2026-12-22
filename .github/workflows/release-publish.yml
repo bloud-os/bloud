@@ -45,18 +45,15 @@ concurrency:
   group: release-publish
   cancel-in-progress: false
 
+permissions:
+  # The tag, and the release.
+  contents: write
+
 jobs:
   publish:
     runs-on: ubuntu-24.04
     # A build, a web bundle, and an upload: minutes, not hours.
     timeout-minutes: 30
-    permissions:
-      # The tag, the release, and the provenance attestation the release
-      # artifacts carry. The attestation needs an OIDC token from GitHub and
-      # write access to the Attestations API.
-      contents: write
-      id-token: write
-      attestations: write
     env:
       # A release build is not a developer, and the tree must stay clean for the
       # publish gate. The `prepare` script installs the hooks, so the setting is
@@ -153,18 +150,6 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: ./bloud release publish "${{ steps.version.outputs.version }}" --yes
-
-      # The attestation lives in GitHub's Attestations API, not in the release:
-      # a release is immutable, and `gh attestation verify` reads the API. The
-      # trust root is GitHub's OIDC identity for this workflow, so there is no
-      # signing key to store or rotate.
-      - name: Attest build provenance
-        if: steps.version.outputs.version != ''
-        uses: actions/attest-build-provenance@v2
-        with:
-          subject-path: |
-            dist/bloud_*.deb
-            dist/SHA256SUMS
 
       - name: Summarize
         if: steps.version.outputs.version != ''

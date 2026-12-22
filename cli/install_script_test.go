@@ -17,9 +17,8 @@ import (
 
 // The installer tests run install.sh against a fixture release served by stub
 // commands on a private PATH. Every stub records its invocation to a log file,
-// so a test can assert the order of the checksum check, the attestation
-// check, and the privileged apt-get call, and can prove that apt-get never ran
-// when verification failed.
+// so a test can assert the order of the checksum check and the privileged
+// apt-get call, and can prove that apt-get never ran when verification failed.
 
 const installerScript = "../install.sh"
 
@@ -34,13 +33,6 @@ type installerOpts struct {
 	// sums is the content of the SHA256SUMS asset. Empty means the release
 	// carries no checksum file at all.
 	sums string
-	// ghExit is the exit code the gh stub answers with. 0 means the
-	// attestation verified.
-	ghExit int
-	// ghMsg is what the gh stub prints when it fails.
-	ghMsg string
-	// noGh removes the gh stub from PATH entirely.
-	noGh bool
 	// noDpkg removes the dpkg stub from PATH, so the installer falls back
 	// to mapping uname -m.
 	noDpkg bool
@@ -78,7 +70,7 @@ type installerEnv struct {
 	dir     string
 	fixture string
 	logPath string
-	ghEnv   []string
+	env     []string
 }
 
 // installerRealTools are the commands install.sh and its stubs need from the
@@ -122,9 +114,7 @@ func newInstallerEnvWithReleases(t *testing.T, releases []installerReleaseFixtur
 		dir:     dir,
 		fixture: fixture,
 		logPath: filepath.Join(dir, "stubs.log"),
-		ghEnv: []string{
-			fmt.Sprintf("STUB_GH_EXIT=%d", opts.ghExit),
-			"STUB_GH_MSG=" + opts.ghMsg,
+		env: []string{
 			"STUB_DPKG_ARCH=" + opts.dpkgArch,
 			"STUB_UNAME_M=" + opts.unameM,
 		},
@@ -226,19 +216,6 @@ else
 fi
 `)
 
-	if !opts.noGh {
-		writeStub(t, bin, "gh", `#!/bin/sh
-printf 'gh %s
-' "$*" >> "$STUB_LOG"
-if [ "${STUB_GH_EXIT:-0}" != "0" ]; then
-	printf '%s
-' "${STUB_GH_MSG:-gh: attestation verification failed}" >&2
-	exit "$STUB_GH_EXIT"
-fi
-exit 0
-`)
-	}
-
 	writeStub(t, bin, "apt-get", `#!/bin/sh
 printf 'apt-get %s
 ' "$*" >> "$STUB_LOG"
@@ -317,7 +294,7 @@ func (e *installerEnv) run(t *testing.T, args []string, extraEnv ...string) (str
 		"FIXTURE_DIR=" + e.fixture,
 		"STUB_WORK=" + e.dir,
 		"HOME=" + e.dir,
-	}, e.ghEnv...), extraEnv...)
+	}, e.env...), extraEnv...)
 	var stdout, stderr strings.Builder
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -382,82 +359,22 @@ func TestInstallerVerifiesBeforeApt(t *testing.T) {
 
 	lines := env.logLines(t)
 	checksum := indexOf(lines, "sha256sum -c")
-	attest := indexOf(lines, "gh attestation verify")
 	install := indexOf(lines, "apt-get install")
 	if checksum < 0 {
 		t.Fatalf("no checksum check in the stub log: %v", lines)
 	}
-	if attest < 0 {
-		t.Fatalf("no attestation check in the stub log: %v", lines)
-	}
 	if install < 0 {
 		t.Fatalf("no apt-get call in the stub log: %v", lines)
 	}
-	if checksum >= attest || attest >= install {
+	if checksum >= install {
 		t.Fatalf("verification must run before apt-get; log order: %v", lines)
 	}
 
-	// The attestation call verifies the downloaded file, with the pinned
-	// trust anchor.
-	ghLine := lines[attest]
-	for _, want := range []string{
-		"bloud.deb",
-		"--repo bloud-os/bloud",
-		"--signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml",
-	} {
-		if !strings.Contains(ghLine, want) {
-			t.Errorf("gh invocation %q does not carry %q", ghLine, want)
-		}
-	}
-
-	// The success line names the asset, the version, the repository, and
-	// the signer workflow.
-	for _, want := range []string{installerAsset, installerVersion, "bloud-os/bloud", "release-publish.yml"} {
+	// The success line names the asset, the version, and the repository.
+	for _, want := range []string{installerAsset, installerVersion, "bloud-os/bloud"} {
 		if !strings.Contains(stdout, want) {
 			t.Errorf("output does not name %q; got: %s", want, stdout)
 		}
-	}
-}
-
-func TestInstallerRejectsBadSignature(t *testing.T) {
-	deb := installerDebBytes()
-	sum := sha256.Sum256(deb)
-	env := newInstallerEnv(t, installerOpts{
-		sums:   hex.EncodeToString(sum[:]) + "  " + installerAsset + "\n",
-		ghExit: 1,
-		ghMsg:  "gh: the signature of bloud_1.2.3_amd64.deb is not valid",
-	})
-
-	stdout, stderr, err := env.run(t, nil)
-	if err == nil {
-		t.Fatalf("installer must fail on a bad attestation; stdout: %s", stdout)
-	}
-	if indexOf(env.logLines(t), "apt-get install") >= 0 {
-		t.Errorf("apt-get must not run when the attestation fails; log: %v", env.logLines(t))
-	}
-	if !strings.Contains(stderr, "attestation") {
-		t.Errorf("the failure message must name the attestation; got: %s", stderr)
-	}
-}
-
-func TestInstallerRejectsMissingAttestation(t *testing.T) {
-	deb := installerDebBytes()
-	sum := sha256.Sum256(deb)
-	env := newInstallerEnv(t, installerOpts{
-		sums:   hex.EncodeToString(sum[:]) + "  " + installerAsset + "\n",
-		ghExit: 1,
-		ghMsg:  "gh: no matching attestation found for bloud_1.2.3_amd64.deb",
-	})
-
-	stdout, stderr, err := env.run(t, nil)
-	if err == nil {
-		t.Fatalf("installer must fail on a missing attestation; stdout: %s", stdout)
-	}
-	if indexOf(env.logLines(t), "apt-get install") >= 0 {
-		t.Errorf("apt-get must not run when the attestation is missing; log: %v", env.logLines(t))
-	}
-	if !strings.Contains(stderr, "attestation") {
-		t.Errorf("the failure message must name the attestation; got: %s", stderr)
 	}
 }
 
@@ -494,30 +411,10 @@ func TestInstallerRejectsMissingChecksum(t *testing.T) {
 	}
 }
 
-func TestInstallerRejectsMissingGh(t *testing.T) {
-	deb := installerDebBytes()
-	sum := sha256.Sum256(deb)
-	env := newInstallerEnv(t, installerOpts{
-		sums: hex.EncodeToString(sum[:]) + "  " + installerAsset + "\n",
-		noGh: true,
-	})
-
-	stdout, stderr, err := env.run(t, nil)
-	if err == nil {
-		t.Fatalf("installer must fail when gh is missing; stdout: %s", stdout)
-	}
-	if indexOf(env.logLines(t), "apt-get install") >= 0 {
-		t.Errorf("apt-get must not run when gh is missing; log: %v", env.logLines(t))
-	}
-	if !strings.Contains(stderr, "gh") {
-		t.Errorf("the failure message must name gh; got: %s", stderr)
-	}
-}
-
 // TestInstallerURLOnly guards the unprivileged resolver hook: it prints the
 // resolved URL and exits before any download and any verification.
 func TestInstallerURLOnly(t *testing.T) {
-	env := newInstallerEnv(t, installerOpts{noGh: true, urlOnly: true})
+	env := newInstallerEnv(t, installerOpts{urlOnly: true})
 
 	stdout, stderr, err := env.run(t, nil, "BLOUD_INSTALL_URL_ONLY=1")
 	if err != nil {
@@ -626,7 +523,7 @@ func TestInstallerRejectsUnknownVersion(t *testing.T) {
 // TestInstallerRejectsBadVersionShape: only vMAJOR.MINOR.PATCH and
 // MAJOR.MINOR.PATCH are versions. Every other shape is a usage error.
 func TestInstallerRejectsBadVersionShape(t *testing.T) {
-	env := newInstallerEnv(t, installerOpts{noGh: true})
+	env := newInstallerEnv(t, installerOpts{})
 
 	cases := []struct {
 		name string
@@ -665,7 +562,7 @@ func TestInstallerRejectsBadVersionShape(t *testing.T) {
 // TestInstallerRejectsUnknownOption: an unknown option or an extra argument
 // prints the usage and exits 1.
 func TestInstallerRejectsUnknownOption(t *testing.T) {
-	env := newInstallerEnv(t, installerOpts{noGh: true})
+	env := newInstallerEnv(t, installerOpts{})
 
 	cases := [][]string{
 		{"--bogus"},
@@ -730,9 +627,8 @@ func TestInstallerSelectsMatchingArchitecture(t *testing.T) {
 	// The arm64 asset is the one that gets verified and installed.
 	lines := env.logLines(t)
 	checksum := indexOf(lines, "sha256sum -c")
-	attest := indexOf(lines, "gh attestation verify")
 	install := indexOf(lines, "apt-get install")
-	if checksum < 0 || attest < 0 || install < 0 {
+	if checksum < 0 || install < 0 {
 		t.Fatalf("the arm64 asset must be verified and installed; log: %v", lines)
 	}
 }
@@ -796,7 +692,7 @@ func TestInstallerURLOnlyPinned(t *testing.T) {
 	env := newInstallerEnvWithReleases(t, []installerReleaseFixture{
 		{tag: "v0.6.0", assets: []string{"bloud_0.6.0_amd64.deb", "bloud_0.6.0_arm64.deb"}},
 		{tag: "v0.5.0", assets: []string{"bloud_0.5.0_amd64.deb", "bloud_0.5.0_arm64.deb"}},
-	}, installerOpts{noGh: true})
+	}, installerOpts{})
 
 	stdout, stderr, err := env.run(t, []string{"--version", "v0.5.0"}, "BLOUD_INSTALL_URL_ONLY=1")
 	if err != nil {
@@ -822,7 +718,7 @@ func TestInstallerURLOnlyPinned(t *testing.T) {
 func TestInstallerURLOnlyUnsupportedArch(t *testing.T) {
 	env := newInstallerEnvWithReleases(t, []installerReleaseFixture{
 		{tag: "v0.6.0", assets: []string{"bloud_0.6.0_amd64.deb"}},
-	}, installerOpts{noGh: true, dpkgArch: "arm64"})
+	}, installerOpts{dpkgArch: "arm64"})
 
 	stdout, stderr, err := env.run(t, nil, "BLOUD_INSTALL_URL_ONLY=1")
 	if err == nil {

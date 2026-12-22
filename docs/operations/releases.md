@@ -330,33 +330,6 @@ artifact forces the next version number. That is what a wrong architecture cost
 on 2026-10-28, and it is why the gate refuses one instead of warning. See
 [the review](../reviews/2026-10-28-release-publish.md).
 
-### Verifying a release
-
-Every published `.deb` and `SHA256SUMS` carries a GitHub build provenance
-attestation. The `release-publish.yml` workflow creates it with
-`actions/attest-build-provenance`, and the trust root is GitHub's OIDC
-identity of that workflow. The model is keyless: there is no signing key to
-store, publish, or rotate, and no key to leak.
-
-`install.sh` pins that identity when it verifies a download, after the
-`SHA256SUMS` check passes and before `apt-get` runs:
-
-```sh
-gh attestation verify bloud_1.2.3_amd64.deb \
-  --repo bloud-os/bloud \
-  --signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml
-```
-
-The same command verifies a release by hand against a downloaded `.deb`. A
-failed check stops the install with a clear message; no verification failure
-reaches `apt-get`. See
-[packaging.md](packaging.md#integrity) for the full installer behavior.
-
-Rotation applies to the pinned identity, not to a key. Moving the attestation
-to another workflow path, or to another repository, means updating the pinned
-verification identity in `install.sh` and in the docs together, in one change.
-An installer that still pins the old identity refuses every new release.
-
 ## The checks, and where each one runs
 
 | Check | Where | What it catches |
