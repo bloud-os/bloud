@@ -21,10 +21,15 @@ import type { AIPool } from '$lib/store';
 	let baseUrl = $state('');
 	let apiKey = $state('');
 
+	/** The button that opened the form, so closing it returns focus there. */
+	let returnFocus: HTMLElement | null = null;
+	let nameInput = $state<HTMLInputElement | undefined>(undefined);
+
 	const open = $derived(adding || editing !== '');
 	const target = $derived(pool.endpoints.find((e) => e.id === editing));
 
-	function startAdd(): void {
+	function startAdd(event: MouseEvent): void {
+		returnFocus = event.currentTarget as HTMLElement;
 		adding = true;
 		editing = '';
 		name = '';
@@ -32,7 +37,8 @@ import type { AIPool } from '$lib/store';
 		apiKey = '';
 	}
 
-	function startEdit(endpoint: AIEndpoint): void {
+	function startEdit(endpoint: AIEndpoint, event: MouseEvent): void {
+		returnFocus = event.currentTarget as HTMLElement;
 		editing = endpoint.id;
 		adding = false;
 		name = endpoint.name;
@@ -43,18 +49,30 @@ import type { AIPool } from '$lib/store';
 	function close(): void {
 		adding = false;
 		editing = '';
+		returnFocus?.focus();
+		returnFocus = null;
 	}
 
-	function submit(): void {
+	// The form opens inline, so a keyboard user lands on the first field instead
+	// of tabbing past the whole list again.
+	$effect(() => {
+		if (open && nameInput) nameInput.focus();
+	});
+
+	async function submit(): Promise<void> {
 		const input = { name: name.trim(), baseUrl: baseUrl.trim(), apiKey: apiKey };
-		if (editing !== '') {
-			// An empty key field means "keep what is stored", so an edit that only
-			// renames an endpoint cannot silently drop its credential.
-			pool.edit(editing, apiKey === '' ? { name: input.name, baseUrl: input.baseUrl } : input);
-		} else {
-			pool.add(input);
-		}
-		close();
+		const result =
+			editing !== ''
+				? await pool.edit(
+						editing,
+						// An empty key field means "keep what is stored", so an edit that
+						// only renames an endpoint cannot silently drop its credential.
+						apiKey === '' ? { name: input.name, baseUrl: input.baseUrl } : input
+					)
+				: await pool.add(input);
+		// A refused save keeps the form and its typed values: the toast names the
+		// reason, and closing would throw the correction away.
+		if (result.ok) close();
 	}
 </script>
 
@@ -89,7 +107,7 @@ import type { AIPool } from '$lib/store';
 						{/if}
 					</div>
 					<div class="actions">
-						<button class="btn btn-secondary btn-sm" type="button" onclick={() => startEdit(endpoint)}>
+						<button class="btn btn-secondary btn-sm" type="button" onclick={(e) => startEdit(endpoint, e)}>
 							Edit
 						</button>
 						<button class="btn btn-danger btn-sm" type="button" onclick={() => pool.remove(endpoint.id)}>
@@ -107,7 +125,7 @@ import type { AIPool } from '$lib/store';
 
 			<label>
 				Name
-				<input type="text" bind:value={name} placeholder="OpenAI" required />
+				<input type="text" bind:value={name} bind:this={nameInput} placeholder="OpenAI" required />
 			</label>
 
 			<label>

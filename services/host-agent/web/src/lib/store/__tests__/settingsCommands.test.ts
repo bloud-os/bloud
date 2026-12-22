@@ -106,19 +106,19 @@ describe('the time zone', () => {
 	});
 });
 
-describe('the AI endpoint pool', () => {
-	const stored: AISettings = {
-		endpoints: [
-			{ id: 'ep-1', name: 'Main', baseUrl: 'https://ai.example/v1', hasApiKey: true, models: ['gpt'] }
-		],
-		capabilities: {
-			inference: { endpointId: 'ep-1', model: 'gpt', servedTo: ['hermes'] },
-			transcription: {},
-			embeddings: {},
-			tts: {}
-		}
-	};
+const stored: AISettings = {
+	endpoints: [
+		{ id: 'ep-1', name: 'Main', baseUrl: 'https://ai.example/v1', hasApiKey: true, models: ['gpt'] }
+	],
+	capabilities: {
+		inference: { endpointId: 'ep-1', model: 'gpt', servedTo: ['hermes'] },
+		transcription: {},
+		embeddings: {},
+		tts: {}
+	}
+};
 
+describe('the AI endpoint pool', () => {
 	it('shows an added endpoint once the server names it', async () => {
 		dispatch(settingsLoaded({ field: 'ai', value: stored, at: 1 }));
 		const added = { id: 'ep-2', name: 'Local', baseUrl: 'http://lan:1234/v1', hasApiKey: false };
@@ -191,6 +191,54 @@ describe('the AI endpoint pool', () => {
 
 		await vi.advanceTimersByTimeAsync(500);
 		expect((await promise).ok).toBe(true);
+	});
+});
+
+describe('the AI pool claims', () => {
+	it('settles a capability pick the server reads back without the empty model', async () => {
+		dispatch(settingsLoaded({ field: 'ai', value: stored, at: 1 }));
+		// The read renders an empty model as an omitted field while the write
+		// response carries the empty string. A claim that keeps the empty string
+		// never matches the read, and the settle poll runs to its cap.
+		server.json('PUT /api/settings/ai/capabilities/transcription', { endpointId: 'ep-1', model: '' });
+		server.json('GET /api/settings/ai', {
+			...stored,
+			capabilities: { ...stored.capabilities, transcription: { endpointId: 'ep-1' } }
+		});
+
+		const promise = commands.selectAICapability('transcription', { endpointId: 'ep-1', model: '' });
+		await vi.advanceTimersByTimeAsync(0);
+		await vi.advanceTimersByTimeAsync(500);
+
+		expect((await promise).ok).toBe(true);
+		expect(aiView(getState()).pending).toBe(false);
+	});
+
+	it('builds the claim on the pool the screen shows while a read lags', async () => {
+		dispatch(settingsLoaded({ field: 'ai', value: stored, at: 1 }));
+		const added = { id: 'ep-2', name: 'Local', baseUrl: 'http://lan:1234/v1', hasApiKey: false };
+		server.json('POST /api/settings/ai/endpoints', added);
+		server.json('PUT /api/settings/ai/capabilities/inference', { endpointId: 'ep-2', model: '' });
+		server.json('GET /api/settings/ai', {
+			...stored,
+			endpoints: [...stored.endpoints, added],
+			capabilities: { ...stored.capabilities, inference: { endpointId: 'ep-2', servedTo: ['hermes'] } }
+		});
+
+		const add = commands.addAIEndpoint({ name: 'Local', baseUrl: 'http://lan:1234/v1' });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(aiView(getState()).value?.endpoints).toHaveLength(2);
+
+		// The confirmed pool still lacks the new endpoint: the add's read has not
+		// run. The pick must claim the pool the screen shows, or it empties the
+		// list the operator is looking at.
+		const pick = commands.selectAICapability('inference', { endpointId: 'ep-2', model: '' });
+		await vi.advanceTimersByTimeAsync(0);
+		expect(aiView(getState()).value?.endpoints.map((e) => e.id)).toEqual(['ep-1', 'ep-2']);
+
+		await vi.advanceTimersByTimeAsync(500);
+		expect((await pick).ok).toBe(true);
+		expect((await add).ok).toBe(true);
 	});
 });
 

@@ -110,7 +110,7 @@ describe('the settings views', () => {
 		claim(commandKey('settings', 'ai:capability:embeddings'), {
 			kind: 'settings.ai',
 			key: 'instance',
-			value: { settings: after }
+			value: { settings: after, write: 'capabilities' }
 		});
 
 		expect(aiView(getState()).value?.capabilities.embeddings.model).toBe('m');
@@ -122,7 +122,7 @@ describe('the settings views', () => {
 		claim(commandKey('settings', 'ai:capability:inference'), {
 			kind: 'settings.ai',
 			key: 'instance',
-			value: { settings: ai('gpt-claimed') }
+			value: { settings: ai('gpt-claimed'), write: 'capabilities' }
 		});
 
 		expect(getState().settings.ai.value?.capabilities.inference.model).toBe('gpt');
