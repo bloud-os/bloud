@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 // releaseTool records every command a release run asks for, and answers from a
@@ -501,6 +503,62 @@ func TestPublishPushesTheTagAndUploadsOnlyBuiltFiles(t *testing.T) {
 	for _, want := range []string{"bloud_0.6.0_amd64.deb", "install.sh", "SHA256SUMS", "--repo bloud-os/bloud"} {
 		if !strings.Contains(create, want) {
 			t.Errorf("the release is missing %s: %s", want, create)
+		}
+	}
+}
+
+// The publish workflow attests its artifacts through GitHub's Attestations
+// API: the job needs the id-token and attestations permissions, and one step
+// attests both the built .deb and the checksum file. The trust root is
+// GitHub's OIDC identity for this workflow, so there is no signing key to
+// store or rotate.
+func TestReleaseWorkflowAttestsArtifacts(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", ".github", "workflows", "release-publish.yml"))
+	if err != nil {
+		t.Fatalf("read the publish workflow: %v", err)
+	}
+	type step struct {
+		Name string            `yaml:"name"`
+		Uses string            `yaml:"uses"`
+		If   string            `yaml:"if"`
+		With map[string]string `yaml:"with"`
+	}
+	var wf struct {
+		Jobs map[string]struct {
+			Permissions map[string]string `yaml:"permissions"`
+			Steps       []step            `yaml:"steps"`
+		} `yaml:"jobs"`
+	}
+	if err := yaml.Unmarshal(data, &wf); err != nil {
+		t.Fatalf("parse the publish workflow: %v", err)
+	}
+	job, ok := wf.Jobs["publish"]
+	if !ok {
+		t.Fatal("the workflow has no publish job")
+	}
+	for _, want := range []string{"contents", "id-token", "attestations"} {
+		if got := job.Permissions[want]; got != "write" {
+			t.Errorf("the publish job does not grant %s: write (has %q)", want, got)
+		}
+	}
+
+	var attest *step
+	for i := range job.Steps {
+		if strings.HasPrefix(job.Steps[i].Uses, "actions/attest-build-provenance@") {
+			attest = &job.Steps[i]
+			break
+		}
+	}
+	if attest == nil {
+		t.Fatal("the publish job has no actions/attest-build-provenance step")
+	}
+	if !strings.Contains(attest.If, "steps.version.outputs.version") {
+		t.Errorf("the attest step does not skip a run with no version: %q", attest.If)
+	}
+	subjects := attest.With["subject-path"]
+	for _, want := range []string{"dist/bloud_*.deb", "dist/SHA256SUMS"} {
+		if !strings.Contains(subjects, want) {
+			t.Errorf("the attest step does not cover %s. subject-path:\n%s", want, subjects)
 		}
 	}
 }
