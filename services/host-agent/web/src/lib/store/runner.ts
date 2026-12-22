@@ -93,8 +93,12 @@ export interface CommandSpec<T> {
 	read?: () => Promise<unknown>;
 	/** How the wait spends its time. Only meaningful with a claim and `read`. */
 	window?: PollWindow;
-	/** The toast a rejected write raises. No string means the caller shows it. */
-	failure?: string;
+	/**
+	 * The toast a rejected write raises. No string means the caller shows it.
+	 * A function receives the reason the server sent and builds the words, so a
+	 * caller can put the refusal itself in the toast instead of a generic line.
+	 */
+	failure?: string | ((reason: string) => string);
 	/** The toast the cap raises when the write was accepted and never applied. */
 	unconfirmed?: string;
 }
@@ -204,7 +208,10 @@ async function execute<T>(spec: CommandSpec<T>, isCancelled: () => boolean): Pro
 		if (isCancelled()) return SUPERSEDED;
 		const message = messageOf(err);
 		dispatch(commandFailed({ key: spec.key, error: message, at: Date.now() }));
-		if (spec.failure) dispatch(toastPushed({ tone: 'error', message: spec.failure }));
+		if (spec.failure) {
+			const words = typeof spec.failure === 'function' ? spec.failure(message) : spec.failure;
+			dispatch(toastPushed({ tone: 'error', message: words }));
+		}
 		return { ok: false, error: message };
 	}
 }

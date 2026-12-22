@@ -225,6 +225,17 @@ describe('the user list', () => {
 		expect((await promise).ok).toBe(true);
 	});
 
+	it('reports the reason the server refused a create with', async () => {
+		dispatch(settingsLoaded({ field: 'users', value: [ada], at: 1 }));
+		server.fail('POST /api/admin/users', 409, 'a user with that name already exists');
+
+		const promise = commands.createUser({ username: 'bob', password: 'secret', role: 'member' });
+		await vi.advanceTimersByTimeAsync(500);
+
+		expect((await promise).ok).toBe(false);
+		expect(toastMessages()).toContain('Could not create bob: a user with that name already exists');
+	});
+
 	it('flips a role at once and confirms it', async () => {
 		dispatch(settingsLoaded({ field: 'users', value: [ada, bob], at: 1 }));
 		server.json('PUT /api/admin/users/bob/role', null);

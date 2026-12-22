@@ -71,11 +71,17 @@ export function jsonResponse(body: unknown, status = 200): Response {
 	} as Response;
 }
 
+/**
+ * The error body the real server sends: `respondError` answers
+ * `{"error": message}` (services/host-agent/internal/api/router.go), and
+ * `httpClient` reads `data.error`. A double that shaped the body differently
+ * would let a test pass on a message the server never sends.
+ */
 export function errorResponse(status: number, message: string): Response {
 	return {
 		ok: false,
 		status,
-		json: async () => ({ message }),
+		json: async () => ({ error: message }),
 		headers: new Headers()
 	} as Response;
 }
