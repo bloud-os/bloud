@@ -316,6 +316,3 @@ func pumpDemultiplexed(r io.Reader, pw *io.PipeWriter) error {
 		}
 	}
 }
-
-// ensure bufio stays referenced for the Hijack contract documentation.
-var _ = bufio.NewReader
