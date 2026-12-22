@@ -13,6 +13,19 @@ import (
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
+// registerMCPExecTools registers the one-shot app exec tool, next to the
+// handler it serves.
+func registerMCPExecTools(server *mcp.Server, mod *mcpModule) {
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "bloud_app_exec",
+		Description: "Run one command inside one installed app's container and " +
+			"report the exit code, stdout, and stderr. The command runs without a " +
+			"shell: command is the argv. Requires MCP writes enabled and a " +
+			"confirm argument exactly equal to the app. " +
+			"Input: {\"app\": \"<id>\", \"command\": [\"<argv>\"], \"confirm\": \"<id>\"}.",
+	}, mod.bloudAppExec)
+}
+
 // ---- App exec ----
 
 // appExecInput is the bloud_app_exec argument: the app, the argv, and the
