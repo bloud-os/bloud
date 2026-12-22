@@ -113,7 +113,10 @@ gh attestation verify bloud_1.2.3_amd64.deb \
   --signer-workflow bloud-os/bloud/.github/workflows/release-publish.yml
 ```
 
-This requires the `gh` CLI. `install.sh` requires `gh` and `sha256sum` before
+This requires the `gh` CLI. The `gh` CLI must be signed in to GitHub before
+it can verify an attestation. The installer runs through `sudo`, so the root
+user must sign in. Run `sudo gh auth login`, or set the `GH_TOKEN`
+environment variable. `install.sh` requires `gh` and `sha256sum` before
 the privileged install. A missing `gh`, a missing or mismatched `SHA256SUMS`,
 or a failed attestation check prints a clear message and exits 1 before
 `apt-get` runs. No verification failure reaches the privileged install.
