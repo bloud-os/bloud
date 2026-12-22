@@ -126,10 +126,9 @@ func parseReleaseSub(args []string) (releaseSub, []string, error) {
 }
 
 // releaseArch is the architecture a published .deb must carry. It is not the
-// release machine's own arch: install.sh takes the first .deb asset of the
-// newest release and never matches an arch, so the one asset it finds is what
-// every home server installs, and a home server is x86_64. Building on an
-// arm64 laptop and publishing the host arch ships a package apt refuses.
+// release machine's own arch: published releases carry amd64 only, and a home
+// server is x86_64. Building on an arm64 laptop and publishing the host arch
+// ships a package apt refuses on every machine a user has.
 const releaseArch = "amd64"
 
 // defaultArtifactSlug is the artifact host used when the clone names no
@@ -273,11 +272,11 @@ func (env releaseEnv) gate(r releaseRun) []string {
 	return problems
 }
 
-// archProblem refuses a release that is not amd64. install.sh takes the first
-// .deb of the newest release and matches no architecture, so one build serves
-// every machine, and a home server is x86_64. An arm64 release is only safe
-// once the installer picks the asset by machine, so until then the gate is the
-// guard: a failed command beats a published artifact no one can take back.
+// archProblem refuses a release that is not amd64. Published releases carry
+// amd64 only, and a home server is x86_64. The installer already picks the
+// asset by machine, but publishing a second architecture is not in place, so
+// the gate is the guard: a failed command beats a published artifact no one
+// can take back.
 func archProblem(arch string) []string {
 	if arch == releaseArch {
 		return nil

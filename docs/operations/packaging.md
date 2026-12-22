@@ -67,6 +67,23 @@ the asset upload that followed was the call that started failing.
 curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh
 ```
 
+To install one published version, for a rollback, pin the version:
+
+```bash
+curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh -s -- --version v0.6.0
+```
+
+The installer accepts `vMAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH`. A version
+the releases API does not publish is an error before the download, and the
+installer never falls back to the newest release.
+
+The installer selects the `.deb` that matches the host Debian architecture
+(`dpkg --print-architecture`, or the `uname -m` mapping when `dpkg` is not
+installed) and the release version. When the release carries no `.deb` for the
+host architecture, it prints the architecture, the version, and the available
+`.deb` names, then exits 1 before the download. Published releases currently
+ship `amd64` only.
+
 [`install.sh`](../../install.sh) is deliberately thin: it resolves the newest
 published `.deb` and runs `apt-get install` on it. Everything a fresh install needs on
 disk (the `bloud` user, its subuid ranges, `/var/lib/bloud`, linger, the
@@ -76,7 +93,7 @@ the installer on purpose: `install.sh` is not covered by the packaging tests,
 so any provisioning logic that lived there could drift from the package it
 installs.
 
-Resolving the newest release costs one GitHub API call per install, and the
+Resolving the release costs one GitHub API call per install, and the
 installer makes it unauthenticated on purpose: asking a first-time user for a
 token is a barrier to entry the install path should not have. Anonymous calls
 are capped at 60 per hour per IP, and one call per install sits well inside
