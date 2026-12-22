@@ -30,6 +30,15 @@ integrations:
 sso:
   strategy: forward-auth
 
+# Per-app config: the first reference app for the `config:` block. The
+# configurator reads the effective value in PreStart and writes it into
+# qBittorrent.conf, then verifies it through the app's own API in PostStart.
+config:
+  queueing_enabled:
+    type: bool
+    default: true
+    description: "Enable qBittorrent download queueing"
+
 containers:
   - name: apps-qbittorrent
     image: lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls493

@@ -4,12 +4,15 @@ package qbittorrent
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -35,6 +38,9 @@ var wantPreferences = map[string]string{
 	"WebUI\\AuthSubnetWhitelistEnabled": "true",
 	"WebUI\\AuthSubnetWhitelist":        "0.0.0.0/0",
 	"WebUI\\LocalHostAuth":              "false",
+	// The per-app config key, at its schema default (tests use a state
+	// without stored config).
+	"Queueing\\QueueingEnabled": "true",
 }
 
 func quietLogger() *slog.Logger {
@@ -218,19 +224,171 @@ func TestPreStartSecondRunReportsNoChange(t *testing.T) {
 	assert.Equal(t, first, second, "an unchanged conf must not be rewritten")
 }
 
+// The per-app config value reaches the conf file: a stored false writes
+// Queueing\QueueingEnabled=false, and a second pass with the same config
+// changes nothing.
+func TestPreStartWritesQueueingFromConfig(t *testing.T) {
+	state := testState(t)
+	state.Config = map[string]any{"queueing_enabled": false}
+	c := NewConfigurator(0, configurator.Deps{Logger: quietLogger(), HTTP: appclient.Factory{}})
+	confPath := filepath.Join(state.DataPath, confRelPath)
+
+	changed, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.True(t, changed.RestartNeeded)
+
+	prefs := readSection(t, confPath, preferencesSection)
+	got, ok := prefs.Get("Queueing\\QueueingEnabled")
+	require.True(t, ok, "Queueing\\QueueingEnabled must be set")
+	assert.Equal(t, "false", got)
+
+	first, err := os.ReadFile(confPath)
+	require.NoError(t, err)
+	changed, err = c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	assert.False(t, changed.RestartNeeded)
+	second, err := os.ReadFile(confPath)
+	require.NoError(t, err)
+	assert.Equal(t, first, second)
+}
+
+// A config value that is not a bool falls back to the schema default.
+func TestPreStartQueueingFallsBackToDefaultForNonBool(t *testing.T) {
+	state := testState(t)
+	state.Config = map[string]any{"queueing_enabled": "yes"}
+	c := NewConfigurator(0, configurator.Deps{Logger: quietLogger(), HTTP: appclient.Factory{}})
+
+	_, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+
+	prefs := readSection(t, filepath.Join(state.DataPath, confRelPath), preferencesSection)
+	got, ok := prefs.Get("Queueing\\QueueingEnabled")
+	require.True(t, ok)
+	assert.Equal(t, "true", got)
+}
+
+// The replace-on-container-owned path keys off ownership: a file the agent
+// owns with a write bit is writable, a file it does not own is not, and a
+// missing file is not.
+func TestHostWritable(t *testing.T) {
+	dir := t.TempDir()
+
+	own := filepath.Join(dir, "own.conf")
+	writeConf(t, own, "[Preferences]\n")
+	assert.True(t, hostWritable(own))
+
+	require.NoError(t, os.Chmod(own, 0o444))
+	assert.False(t, hostWritable(own), "an owned file without a write bit is not writable")
+
+	assert.False(t, hostWritable(filepath.Join(dir, "absent.conf")))
+}
+
 func TestPostStartSucceedsWhenWebUIAcceptsAnonymousRequest(t *testing.T) {
 	var hits atomic.Int32
 	c := newTestConfigurator(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v2/app/version" {
+		switch r.URL.Path {
+		case "/api/v2/app/version":
+			hits.Add(1)
+			_, _ = w.Write([]byte("v5.2.3"))
+		case "/api/v2/app/preferences":
+			_, _ = w.Write([]byte(`{"queueing_enabled":true}`))
+		default:
 			http.NotFound(w, r)
-			return
 		}
-		hits.Add(1)
-		_, _ = w.Write([]byte("v5.2.3"))
 	}))
 
 	require.NoError(t, c.PostStart(context.Background(), testState(t)))
 	assert.Positive(t, hits.Load(), "PostStart must probe the WebUI API")
+}
+
+// The config value is converged through the app's own API: a mismatch is
+// applied via setPreferences, and only a mismatch that survives the
+// application is an error naming expected and actual.
+func TestPostStartVerifiesQueueingEnabled(t *testing.T) {
+	cases := []struct {
+		name    string
+		config  map[string]any
+		start   bool // the value the fake app reports before any apply
+		applyOK bool // whether the fake app's setPreferences takes effect
+		wantErr string
+	}{
+		{
+			name:  "default true matches the app",
+			start: true,
+		},
+		{
+			name:   "stored false matches the app",
+			config: map[string]any{"queueing_enabled": false},
+			start:  false,
+		},
+		{
+			name:    "mismatch is applied through the app API",
+			start:   false,
+			applyOK: true,
+		},
+		{
+			name:    "mismatch names expected and actual when the app keeps its value",
+			start:   false,
+			applyOK: false,
+			wantErr: "expected true, app reports false",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var applied []bool // every value setPreferences was called with
+			current := tc.start
+			c := newTestConfigurator(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/api/v2/app/version":
+					_, _ = w.Write([]byte("v5.2.3"))
+				case "/api/v2/app/preferences":
+					mu.Lock()
+					v := current
+					mu.Unlock()
+					_, _ = fmt.Fprintf(w, `{"queueing_enabled":%v}`, v)
+				case "/api/v2/app/setPreferences":
+					if err := r.ParseForm(); err != nil {
+						http.Error(w, "bad form", http.StatusBadRequest)
+						return
+					}
+					var body struct {
+						QueueingEnabled *bool `json:"queueing_enabled"`
+					}
+					if err := json.Unmarshal([]byte(r.FormValue("json")), &body); err != nil || body.QueueingEnabled == nil {
+						http.Error(w, "bad json", http.StatusBadRequest)
+						return
+					}
+					mu.Lock()
+					applied = append(applied, *body.QueueingEnabled)
+					if tc.applyOK {
+						current = *body.QueueingEnabled
+					}
+					mu.Unlock()
+					w.WriteHeader(http.StatusOK)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			state := testState(t)
+			state.Config = tc.config
+
+			err := c.PostStart(context.Background(), state)
+			mu.Lock()
+			gotApplied := applied
+			mu.Unlock()
+			if tc.wantErr == "" {
+				require.NoError(t, err)
+				if tc.start {
+					assert.Empty(t, gotApplied, "a matching app must not be written to")
+				}
+				return
+			}
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErr)
+			assert.Equal(t, []bool{true}, gotApplied, "the mismatch must be applied through the app API")
+		})
+	}
 }
 
 func TestPostStartReportsRejectedStatus(t *testing.T) {
@@ -241,4 +399,24 @@ func TestPostStartReportsRejectedStatus(t *testing.T) {
 	err := c.PostStart(context.Background(), testState(t))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "403", "the error must name the observed status")
+}
+
+// A refused apply is an error of its own, naming the value it tried to set.
+func TestPostStartReportsFailedApply(t *testing.T) {
+	c := newTestConfigurator(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/v2/app/version":
+			_, _ = w.Write([]byte("v5.2.3"))
+		case "/api/v2/app/preferences":
+			_, _ = w.Write([]byte(`{"queueing_enabled":false}`))
+		case "/api/v2/app/setPreferences":
+			http.Error(w, "Internal Server Error", http.StatusInternalServerError)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+
+	err := c.PostStart(context.Background(), testState(t))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "apply queueing_enabled=true")
 }
