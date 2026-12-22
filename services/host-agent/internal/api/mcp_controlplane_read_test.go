@@ -115,6 +115,8 @@ func newMCPControlPlaneServer(t *testing.T, auth AuthentikUserManagerInterface) 
 		eventsBus:    bus,
 		externalApps: extStore,
 	}
+	// The control-plane tools never read container state, so the log tool's
+	// container service is nil here.
 	mod := newMCPModule(deps, ServerConfig{}, mods)
 
 	r := chi.NewRouter()
@@ -170,8 +172,9 @@ func toolErrorText(t *testing.T, result *mcp.CallToolResult) string {
 	return strings.Join(texts, "\n")
 }
 
-// TestMCPControlPlane_ToolList covers the registration: the wiring tool, the
-// read tools, and the write tools, and nothing else.
+// TestMCPControlPlane_ToolList covers the registration: the wiring tool,
+// the log tool, the control-plane read tools, and the write tools, and
+// nothing else.
 func TestMCPControlPlane_ToolList(t *testing.T) {
 	ts, _ := newMCPControlPlaneServer(t, NewFakeSettingsAuthentikClient())
 	session := mcpReadSession(t, ts)
@@ -184,6 +187,7 @@ func TestMCPControlPlane_ToolList(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{
 		"bloud_wiring",
+		"bloud_app_logs",
 		"bloud_list_apps",
 		"bloud_app_status",
 		"bloud_get_settings",
