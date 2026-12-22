@@ -176,8 +176,7 @@ func (g *BlueprintGenerator) generateClientSecret(appName string) string {
 // DeriveSecret uses HKDF-SHA256 to derive a deterministic secret from a master secret.
 func DeriveSecret(masterSecret, context string, length int) string {
 	if masterSecret == "" {
-		// Fallback to old behavior if no master secret configured
-		return context + "-fallback-secret"
+		panic("sso.DeriveSecret: empty master secret")
 	}
 
 	hkdfReader := hkdf.New(sha256.New, []byte(masterSecret), nil, []byte(context))
