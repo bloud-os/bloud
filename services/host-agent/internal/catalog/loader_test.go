@@ -240,6 +240,11 @@ config:
 			wantErr: "config.mode.enum lists a value twice",
 		},
 		{
+			name:    "enum duplicate apart",
+			config:  "config:\n  mode:\n    type: string\n    enum: [fast, slow, fast]\n",
+			wantErr: "config.mode.enum lists a value twice",
+		},
+		{
 			name:    "unknown field key",
 			config:  "config:\n  mode:\n    type: string\n    deafult: fast\n",
 			wantErr: `config field definition has unknown key "deafult"`,

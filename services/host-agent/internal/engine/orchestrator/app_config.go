@@ -4,6 +4,7 @@ package orchestrator
 
 import (
 	"encoding/json"
+	"math"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 )
@@ -87,7 +88,14 @@ func configValueForType(typ string, value any) (any, bool) {
 		case int64:
 			return int(n), true
 		case float64:
-			return int(n), true
+			// JSON carries every number as a float64. A fractional value does
+			// not match the int type: truncating it would hand the app a
+			// number the operator never stored, so the value is rejected and
+			// the default stands.
+			if n == math.Trunc(n) {
+				return int(n), true
+			}
+			return nil, false
 		case json.Number:
 			if i, err := n.Int64(); err == nil {
 				return int(i), true

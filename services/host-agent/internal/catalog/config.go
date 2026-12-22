@@ -49,8 +49,15 @@ func validateConfigEnum(name string, field ConfigField, catalogID string) error 
 		return fmt.Errorf("config.%s.enum is allowed only on type \"string\" (got %q) (%s)",
 			name, field.Type, catalogID)
 	}
-	if len(slices.Compact(slices.Clone(field.Enum))) != len(field.Enum) {
-		return fmt.Errorf("config.%s.enum lists a value twice (%v) (%s)", name, field.Enum, catalogID)
+	// A map, not slices.Compact: Compact collapses only consecutive runs, so
+	// [fast, slow, fast] would slip through it and the enum would carry a
+	// repeated value.
+	seen := make(map[string]bool, len(field.Enum))
+	for _, value := range field.Enum {
+		if seen[value] {
+			return fmt.Errorf("config.%s.enum lists a value twice (%v) (%s)", name, field.Enum, catalogID)
+		}
+		seen[value] = true
 	}
 	if field.Default != nil {
 		def, _ := field.Default.(string)

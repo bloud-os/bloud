@@ -81,6 +81,16 @@ func TestBuildAppConfig_InvalidStoredValueIsIgnored(t *testing.T) {
 	assert.NotContains(t, got, "ghost", "an undeclared key never reaches the configurator")
 }
 
+// A fractional number does not carry the int type. Truncating it would hand
+// the app a number the operator never stored, so the default stands.
+func TestBuildAppConfig_FractionalStoredIntIsIgnored(t *testing.T) {
+	app := &catalog.App{CatalogID: configApp, Config: configSchema()}
+
+	got := buildAppConfig(app, map[string]any{"limit": 30.5})
+
+	assert.Equal(t, 60, got["limit"], "a stored 30.5 does not match the int type")
+}
+
 // recordingConfigurator captures the AppState every PreStart receives, which
 // is how a test reads what the pass handed the app.
 type recordingConfigurator struct {
