@@ -233,7 +233,7 @@ func buildAgentStack(logger *slog.Logger) *agentStack {
 		}
 		return username
 	}
-	st.registry = buildConfiguratorRegistry(st.cfg, logger, st.hosts, st.client, st.vars, operatorUsername, st.settings)
+	st.registry = buildConfiguratorRegistry(st.cfg, logger, st.hosts, st.client, st.vars, operatorUsername)
 
 	openAgentStoresInto(st, logger)
 
@@ -358,7 +358,7 @@ func newAgentPodmanClient(logger *slog.Logger) *podman.Client {
 // process re-execs and re-reads on-disk config. Configurators use this where
 // the app's own in-app restart is unreliable under a container init (Home
 // Assistant). Stop grace lets the app shut down cleanly before SIGKILL.
-func buildConfiguratorRegistry(cfg *config.Config, logger *slog.Logger, hosts *hostset.Resolver, client *podman.Client, vars *configurator.TemplateVars, operatorUsername func() string, settings store.SettingsStoreInterface) *configurator.Registry {
+func buildConfiguratorRegistry(cfg *config.Config, logger *slog.Logger, hosts *hostset.Resolver, client *podman.Client, vars *configurator.TemplateVars, operatorUsername func() string) *configurator.Registry {
 	restartContainer := func(ctx context.Context, name string) error {
 		if err := client.StopContainer(ctx, name, 30); err != nil {
 			return err
@@ -376,7 +376,7 @@ func buildConfiguratorRegistry(cfg *config.Config, logger *slog.Logger, hosts *h
 		return details != nil && details.State == "running", nil
 	}
 	registry := configurator.NewRegistry(logger,
-		appconfig.AppDeps(cfg, logger, hosts, restartContainer, client.ExecWithEnv, containerRunning, operatorUsername, settings))
+		appconfig.AppDeps(cfg, logger, hosts, restartContainer, client.ExecWithEnv, containerRunning, operatorUsername))
 	appconfig.RegisterSystem(cfg, containerruntime.NewPodmanRuntime(client), vars)
 	return registry
 }

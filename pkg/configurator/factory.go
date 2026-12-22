@@ -49,19 +49,6 @@ type Deps struct {
 	// effects, so each one arrives as a callback and is nil wherever no
 	// runtime exists.
 	Runtime RuntimeDeps
-
-	// Settings reads instance-level settings rows (the admin-editable
-	// scalars). The host injects the concrete settings store. It is nil in
-	// CLI and test contexts, and a configurator that reads a setting must
-	// treat nil as "cannot tell".
-	Settings SettingsReader
-}
-
-// SettingsReader reads one instance-level settings row. It is the read half
-// of the host settings store, narrowed to what a configurator needs: Get
-// returns the stored value, or "" when the key is unset.
-type SettingsReader interface {
-	Get(key string) (string, error)
 }
 
 // IdentityDeps is the operator's own SSO identity.
@@ -69,9 +56,9 @@ type IdentityDeps struct {
 	// OperatorEmail is the operator's SSO identity email (the Authentik admin
 	// email). Apps that bootstrap a first-run admin account use it, not a
 	// synthetic address, so the operator's OIDC login links to that account
-	// (AFFiNE links by email) and the operator owns the workspace the app
-	// provisions. Empty in CLI/tests; factories should fall back to a local
-	// default only there.
+	// (AFFiNE and Immich link by email) and the operator owns the workspace
+	// and library the app provisions. Empty in CLI/tests; factories should
+	// fall back to a local default only there.
 	OperatorEmail string
 
 	// OperatorUsername returns the login name of the user who completed

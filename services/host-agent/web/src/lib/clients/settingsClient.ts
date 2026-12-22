@@ -59,34 +59,6 @@ export function setTimezone(zone: string): Promise<SetTimezoneResponse> {
 	return put<SetTimezoneResponse>('/api/settings/timezone', { zone });
 }
 
-/** The state of the operator's Immich API key. The key itself is never
- * returned, only whether one is stored. */
-export interface ImmichAPIKeyStatus {
-	configured: boolean;
-}
-
-export function fetchImmichAPIKeyStatus(): Promise<ImmichAPIKeyStatus> {
-	return get<ImmichAPIKeyStatus>('/api/settings/immich-api-key');
-}
-
-/**
- * Save the operator's Immich API key, the one created from the account that
- * owns the photos. Immich rejects a wrong key with a 400, and the message
- * names the problem.
- */
-export function saveImmichAPIKey(apiKey: string): Promise<ImmichAPIKeyStatus> {
-	return put<ImmichAPIKeyStatus>('/api/settings/immich-api-key', { apiKey });
-}
-
-/**
- * Clear the stored key. This is the revocation path: the next convergence
- * pass hands the consumers the key Bloud minted from its internal admin
- * account again.
- */
-export function clearImmichAPIKey(): Promise<ImmichAPIKeyStatus> {
-	return del<ImmichAPIKeyStatus>('/api/settings/immich-api-key');
-}
-
 /**
  * One AI endpoint in the pool: an OpenAI-compatible server the operator added.
  *

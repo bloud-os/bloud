@@ -136,20 +136,32 @@ and would report a change on every pass, so this one file is written directly.
 ## The bootstrap admin
 
 Immich shows a first-admin registration page until an admin exists, which would
-put SSO login behind a form Bloud cannot fill. `PostStart` creates an internal
-admin through `/api/auth/admin-sign-up` and keeps its password in the secrets
-store. It is never shown to a user. Immich answers 400 when an admin already
-exists, and the message wording changed across releases, so `api.go` accepts
-both known wordings as "already done".
+put SSO login behind a form Bloud cannot fill. `PostStart` creates the admin
+through `/api/auth/admin-sign-up` and keeps its password in the secrets store.
+The password is never shown to a user.
+
+The admin's email is the operator's SSO identity (`deps.Identity.OperatorEmail`,
+the same pattern AFFiNE uses), not a synthetic Bloud account. Immich links an
+OIDC login to an existing account by email when the account has no OAuth id
+yet, so the operator's SSO sign-in lands on this admin account. The operator
+therefore owns the library under the same account Bloud controls, and the
+companion API key minted from that session sees the library. A local fallback
+email is used only when no operator email exists, as in direct CLI use.
+
+Immich answers 400 when an admin already exists, and the message wording
+changed across releases, so `api.go` accepts both known wordings as "already
+done".
 
 ## The companion API key
 
 Machine companions authenticate to the Immich API with an API key, never with
-the internal admin password. `PostStart` mints one from the admin's session and
+the admin password. `PostStart` mints one from the admin's session and
 publishes it under the `appApi` contract; `apps/immich-mcp` is the consumer
-today. The mint is `POST /api/api-keys` (the global `/api` prefix plus the
-controller's own name; `/api-keys` answers 404), which returns the secret
-exactly once;
+today. Because the admin account carries the operator's SSO email, the key
+belongs to the account that owns the photos, so asset reads see the library
+without an operator setting. The mint is `POST /api/api-keys` (the global
+`/api` prefix plus the controller's own name; `/api-keys` answers 404), which
+returns the secret exactly once;
 Immich stores only its hash. The key is named "Bloud immich-mcp" so it is
 recognizable in the admin's API Keys screen.
 
@@ -185,51 +197,6 @@ lifecycle is tied to Immich's data instead: the key row lives in the same
 database as the library it unlocks, and a data-dir wipe leaves a stored secret
 that no longer authenticates, which the verification step replaces on the next
 pass.
-
-## The operator API key: the key that sees the library
-
-The minted companion key belongs to the internal bootstrap admin. That account
-never signs in and owns no photos. Immich scopes asset reads to the requesting
-user and that user's partners, and there is no admin bypass, so the minted key
-sees an empty library: `list_assets`, `list_people`, people search, and smart
-search return nothing on an install that holds real photos. The server stats
-endpoint is server-wide, which is why the stats tool reports the true counts
-while the asset tools stay empty.
-
-Immich offers no way to mint a key for another user: `POST /api/api-keys`
-creates a key for the session user only. So the key that sees the library must
-belong to the account that owns the photos, and only that account's own
-session can create one.
-
-**Configure it in Settings.** Bloud has an Immich API key field on the Settings
-page. Create the key in Immich under Account Settings, API Keys, from the
-account that owns the photos, and paste it into the field. Bloud checks the key
-against the installed Immich (`GET /api/api-keys/me`, 15 second timeout) before
-it stores it:
-
-- A 401 means Immich refused the key. The save is rejected with a 400, and the
-  message names the problem next to the field. Nothing is stored.
-- A transport error, a 5xx, or no installed Immich is inconclusive. The key is
-  stored anyway, because refusing a save over a brief outage would strand the
-  operator's paste.
-
-The next convergence pass hands the stored key to the consumers in place of the
-minted key. The wrapper rewrites its env file because the bytes changed, and
-the container is recreated. A second pass writes nothing and restarts nothing.
-`PostStart` logs a warning while no operator key is stored, and the warning
-names the cause: the bootstrap admin owns no assets, so the asset tools see an
-empty library until an operator key is saved in Settings.
-
-**Revocation** has two halves, and both are needed. Delete the key in Immich
-(Account Settings, API Keys), and clear the setting in Bloud (the Clear button
-next to the field). Clearing the setting hands the consumers the minted key
-again on the next pass. PUT refuses an empty key, so Clear is the only
-remove path the API offers.
-
-**Existing installs do not migrate.** Bloud cannot know which account owns the
-photos, and only the owner's Immich session can mint a key that sees them. An
-install that predates this setting keeps the minted key and its empty asset
-views until the operator saves one.
 
 ## Verified constants
 

@@ -3,8 +3,8 @@
 package immich
 
 import (
-	"bytes"
 	"context"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -13,7 +13,6 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/pkg/configurator"
 
 	"github.com/stretchr/testify/assert"
@@ -177,75 +176,39 @@ func TestMLNodeIsOrderedAndProbed(t *testing.T) {
 		"the machine learning image ships no curl, so only the probe it can run counts")
 }
 
-// ---- operator key warning ----
-
-// staticSettings is a fixed set of settings rows for the operator key check.
-type staticSettings struct{ values map[string]string }
-
-func (s *staticSettings) Get(key string) (string, error) { return s.values[key], nil }
-
-var _ configurator.SettingsReader = (*staticSettings)(nil)
-
-// immichPostStartStub answers the four endpoints a PostStart pass drives: the
-// readiness ping, the bootstrap login, the key validity check, and the mint.
-func immichPostStartStub() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
+// The first admin is created with the operator's SSO identity email, not a
+// synthetic address, so Immich links the operator's OIDC login to this account
+// and the companion key minted from it owns the operator's photo library.
+func TestPostStart_CreatesAdminWithOperatorEmail(t *testing.T) {
+	var got map[string]string
+	c := NewConfigurator(0, configurator.Deps{
+		Secrets: newCompanionSecrets(),
+		Identity: configurator.IdentityDeps{
+			OperatorEmail: "admin@localhost.local",
+		},
+	})
+	c.api = newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/api/server/ping":
 			w.WriteHeader(http.StatusOK)
+		case "/api/auth/admin-sign-up":
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&got))
+			w.WriteHeader(http.StatusCreated)
 		case "/api/auth/login":
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"accessToken":"session-token"}`))
-		case "/api/api-keys/me":
-			w.WriteHeader(http.StatusOK)
-		case "/api/api-keys":
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"id":"key-1","secret":"immich-key-1"}`))
+			w.WriteHeader(http.StatusUnauthorized)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}
-	}
-}
-
-// newPostStartConfigurator wires a configurator for a PostStart pass whose
-// log output the test captures at WARN level and above.
-func newPostStartConfigurator(t *testing.T, logs *bytes.Buffer, settings configurator.SettingsReader) *Configurator {
-	t.Helper()
-	c := NewConfigurator(0, configurator.Deps{
-		Secrets:  newCompanionSecrets(),
-		HTTP:     appclient.Factory{},
-		Settings: settings,
 	})
-	c.api = newTestAPI(t, immichPostStartStub())
-	c.logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelWarn}))
-	return c
-}
-
-// With no operator key stored, the pass says why the asset tools see an empty
-// library: the minted key belongs to an account that owns no photos. The
-// message names the cause and the repair, because the operator cannot see the
-// binding from outside.
-func TestPostStart_WarnsWithoutAnOperatorKey(t *testing.T) {
-	var logs bytes.Buffer
-	c := newPostStartConfigurator(t, &logs, &staticSettings{values: map[string]string{}})
+	c.logger = quietLogger()
 
 	require.NoError(t, c.PostStart(context.Background(), &configurator.AppState{}))
-
-	out := logs.String()
-	assert.Contains(t, out, "no operator Immich API key")
-	assert.Contains(t, out, "owns no assets", "the warning names the cause")
-	assert.Contains(t, out, "Settings", "the warning names the repair path")
+	assert.Equal(t, "admin@localhost.local", got["email"],
+		"the operator's identity, not a synthetic address")
+	assert.Equal(t, bootstrapAdminName, got["name"])
 }
 
-// With an operator key stored there is nothing to warn about: the binding
-// carries that key, and the asset tools see the library.
-func TestPostStart_NoWarningWithAnOperatorKey(t *testing.T) {
-	var logs bytes.Buffer
-	c := newPostStartConfigurator(t, &logs, &staticSettings{
-		values: map[string]string{operatorKeySetting: "operator-key"},
-	})
-
-	require.NoError(t, c.PostStart(context.Background(), &configurator.AppState{}))
-
-	assert.NotContains(t, logs.String(), "empty library")
+func TestNewConfigurator_FallsBackToLocalAdminEmail(t *testing.T) {
+	c := NewConfigurator(0, configurator.Deps{})
+	assert.Equal(t, fallbackAdminEmail, c.adminEmail)
 }

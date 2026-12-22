@@ -12,14 +12,6 @@ import (
 // reachable at, as a bare origin (https://bloud.example.com:8443).
 const SettingPublicURL = "public_url"
 
-// SettingImmichAPIKey is the settings key holding the operator's Immich API
-// key, the one created from the account that owns the photos. Only the owner's
-// session can mint a key that sees the library: Immich scopes asset reads to
-// the requesting user, and the key Bloud mints itself belongs to the internal
-// admin, which owns no assets. An empty key means the minted companion key
-// stays in force.
-const SettingImmichAPIKey = "immich_api_key"
-
 // SettingTimezone is the settings key holding the IANA zone name the operator
 // picked, for example Europe/Berlin. An absent key means Bloud states no zone
 // and every container keeps the default its image ships with.

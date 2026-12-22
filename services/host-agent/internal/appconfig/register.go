@@ -28,7 +28,6 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/config"
 	containerruntime "github.com/bloud-os/bloud/services/host-agent/internal/container"
 	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
-	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/bloud-os/bloud/services/host-agent/web/static"
 )
 
@@ -88,8 +87,9 @@ func RegisterSystem(
 // AppDeps builds the dependency set passed to app configurator factories.
 // hosts may be nil (tests/CLI mode), in which case the static SSO base URL
 // is used.
-// restartContainer (may be nil in CLI/tests) forces a running container to
-// re-exec and reload on-disk config; plumbed into Deps.Runtime.
+// restartContainer (may be nil in CLI/tests) is the host-runtime callback
+// configurators use to force a running container to re-exec and reload
+// on-disk config; it is plumbed straight into Deps.
 // exec (may be nil in CLI/tests) is the host-runtime callback configurators use
 // to run a command inside a container and read its output; it is plumbed
 // straight into Deps.Exec.
@@ -98,8 +98,7 @@ func RegisterSystem(
 // plumbed straight into Deps.ContainerRunning.
 // operatorUsername (may be nil in CLI/tests) returns the first-run operator's
 // login name, the principal apps that create per-user state act under.
-// settings (may be nil in CLI/tests) reads the instance settings rows.
-func AppDeps(cfg *config.Config, logger *slog.Logger, hosts *hostset.Resolver, restartContainer func(ctx context.Context, name string) error, exec configurator.ExecFunc, containerRunning configurator.ContainerRunningFunc, operatorUsername func() string, settings store.SettingsStoreInterface) configurator.Deps {
+func AppDeps(cfg *config.Config, logger *slog.Logger, hosts *hostset.Resolver, restartContainer func(ctx context.Context, name string) error, exec configurator.ExecFunc, containerRunning configurator.ContainerRunningFunc, operatorUsername func() string) configurator.Deps {
 	primaryBaseURL := func() string {
 		if hosts != nil {
 			return hosts.Get().PrimaryBaseURL()
@@ -111,9 +110,8 @@ func AppDeps(cfg *config.Config, logger *slog.Logger, hosts *hostset.Resolver, r
 	// policy for the whole runtime.
 	transport := appclient.DefaultTransport()
 	return configurator.Deps{
-		Logger:   logger,
-		Secrets:  cfg.Secrets,
-		Settings: settings,
+		Logger:  logger,
+		Secrets: cfg.Secrets,
 		Identity: configurator.IdentityDeps{
 			OperatorEmail:    cfg.AuthentikAdminEmail,
 			OperatorUsername: operatorUsername,
