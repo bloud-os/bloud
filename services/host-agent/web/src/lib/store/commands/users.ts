@@ -80,7 +80,7 @@ export function createUser(input: { username: string; password: string; role: Ro
 	return runCommand({
 		key: commandKey('user', `create:${username}`),
 		optimistic: { kind: 'settings.users', key: INSTANCE_KEY, value: claim(next) },
-		failure: `Could not create ${username}`,
+		failure: (reason) => `Could not create ${username}: ${reason}`,
 		unconfirmed: `${username} was created but is not in the list yet`,
 		run: () => apiCreate({ username, password: input.password, role: input.role }),
 		read: refreshUsers,
@@ -92,7 +92,7 @@ export function deleteUser(username: string): Promise<CommandResult<void>> {
 	return runCommand({
 		key: commandKey('user', `delete:${username}`),
 		optimistic: { kind: 'settings.users', key: INSTANCE_KEY, value: claim(next) },
-		failure: `Could not delete ${username}`,
+		failure: (reason) => `Could not delete ${username}: ${reason}`,
 		unconfirmed: `${username} is still in the list`,
 		run: () => apiDelete(username),
 		read: refreshUsers,
@@ -106,7 +106,7 @@ export function setUserRole(username: string, role: Role): Promise<CommandResult
 	return runCommand({
 		key: commandKey('user', `role:${username}`),
 		optimistic: { kind: 'settings.users', key: INSTANCE_KEY, value: claim(next) },
-		failure: `Could not change the role for ${username}`,
+		failure: (reason) => `Could not change the role for ${username}: ${reason}`,
 		unconfirmed: `The role for ${username} is not live yet`,
 		run: () => apiSetRole(username, role),
 		read: refreshUsers,
