@@ -220,7 +220,6 @@ Every other row is a debug port, and the table is generated from `apps/*/metadat
 | 8086 | Home Assistant MCP | debugging |
 | 8096 | Jellyfin | debugging |
 | 8123 | Home Assistant | debugging |
-| 8180 | Calino | debugging |
 | 8222 | Vaultwarden | debugging |
 | 8282 | Cinny | debugging |
 | 8626 | Immich MCP | debugging |

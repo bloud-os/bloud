@@ -51,7 +51,6 @@ portForwards:
   - guestPort: 8086 # Home Assistant MCP
   - guestPort: 8096 # Jellyfin
   - guestPort: 8123 # Home Assistant
-  - guestPort: 8180 # Calino
   - guestPort: 8222 # Vaultwarden
   - guestPort: 8282 # Cinny
   - guestPort: 8626 # Immich MCP

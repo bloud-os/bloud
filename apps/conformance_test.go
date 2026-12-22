@@ -58,7 +58,6 @@ var conformanceTable = []appSpec{
 	{Dir: "affine", Node: "apps-affine", WithSSO: true},
 	{Dir: "affine-mcp", Node: "apps-affine-mcp"},
 	{Dir: "arr-mcp", Node: "apps-arr-mcp"},
-	{Dir: "calino", Node: "apps-calino"},
 	{Dir: "cinny", Node: "apps-cinny"},
 	{Dir: "coder", Node: "apps-coder", WithSSO: true},
 	{Dir: "dav-mcp", Node: "apps-dav-mcp"},

@@ -93,10 +93,6 @@ flowchart TD
         c_arr_mcp["arr-mcp"]
     end
 
-    subgraph app_calino["Calino"]
-        c_calino["calino"]
-    end
-
     subgraph app_cinny["Cinny"]
         c_cinny["cinny"]
     end
@@ -265,8 +261,6 @@ flowchart TD
     app_arr_mcp -->|pvr| app_radarr
     app_arr_mcp -->|requestManager| app_seerr
     app_arr_mcp -->|pvr| app_sonarr
-    app_calino -->|forward-auth| app_authentik
-    app_calino -->|caldav| app_radicale
     app_cinny -->|matrixHomeserver| app_tuwunel
     app_coder -->|native-oidc| app_authentik
     app_dav_mcp -->|appApi| app_radicale
@@ -321,7 +315,6 @@ flowchart TD
     app_traefik -->|proxy| app_affine_mcp
     app_traefik -->|proxy| app_arr_mcp
     app_traefik -->|proxy| app_authentik
-    app_traefik -->|proxy| app_calino
     app_traefik -->|proxy| app_cinny
     app_traefik -->|proxy| app_coder
     app_traefik -->|proxy| app_dav_mcp
@@ -366,7 +359,6 @@ removal.
 - **AFFiNE**: AI-native knowledge base that unifies docs, databases, and whiteboards
 - **AFFiNE MCP**: Full read-write MCP tool server for AFFiNE, for agents that author documents, databases, and canvases
 - **Arr MCP**: MCP tool server over the request and arr stack, so an agent can answer what was requested and what is stuck
-- **Calino**: Browser calendar for the CalDAV calendars Bloud already serves
 - **Cinny**: Matrix web client, so a person can read the chats from a browser
 - **Coder**: Self-hosted platform that gives every developer a cloud development environment
 - **DAV MCP**: MCP tool server for the calendars and contacts Bloud already serves, so agents read and write events, to-dos, and address books
@@ -415,7 +407,7 @@ It's built for things you have the right to use.
 | Strategy | Apps |
 |---|---|
 | **LDAP** | Jellyfin, Radicale, Seerr |
-| **Forward auth** | Calino, Lidarr, Navidrome, Prowlarr, qBittorrent, Radarr, Sonarr |
+| **Forward auth** | Lidarr, Navidrome, Prowlarr, qBittorrent, Radarr, Sonarr |
 | **Native OIDC** | AFFiNE, Cinny, Coder, Forgejo, Hermes, Hermes Web UI, Home Assistant, Immich, Matrix (Tuwunel), Paperless-ngx, Penpot, Vaultwarden |
 | **App-local accounts** | AFFiNE MCP, Arr MCP, DAV MCP, Hindsight, Home Assistant MCP, Immich MCP, Navidrome MCP, Podly, Terminus |
 <!-- END GENERATED LOGIN TABLE -->
