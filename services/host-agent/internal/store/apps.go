@@ -62,7 +62,7 @@ func (s *AppStore) notify(ch Change) {
 
 func (s *AppStore) GetAll() ([]*InstalledApp, error) {
 	rows, err := s.db.Query(`
-		SELECT id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, clear_data, config, installed_at, updated_at
+		SELECT ` + appSelectColumns + `
 		FROM apps
 		ORDER BY catalog_id
 	`)
@@ -92,7 +92,7 @@ func (s *AppStore) GetAll() ([]*InstalledApp, error) {
 // GetByCatalogID returns an installed app by catalog ID
 func (s *AppStore) GetByCatalogID(catalogID string) (*InstalledApp, error) {
 	row := s.db.QueryRow(`
-		SELECT id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, clear_data, config, installed_at, updated_at
+		SELECT `+appSelectColumns+`
 		FROM apps
 		WHERE catalog_id = ?`, catalogID)
 
@@ -416,6 +416,11 @@ func parseSQLiteTime(s string) time.Time {
 	}
 	return time.Time{}
 }
+
+// appSelectColumns is the one column list every full-app reader selects.
+// Its order is the order scanAppColumns scans, so a schema change touches
+// one constant and one Scan list.
+const appSelectColumns = `id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, clear_data, config, installed_at, updated_at`
 
 func (s *AppStore) scanApp(rows *sql.Rows) (*InstalledApp, error) {
 	app, err := s.scanAppColumns(rows.Scan)
