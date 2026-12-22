@@ -2,7 +2,13 @@
 
 package catalog
 
-import "strings"
+import (
+	"fmt"
+	"slices"
+	"strings"
+
+	"gopkg.in/yaml.v3"
+)
 
 // App represents an application in the catalog
 type App struct {
@@ -42,7 +48,63 @@ type App struct {
 	// are validated against the switches the host-agent reads, so a typo fails
 	// the load instead of being silently ignored.
 	E2E E2EConfig `yaml:"e2e,omitempty" json:"e2e,omitempty"`
+	// Config declares the typed settings an operator can set for this app.
+	// The orchestrator merges the declared defaults with the stored operator
+	// values and hands the result to the configurator through
+	// configurator.AppState.Config. See ConfigField.
+	Config map[string]ConfigField `yaml:"config,omitempty" json:"config,omitempty"`
 }
+
+// ConfigField is one entry of an app's `config:` block: a named setting the
+// operator may set, with the type it carries and the value it takes when the
+// operator has not set it. The loader validates every entry at load time, so a
+// mis-typed block fails the catalog load instead of reaching a configurator as
+// a wrong value.
+type ConfigField struct {
+	// Type is the value's type: one of "bool", "string", "int".
+	Type string `yaml:"type" json:"type"`
+	// Default is the value the setting takes when the operator has not set it.
+	// A missing default is allowed and means the zero value for the type.
+	Default any `yaml:"default,omitempty" json:"default,omitempty"`
+	// Enum narrows a string setting to a fixed list of values. Allowed only
+	// for type "string"; when a default is declared it must be one of them.
+	Enum []string `yaml:"enum,omitempty" json:"enum,omitempty"`
+	// Description is a short sentence about the setting, for the surface that
+	// presents it to the operator.
+	Description string `yaml:"description,omitempty" json:"description,omitempty"`
+}
+
+// configFieldKeys are the only keys a config field definition may carry.
+var configFieldKeys = []string{"type", "default", "enum", "description"}
+
+// UnmarshalYAML rejects an unknown key inside a field definition. The
+// decoder drops unknown keys silently, so without this a typo like `deafult:`
+// would load as a field with no default and no signal.
+func (f *ConfigField) UnmarshalYAML(node *yaml.Node) error {
+	var raw map[string]any
+	if err := node.Decode(&raw); err != nil {
+		return err
+	}
+	for key := range raw {
+		if !slices.Contains(configFieldKeys, key) {
+			return fmt.Errorf("config field definition has unknown key %q (known: %s)",
+				key, strings.Join(configFieldKeys, ", "))
+		}
+	}
+	// Decode through an alias: decoding into *ConfigField would re-enter
+	// this method forever.
+	var alias configFieldAlias
+	if err := node.Decode(&alias); err != nil {
+		return err
+	}
+	*f = ConfigField(alias)
+	return nil
+}
+
+// configFieldAlias mirrors ConfigField without its UnmarshalYAML, so the
+// node decode inside UnmarshalYAML lands on the struct, not back into the
+// unmarshaler.
+type configFieldAlias ConfigField
 
 // E2EConfig is the e2e block of an app's metadata: the environment a dev or
 // e2e run of that app needs. See App.E2E.
