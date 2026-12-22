@@ -347,6 +347,23 @@ function select(mode, files, touched) {
 
 const jobs = Math.max(1, Number(process.env.BLOUD_CHECK_JOBS || os.cpus().length));
 
+// golangci-lint holds a machine-wide lock (/tmp/golangci-lint.lock) for the
+// whole run, so two lint:go checks at the same moment make one of them fail
+// with "parallel golangci-lint is running" and reject the push. The Go lint
+// checks run one at a time behind this gate; every other check still runs
+// concurrently.
+const lintGate = { tail: Promise.resolve() };
+
+function runGated(spec) {
+  if (!spec.script.startsWith('lint:go:')) return run(spec);
+  const next = lintGate.tail.then(() => run(spec));
+  lintGate.tail = next.then(
+    () => {},
+    () => {},
+  );
+  return next;
+}
+
 function run(spec) {
   return new Promise((resolve) => {
     const started = Date.now();
@@ -373,7 +390,7 @@ async function pool(specs, limit) {
     while (queue.length > 0) {
       const spec = queue.shift();
       if (!spec) break;
-      const result = await run(spec);
+      const result = await runGated(spec);
       results.push(result);
       const verdict = result.code === 0 ? 'ok' : `FAILED (exit ${result.code})`;
       console.log(`  ${spec.id.padEnd(22)} ${result.seconds.toFixed(1)}s  ${verdict}`);

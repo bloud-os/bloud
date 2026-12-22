@@ -64,12 +64,16 @@ func pullRequestNumber(subject string) (int, bool) {
 	return 0, false
 }
 
-// newestVersionTag returns the highest release tag, or "" when the repository
-// has none yet. The filter is done here rather than with a git glob because this
-// repository carries other tag families that start with the same letter, and a
-// tag named `vm-images` is not version 1 of anything.
+// newestVersionTag returns the highest release tag this branch can see, or ""
+// when it can see none. The filter is done here rather than with a git glob
+// because this repository carries other tag families that start with the same
+// letter, and a tag named `vm-images` is not version 1 of anything. The read is
+// limited to tags merged into HEAD: a branch cut before a release never carried
+// that release's section, so a tag outside this branch's history is not a gap it
+// can close. A tag cut without a section still fails, because the tag sits on
+// the history the check reads.
 func newestVersionTag(run changelogCmd, root string) (string, error) {
-	out, err := run("git", "-C", root, "tag", "--list")
+	out, err := run("git", "-C", root, "tag", "--list", "--merged", "HEAD")
 	if err != nil {
 		return "", err
 	}
