@@ -56,6 +56,9 @@ export type OverlayKind =
 	| 'settings.ai'
 	| 'settings.users';
 
+/** Which half of the AI pool an AI write touched. The settle rule differs. */
+export type AIWriteKind = 'endpoints' | 'capabilities';
+
 /** What a patch claims. */
 export interface OverlayValues {
 	/** An app the server accepted, before the snapshot carries it. */
@@ -66,7 +69,7 @@ export interface OverlayValues {
 	'apps.removed': { catalogId: string };
 	'settings.publicUrl': { url: string };
 	'settings.timezone': { zone: string };
-	'settings.ai': { settings: AISettings };
+	'settings.ai': { settings: AISettings; write: AIWriteKind };
 	'settings.users': { users: ManagedUser[] };
 }
 
@@ -106,15 +109,19 @@ function sameJSON(a: unknown, b: unknown): boolean {
 }
 
 /**
- * Fields the AI writes control.
+ * Fields the AI writes control, one half at a time.
  *
  * `models` and `modelsError` are left out on purpose: discovery fills them, and a
  * claim that waited on them would settle only when a server answered, which is not
- * what the operator asked for.
+ * what the operator asked for. The halves settle apart too, because a write to one
+ * half must not wait on the other: an endpoint added a second before a capability
+ * pick would otherwise poll to its cap on a claim the operator has moved past.
  */
-function sameAIClaim(current: AISettings, wanted: AISettings): boolean {
-	return sameJSON(stripModelLists(current.endpoints), stripModelLists(wanted.endpoints)) &&
-		sameJSON(current.capabilities, wanted.capabilities);
+function sameAIWrite(current: AISettings, wanted: OverlayValues['settings.ai']): boolean {
+	if (wanted.write === 'capabilities') {
+		return sameJSON(current.capabilities, wanted.settings.capabilities);
+	}
+	return sameJSON(stripModelLists(current.endpoints), stripModelLists(wanted.settings.endpoints));
 }
 
 function stripModelLists(endpoints: AISettings['endpoints']) {
@@ -176,7 +183,7 @@ const SPECS: { [K in OverlayKind]: OverlaySpec<OverlayValues[K], OverlayTargets[
 		apply: (_current, value) => value.zone
 	},
 	'settings.ai': {
-		satisfied: (current, value) => current !== null && sameAIClaim(current, value.settings),
+		satisfied: (current, value) => current !== null && sameAIWrite(current, value),
 		apply: (_current, value) => value.settings
 	},
 	'settings.users': {
