@@ -3,6 +3,7 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
@@ -226,6 +227,12 @@ type graphNode struct {
 	// question, so both ship: the display reads the live one when it exists
 	// and falls back to the stored one when it does not.
 	Phase string `json:"phase,omitempty"`
+	// Target is where the engine is driving this node, the other half of
+	// "current": starting with target running is mid-pass, running with
+	// target running is finished. Empty for a node the engine does not
+	// drive, and for the app node itself: the app is not a node the engine
+	// drives, its containers are.
+	Target string `json:"target,omitempty"`
 	// Reason is the failure text the engine recorded on the node. It is the
 	// answer to "why is this one stuck" that does not require reading a log.
 	Reason string `json:"reason,omitempty"`
@@ -454,19 +461,8 @@ func (m *systemModule) appNodes(
 	states := m.nodeStates()
 
 	for _, app := range apps {
-		containers, containerEdges := m.containerNodes(app, states)
-		phase, reason, inFlight := rollup(containers)
-		nodes = append(nodes, graphNode{
-			ID:          app.CatalogID,
-			DisplayName: app.DisplayName,
-			Status:      string(app.Status),
-			IsSystem:    app.IsSystem,
-			NodeType:    "app",
-			Phase:       phase,
-			Reason:      reason,
-			InFlight:    inFlight,
-		})
-
+		node, containers, containerEdges := m.appNodesFor(app, states)
+		nodes = append(nodes, node)
 		nodes = append(nodes, containers...)
 		edges = append(edges, containerEdges...)
 
@@ -478,6 +474,45 @@ func (m *systemModule) appNodes(
 	}
 
 	return nodes, edges, hasTraefik
+}
+
+// appNodesFor builds one app's own node, its container nodes, and the
+// within-app dependency edges. The developer graph and the MCP app-status
+// tool read through it, so both report one picture of the app.
+func (m *systemModule) appNodesFor(
+	app *store.InstalledApp,
+	states map[string]orchestrator.NodeState,
+) (graphNode, []graphNode, []graphEdge) {
+	containers, containerEdges := m.containerNodes(app, states)
+	phase, reason, inFlight := rollup(containers)
+	node := graphNode{
+		ID:          app.CatalogID,
+		DisplayName: app.DisplayName,
+		Status:      string(app.Status),
+		IsSystem:    app.IsSystem,
+		NodeType:    "app",
+		Phase:       phase,
+		Reason:      reason,
+		InFlight:    inFlight,
+	}
+	return node, containers, containerEdges
+}
+
+// AppStatus reports one installed app and its container nodes, built the
+// same way the developer graph builds them: the app node carries the rollup
+// of its containers, and each container node carries its target state, its
+// actual state, and its error. An app that is not installed is an error,
+// not an empty report.
+func (m *systemModule) AppStatus(catalogID string) (graphNode, []graphNode, error) {
+	app, err := m.appStore.GetByCatalogID(catalogID)
+	if err != nil {
+		return graphNode{}, nil, err
+	}
+	if app == nil {
+		return graphNode{}, nil, fmt.Errorf("app not installed: %s", catalogID)
+	}
+	node, containers, _ := m.appNodesFor(app, m.nodeStates())
+	return node, containers, nil
 }
 
 // nodeStates returns the live lifecycle state of every graph node, keyed by
@@ -572,6 +607,7 @@ func (m *systemModule) containerNodes(
 			NodeType:    "container",
 			ParentID:    app.CatalogID,
 			Phase:       state.Phase,
+			Target:      state.Target,
 			Reason:      state.Reason,
 			InFlight:    state.InFlight,
 		})

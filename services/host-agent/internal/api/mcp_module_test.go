@@ -104,11 +104,14 @@ func TestMCPBloudWiringAnswersOverTheWire(t *testing.T) {
 
 	tools, err := session.ListTools(context.Background(), nil)
 	require.NoError(t, err)
-	toolNames := make([]string, 0, len(tools.Tools))
+	// The endpoint serves the wiring tool plus the control-plane read tools;
+	// this test drives the wiring tool, so it only needs its own name here.
+	// mcp_controlplane_read_test.go pins the full list.
+	names := make([]string, 0, len(tools.Tools))
 	for _, tool := range tools.Tools {
-		toolNames = append(toolNames, tool.Name)
+		names = append(names, tool.Name)
 	}
-	assert.ElementsMatch(t, []string{"bloud_wiring", "bloud_app_logs"}, toolNames)
+	assert.Contains(t, names, "bloud_wiring")
 
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "bloud_wiring"})
 	require.NoError(t, err)

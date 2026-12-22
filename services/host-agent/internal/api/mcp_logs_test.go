@@ -231,7 +231,8 @@ func TestMCPAppLogsRefusesUnknownAppWithoutContainerAndMissingContainer(t *testi
 
 // TestMCPAppLogsActivityEventCarriesToolAndAppOnly asserts the audit trail:
 // the activity event names the tool and the app target, and never the log
-// text.
+// text. The event shape is the shared MCP activity helper's: event
+// "mcp_tool", detail "<tool> <target>".
 func TestMCPAppLogsActivityEventCarriesToolAndAppOnly(t *testing.T) {
 	svc := &containersvc.Fake{
 		Containers: []container.ContainerInfo{{Name: "apps-jellyfin"}},
@@ -251,8 +252,8 @@ func TestMCPAppLogsActivityEventCarriesToolAndAppOnly(t *testing.T) {
 	case evt := <-ch:
 		require.Equal(t, eventbus.TypeActivity, evt.Type)
 		require.NotNil(t, evt.Activity)
-		assert.Equal(t, "bloud_app_logs", evt.Activity.Event)
-		assert.Equal(t, "jellyfin", evt.Activity.Detail)
+		assert.Equal(t, "mcp_tool", evt.Activity.Event)
+		assert.Equal(t, "bloud_app_logs jellyfin", evt.Activity.Detail)
 		assert.NotContains(t, evt.Activity.Detail, jellyfinLogText)
 	case <-time.After(5 * time.Second):
 		t.Fatal("no activity event reached the bus")

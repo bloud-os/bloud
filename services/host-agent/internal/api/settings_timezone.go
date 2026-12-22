@@ -30,6 +30,12 @@ func (m *settingsModule) GetTimezoneHandler() http.HandlerFunc {
 	}
 }
 
+// CurrentTimezone returns the instance clock, the same read the timezone
+// handler serves.
+func (m *settingsModule) CurrentTimezone() string {
+	return m.timezone.Get()
+}
+
 // setTimezoneRequest is the request body for PUT /api/settings/timezone.
 type setTimezoneRequest struct {
 	// Zone is an IANA zone name, for example Europe/Berlin. Empty clears the

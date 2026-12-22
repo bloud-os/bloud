@@ -23,6 +23,13 @@ func (m *settingsModule) currentPublicURL() publicURLResponse {
 	return publicURLResponse{URL: m.liveHostSet().PrimaryBaseURL()}
 }
 
+// CurrentAddress returns the live public URL, the same read the address
+// handler serves. The MCP control-plane tool calls it, so both surfaces
+// report one address.
+func (m *settingsModule) CurrentAddress() string {
+	return m.currentPublicURL().URL
+}
+
 // liveHostSet returns the live address state, or the default address when the
 // orchestrator never installed one.
 func (m *settingsModule) liveHostSet() hostset.HostSet {

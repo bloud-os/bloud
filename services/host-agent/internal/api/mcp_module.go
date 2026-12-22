@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"crypto/subtle"
+	"errors"
 	"fmt"
 	"net/http"
 	"sort"
@@ -25,7 +26,8 @@ import (
 // listener. The plan for it (docs/plans/native-mcp-endpoint.md) puts the
 // endpoint beside the API rather than in a container: the tools read the
 // graph, the bindings, and the catalog from the process that already holds
-// them. Phase 1 is read-only; the tool set is the wiring picture.
+// them. The tool set is read-only: the wiring picture plus the control-plane
+// read tools, which read the instance state through the dashboard modules.
 //
 // The endpoint is not on the public Traefik origin, and it is not on the
 // operator middleware: the credential is the bearer the bloud-mcp app
@@ -40,8 +42,16 @@ type mcpModule struct {
 	// containers reads container state and logs for the log tool. Nil when
 	// the podman socket is absent; the tool then refuses.
 	containers containersvc.Service
-	// events carries the activity entry of every tool call.
+	// events is the bus the activity log publishes to. Nil skips publishing;
+	// a tool still answers without it.
 	events *eventbus.Bus
+	// The dashboard modules the control-plane tools read through, so every
+	// tool calls the same service the HTTP handler uses and no store query is
+	// duplicated here.
+	appMod      *appsModule
+	settingsMod *settingsModule
+	systemMod   *systemModule
+	externalMod *externalAppsModule
 }
 
 const (
@@ -53,18 +63,42 @@ const (
 	mcpServerName = "bloud"
 )
 
-// newMCPModule wires the endpoint over the stores the wiring tool reads.
-// containers is the container service the log tool reads through; nil when the
-// podman socket is absent.
-func newMCPModule(deps *routerDeps, cfg ServerConfig, containers containersvc.Service) *mcpModule {
+// newMCPModule wires the endpoint over the stores the wiring tool reads, the
+// modules the control-plane tools read through, and the container service the
+// log tool reads. mods must already hold the other modules: the MCP module is
+// built last, from them. containers is nil when the podman socket is absent;
+// the log tool then refuses.
+func newMCPModule(deps *routerDeps, cfg ServerConfig, mods *routerModules, containers containersvc.Service) *mcpModule {
 	return &mcpModule{
-		catalog:    deps.catalogCache,
-		apps:       deps.appStore,
-		ai:         endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
-		secrets:    deps.secrets,
-		containers: containers,
-		events:     deps.eventsBus,
+		catalog:     deps.catalogCache,
+		apps:        deps.appStore,
+		ai:          endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
+		secrets:     deps.secrets,
+		containers:  containers,
+		events:      deps.eventsBus,
+		appMod:      mods.apps,
+		settingsMod: mods.settings,
+		systemMod:   mods.system,
+		externalMod: mods.external,
 	}
+}
+
+// recordToolCall publishes one activity event per tool call, the same event
+// shape the orchestrator uses. The event carries the tool name and the
+// target, not the argument values, so the audit trail does not leak secrets.
+// A nil bus skips publishing; the tool still answers.
+func (m *mcpModule) recordToolCall(tool, target string) {
+	if m.events == nil {
+		return
+	}
+	m.events.Publish(eventbus.Event{
+		Type: eventbus.TypeActivity,
+		Activity: &eventbus.ActivityInfo{
+			Time:   time.Now(),
+			Event:  "mcp_tool",
+			Detail: tool + " " + target,
+		},
+	})
 }
 
 // NewMCPRouter mounts the /mcp endpoint on the router. The streamable-HTTP
@@ -82,6 +116,31 @@ func NewMCPRouter(mod *mcpModule, r chi.Router) {
 		Description: "Return the recent log lines of an installed app's container. " +
 			"tail is the number of lines to return: default 100, minimum 1, maximum 2000.",
 	}, mod.bloudAppLogs)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "bloud_list_apps",
+		Description: "List the apps installed on this instance: catalog ID, " +
+			"display name, status, port, and last error.",
+	}, mod.bloudListApps)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "bloud_app_status",
+		Description: "Report one installed app and its container nodes: target " +
+			"state, actual state, and error. Input: {\"app\": \"<id>\"}.",
+	}, mod.bloudAppStatus)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "bloud_get_settings",
+		Description: "Report the instance address and timezone. Never returns " +
+			"secrets or other settings rows.",
+	}, mod.bloudGetSettings)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "bloud_list_users",
+		Description: "List the managed users: username, email, admin flag, " +
+			"and active flag.",
+	}, mod.bloudListUsers)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "bloud_list_external_apps",
+		Description: "List the external apps registered on this instance: " +
+			"launchers and providers. Never returns credential values.",
+	}, mod.bloudListExternalApps)
 
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return server },
@@ -147,6 +206,7 @@ func (m *mcpModule) bloudWiring(
 	_ *mcp.CallToolRequest,
 	_ struct{},
 ) (*mcp.CallToolResult, wiringDoc, error) {
+	m.recordToolCall("bloud_wiring", "")
 	installedIDs, err := m.apps.GetInstalledCatalogIDs()
 	if err != nil {
 		return nil, wiringDoc{}, err
@@ -248,7 +308,7 @@ func (m *mcpModule) bloudAppLogs(
 	_ *mcp.CallToolRequest,
 	in appLogsParams,
 ) (*mcp.CallToolResult, appLogsResult, error) {
-	m.logToolActivity("bloud_app_logs", in.App)
+	m.recordToolCall("bloud_app_logs", in.App)
 
 	tail := in.Tail
 	if tail < 1 {
@@ -302,19 +362,151 @@ func (m *mcpModule) bloudAppLogs(
 	return nil, appLogsResult{App: in.App, Container: container, Logs: logs}, nil
 }
 
-// logToolActivity records one MCP tool call as an activity event. The event
-// carries the tool name and the target, never the argument values, so the
-// audit trail does not leak the log text or any other payload.
-func (m *mcpModule) logToolActivity(tool, target string) {
-	if m.events == nil {
-		return
+// ---- Control-plane read tools ----
+
+// mcpAppInfo is one installed app as bloud_list_apps reports it.
+type mcpAppInfo struct {
+	CatalogID   string `json:"catalog_id"`
+	DisplayName string `json:"display_name"`
+	Status      string `json:"status"`
+	Port        int    `json:"port"`
+	LastError   string `json:"last_error,omitempty"`
+}
+
+type mcpAppList struct {
+	Apps []mcpAppInfo `json:"apps"`
+}
+
+// bloudListApps lists the installed apps through the same service the
+// dashboard's installed-apps route uses.
+func (m *mcpModule) bloudListApps(
+	_ context.Context,
+	_ *mcp.CallToolRequest,
+	_ struct{},
+) (*mcp.CallToolResult, mcpAppList, error) {
+	m.recordToolCall("bloud_list_apps", "")
+	installed, err := m.appMod.GetInstalled()
+	if err != nil {
+		return nil, mcpAppList{}, err
 	}
-	m.events.Publish(eventbus.Event{
-		Type: eventbus.TypeActivity,
-		Activity: &eventbus.ActivityInfo{
-			Time:   time.Now(),
-			Event:  tool,
-			Detail: target,
-		},
-	})
+	out := mcpAppList{Apps: make([]mcpAppInfo, 0, len(installed))}
+	for _, app := range installed {
+		out.Apps = append(out.Apps, mcpAppInfo{
+			CatalogID:   app.CatalogID,
+			DisplayName: app.DisplayName,
+			Status:      string(app.Status),
+			Port:        app.Port,
+			LastError:   app.LastError,
+		})
+	}
+	sort.Slice(out.Apps, func(i, j int) bool { return out.Apps[i].CatalogID < out.Apps[j].CatalogID })
+	return nil, out, nil
+}
+
+// appStatusInput is the bloud_app_status argument: one catalog ID.
+type appStatusInput struct {
+	App string `json:"app"`
+}
+
+type appStatusDoc struct {
+	App        graphNode   `json:"app"`
+	Containers []graphNode `json:"containers"`
+}
+
+// bloudAppStatus reports one installed app and its container nodes through
+// the same builder the developer graph uses. An unknown or uninstalled app
+// is a tool error, not an empty report.
+func (m *mcpModule) bloudAppStatus(
+	_ context.Context,
+	_ *mcp.CallToolRequest,
+	in appStatusInput,
+) (*mcp.CallToolResult, appStatusDoc, error) {
+	m.recordToolCall("bloud_app_status", in.App)
+	if strings.TrimSpace(in.App) == "" {
+		return nil, appStatusDoc{}, errors.New("app is required")
+	}
+	node, containers, err := m.systemMod.AppStatus(in.App)
+	if err != nil {
+		return nil, appStatusDoc{}, err
+	}
+	return nil, appStatusDoc{App: node, Containers: containers}, nil
+}
+
+// settingsDoc is the bloud_get_settings result. It carries the two live
+// settings an agent needs to place itself on the instance, and nothing else:
+// no secrets and no arbitrary settings rows. The write-gate key
+// (mcp_write_enabled) belongs to the write-tools issue and stays out until
+// that issue lands.
+type settingsDoc struct {
+	PublicURL string `json:"public_url"`
+	Timezone  string `json:"timezone"`
+}
+
+// bloudGetSettings reports the live address and the instance clock, read
+// through the same resolvers the settings handlers use.
+func (m *mcpModule) bloudGetSettings(
+	_ context.Context,
+	_ *mcp.CallToolRequest,
+	_ struct{},
+) (*mcp.CallToolResult, settingsDoc, error) {
+	m.recordToolCall("bloud_get_settings", "")
+	return nil, settingsDoc{
+		PublicURL: m.settingsMod.CurrentAddress(),
+		Timezone:  m.settingsMod.CurrentTimezone(),
+	}, nil
+}
+
+// mcpUserInfo is one managed user as bloud_list_users reports it.
+type mcpUserInfo struct {
+	Username string `json:"username"`
+	Email    string `json:"email"`
+	IsAdmin  bool   `json:"is_admin"`
+	IsActive bool   `json:"is_active"`
+}
+
+type mcpUserList struct {
+	Users []mcpUserInfo `json:"users"`
+}
+
+// bloudListUsers lists the managed users through the settings module. A
+// missing identity provider is a tool error: "no identity provider" and "no
+// users" are different answers.
+func (m *mcpModule) bloudListUsers(
+	ctx context.Context,
+	_ *mcp.CallToolRequest,
+	_ struct{},
+) (*mcp.CallToolResult, mcpUserList, error) {
+	m.recordToolCall("bloud_list_users", "")
+	users, err := m.settingsMod.ListManagedUsers(ctx)
+	if err != nil {
+		return nil, mcpUserList{}, err
+	}
+	out := mcpUserList{Users: make([]mcpUserInfo, 0, len(users))}
+	for _, u := range users {
+		out.Users = append(out.Users, mcpUserInfo{
+			Username: u.Username,
+			Email:    u.Email,
+			IsAdmin:  u.IsAdmin,
+			IsActive: u.IsActive,
+		})
+	}
+	sort.Slice(out.Users, func(i, j int) bool { return out.Users[i].Username < out.Users[j].Username })
+	return nil, out, nil
+}
+
+// bloudListExternalApps lists the external apps in the same response shape
+// the dashboard's external-apps route serves. Credential values are never
+// returned: the response names the contracts that have a credential stored,
+// never the values.
+func (m *mcpModule) bloudListExternalApps(
+	_ context.Context,
+	_ *mcp.CallToolRequest,
+	_ struct{},
+) (*mcp.CallToolResult, []externalAppResponse, error) {
+	m.recordToolCall("bloud_list_external_apps", "")
+	apps, err := m.externalMod.ListExternalApps()
+	if err != nil {
+		return nil, nil, err
+	}
+	return nil, apps, nil
 }
