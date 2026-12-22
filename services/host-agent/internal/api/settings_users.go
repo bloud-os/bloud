@@ -5,11 +5,23 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 
+	"github.com/bloud-os/bloud/pkg/authentik"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/go-chi/chi/v5"
 )
+
+// ListManagedUsers returns the managed users from the identity provider.
+// A missing client is an error, not an empty list: "no identity provider"
+// and "no users" are different answers.
+func (m *settingsModule) ListManagedUsers(ctx context.Context) ([]authentik.ManagedUserInfo, error) {
+	if m.authentikClient == nil {
+		return nil, errors.New("identity provider (Authentik) not available")
+	}
+	return m.authentikClient.ListUsers(ctx)
+}
 
 // ListUsersHandler returns all managed users from Authentik with their roles.
 func (m *settingsModule) ListUsersHandler() http.HandlerFunc {

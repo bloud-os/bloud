@@ -252,7 +252,9 @@ type routerModules struct {
 	chat *chatModule
 	// mcp is the Bloud-native MCP endpoint on host-agent's own listener, gated
 	// on the bearer the bloud-mcp app publishes. It is read-only in this
-	// version, and it reads the catalog, the app store, and the endpoint pool.
+	// version: the wiring picture plus the control-plane read tools, which read
+	// through the catalog, the app store, the endpoint pool, and the dashboard
+	// modules.
 	mcp *mcpModule
 
 	requestTimeout func(http.Handler) http.Handler
@@ -316,9 +318,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	systemMod := NewSystemModule(deps.appStore, deps.catalogCache, systemOrch, logger)
 	// The health endpoint answers from the same check main.go runs, so a dead
 	// intent loop cannot read healthy over HTTP.
-	systemMod.SetHealthCheck(func() error {
-		return checkSystemHealth(orchAsReconcilingLoop(deps.realOrch), db, cfg.RuntimeHealth)
-	})
+	systemMod.SetHealthCheck(healthCheckFor(deps.realOrch, db, cfg.RuntimeHealth))
 	// The developer graph shows an AI endpoint only while a capability row points
 	// at it, so it reads the same pool the settings module writes.
 	systemMod.SetAIReader(endpoints.New(cfg.Settings, deps.externalApps, deps.secrets))
@@ -333,7 +333,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// The chat module reads container logs through the podman socket.
 	chatLogs, _ := podman.NewClient()
 
-	return &routerModules{
+	mods := &routerModules{
 		apps: appsMod,
 		auth: NewAuthModule(deps.authentik, deps.authRef, deps.prefsStore, deps.sessionStore,
 			logger, cfg.Port, cfg.Hosts),
@@ -356,7 +356,6 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
 			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatLogs, logger),
-		mcp: newMCPModule(deps, cfg),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,
@@ -368,6 +367,18 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		// agent loop makes several model calls. Five minutes is a ceiling, not a
 		// target; a healthy reply lands in seconds.
 		chatTimeout: middleware.Timeout(5 * time.Minute),
+	}
+	// The MCP module is built last: its control-plane tools read through the
+	// modules above, so it takes the finished set rather than rebuilding them.
+	mods.mcp = newMCPModule(deps, cfg, mods)
+	return mods
+}
+
+// healthCheckFor builds the health check the system module answers from, so
+// the HTTP endpoint and Server.CheckSystemHealth come from one implementation.
+func healthCheckFor(realOrch *orchestrator.Orchestrator, db *sql.DB, runtime runtimePinger) func() error {
+	return func() error {
+		return checkSystemHealth(orchAsReconcilingLoop(realOrch), db, runtime)
 	}
 }
 
