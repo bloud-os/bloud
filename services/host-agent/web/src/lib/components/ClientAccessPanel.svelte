@@ -39,13 +39,18 @@
 		try {
 			const res = await fetch(`/api/apps/${appName}/client-credentials`);
 			if (!res.ok) {
+				const body = await res.json().catch(() => ({}));
 				descriptors = [];
+				error =
+					(body as { error?: string }).error ||
+					`Could not load client credentials (${res.status})`;
 				return;
 			}
 			const data = await res.json();
 			descriptors = data.credentials ?? [];
 		} catch {
 			descriptors = [];
+			error = 'Could not reach the host agent.';
 		} finally {
 			loading = false;
 		}
@@ -150,14 +155,15 @@
 	}
 </script>
 
-{#if admin.current && loading}
-	<p class="loading-state">Loading client access...</p>
-{:else if admin.current && descriptors.length > 0}
+{#if admin.current}
 	{#if error}
-		<div class="error-message">{error}</div>
+		<div class="error-message" role="alert">{error}</div>
 	{/if}
 
-	{#each descriptors as cred (cred.secret)}
+	{#if loading}
+		<p class="loading-state">Loading client access...</p>
+	{:else if descriptors.length > 0}
+		{#each descriptors as cred (cred.secret)}
 		<div class="credential">
 			<div class="credential-head">
 				<span class="credential-label">{cred.label}</span>
@@ -231,6 +237,7 @@
 			</p>
 		</div>
 	{/each}
+	{/if}
 {/if}
 
 <style>
