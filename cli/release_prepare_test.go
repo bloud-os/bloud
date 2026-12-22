@@ -33,7 +33,7 @@ func TestPublishResolvesNextPatch(t *testing.T) {
 func TestCheckStillResolvesNewestTag(t *testing.T) {
 	f := newReleaseTool(t.TempDir())
 	writeTestChangelog(t, f.root, "v0.5.0")
-	f.out["git -C @ROOT tag --list"] = "v0.5.0"
+	f.out["git -C @ROOT tag --list --merged HEAD"] = "v0.5.0"
 	f.out["git -C @ROOT remote get-url origin"] = "https://github.com/bloud-os/bloud.git"
 
 	r := releaseRun{sub: releaseCheck, arch: releaseArch, bump: "patch"}
@@ -50,7 +50,7 @@ func TestCheckStillResolvesNewestTag(t *testing.T) {
 func TestReleasePrepareCutsCommitsAndTags(t *testing.T) {
 	f := newReleaseTool(t.TempDir())
 	writeTestChangelog(t, f.root, "v0.5.0")
-	f.out["git -C @ROOT tag --list"] = "v0.5.0\n"
+	f.out["git -C @ROOT tag --list --merged HEAD"] = "v0.5.0\n"
 	f.out["git -C @ROOT status --porcelain"] = ""
 	f.out["git -C @ROOT log --format=%s v0.5.0..HEAD"] = "feat: a thing (#31)\n"
 

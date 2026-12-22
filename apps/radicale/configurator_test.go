@@ -409,7 +409,7 @@ func TestRenderConfigUsesTheNativeFilesystemStorage(t *testing.T) {
 	}
 }
 
-// Calino is a browser SPA: its DAV calls to radicale.<host> are cross-origin,
+// A browser DAV client is a SPA: its DAV calls to radicale.<host> are cross-origin,
 // so without CORS headers the browser refuses the response and no calendar
 // ever appears. Radicale's [headers] section is applied to every response,
 // including the anonymous OPTIONS preflight, which is what makes the direct
