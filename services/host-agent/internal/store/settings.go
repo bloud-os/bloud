@@ -17,6 +17,12 @@ const SettingPublicURL = "public_url"
 // and every container keeps the default its image ships with.
 const SettingTimezone = "timezone"
 
+// SettingMCPWriteEnabled is the settings key holding whether the MCP write
+// tools may run: the row stores the literal strings "true" or "false", and an
+// absent row means writes are off. The MCP endpoint reads this row before any
+// write tool acts, and the settings API is the only writer.
+const SettingMCPWriteEnabled = "mcp_write_enabled"
+
 // SettingSSOProvisionedURL is the settings key holding the address the identity
 // provider was last provisioned with: the redirect URIs and the outpost browser
 // URL were registered against it.

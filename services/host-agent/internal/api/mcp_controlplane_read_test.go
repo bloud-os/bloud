@@ -170,8 +170,8 @@ func toolErrorText(t *testing.T, result *mcp.CallToolResult) string {
 	return strings.Join(texts, "\n")
 }
 
-// TestMCPControlPlane_ToolList covers the registration: the wiring tool plus
-// the five read tools, and nothing else.
+// TestMCPControlPlane_ToolList covers the registration: the wiring tool, the
+// read tools, and the write tools, and nothing else.
 func TestMCPControlPlane_ToolList(t *testing.T) {
 	ts, _ := newMCPControlPlaneServer(t, NewFakeSettingsAuthentikClient())
 	session := mcpReadSession(t, ts)
@@ -189,6 +189,10 @@ func TestMCPControlPlane_ToolList(t *testing.T) {
 		"bloud_get_settings",
 		"bloud_list_users",
 		"bloud_list_external_apps",
+		"bloud_install_app",
+		"bloud_uninstall_app",
+		"bloud_rename_app",
+		"bloud_refresh_catalog",
 	}, names)
 }
 

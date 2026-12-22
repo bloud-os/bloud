@@ -253,8 +253,9 @@ type routerModules struct {
 	// version, and it reads the endpoint pool, the app store, and the catalog.
 	chat *chatModule
 	// mcp is the Bloud-native MCP endpoint on host-agent's own listener, gated
-	// on the bearer the bloud-mcp app publishes. It is read-only in this
-	// version, and it reads the catalog, the app store, and the endpoint pool.
+	// on the bearer the bloud-mcp app publishes. It serves the read tools and
+	// the write tools, and the write tools refuse until the mcp_write_enabled
+	// settings row is on.
 	mcp *mcpModule
 
 	requestTimeout func(http.Handler) http.Handler
