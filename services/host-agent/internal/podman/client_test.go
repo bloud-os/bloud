@@ -203,11 +203,13 @@ func TestClient_StartStopContainer(t *testing.T) {
 
 func TestClient_RemoveContainer(t *testing.T) {
 	var forceParamReceived bool
+	var volumesParamReceived string
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/libpod/containers/mycontainer" && r.Method == http.MethodDelete {
 			// Capture whether force=true was passed in query params
 			forceParamReceived = r.URL.Query().Get("force") == "true"
+			volumesParamReceived = r.URL.Query().Get("volumes")
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
@@ -221,9 +223,17 @@ func TestClient_RemoveContainer(t *testing.T) {
 	require.NoError(t, err)
 
 	// When calling RemoveContainer with force=true, the API should receive force=true
-	err = client.RemoveContainer(context.Background(), "mycontainer", true)
+	err = client.RemoveContainer(context.Background(), "mycontainer", true, true)
 	require.NoError(t, err)
 	assert.True(t, forceParamReceived, "force=true should be passed to API when requested")
+	assert.Equal(t, "true", volumesParamReceived, "volumes=true should be passed to API when requested")
+
+	// volumes=false must not send the parameter at all: podman removes anonymous
+	// volumes only when the flag is present.
+	err = client.RemoveContainer(context.Background(), "mycontainer", false, false)
+	require.NoError(t, err)
+	assert.False(t, forceParamReceived, "force=false must not send force")
+	assert.Empty(t, volumesParamReceived, "volumes=false must not send volumes")
 }
 
 func TestClient_GetContainer(t *testing.T) {
