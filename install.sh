@@ -20,9 +20,6 @@
 set -eu
 
 REPO="bloud-os/bloud"
-# The trust anchor for the provenance check: the workflow that built and
-# attested the release. See docs/operations/releases.md.
-SIGNER_WORKFLOW="bloud-os/bloud/.github/workflows/release-publish.yml"
 
 usage() {
 	printf '%s\n' 'Usage: install.sh [--version vMAJOR.MINOR.PATCH]'
@@ -206,18 +203,11 @@ fi
 
 [ "$(id -u)" -eq 0 ] || { echo "bloud: run this through sudo" >&2; exit 1; }
 
-# Both tools are required before the privileged install. A box without them
+# sha256sum is required before the privileged install. A box without it
 # cannot verify the download, and an unverified install is refused.
 command -v sha256sum >/dev/null 2>&1 || {
 	echo "bloud: sha256sum is required to check the downloaded .deb." >&2
 	echo "       It ships with coreutils. Install it and run this again." >&2
-	exit 1
-}
-command -v gh >/dev/null 2>&1 || {
-	echo "bloud: gh (the GitHub CLI) is required to verify the release" >&2
-	echo "       attestation before the install." >&2
-	echo "       Install it from https://github.com/cli/cli, or with your" >&2
-	echo "       package manager, then run this again." >&2
 	exit 1
 }
 
@@ -261,22 +251,8 @@ if ! printf '%s  %s\n' "$want" "$tmp/bloud.deb" |
 fi
 printf '==> Checksum verified\n'
 
-# The checksum proves the bytes are the published bytes; the attestation proves
-# the release was built by this repository's publish workflow. Both must pass
-# before apt-get runs. The trust root is GitHub's OIDC identity of the signer
-# workflow, so there is no signing key to store or rotate; see
-# docs/operations/releases.md.
-if ! gh attestation verify "$tmp/bloud.deb" \
-	--repo "$REPO" \
-	--signer-workflow "$SIGNER_WORKFLOW"; then
-	printf 'bloud: the downloaded .deb has no valid build provenance attestation.\n' >&2
-	printf '       Expected an attestation by %s in %s.\n' "$SIGNER_WORKFLOW" "$REPO" >&2
-	printf '       Refusing to install it.\n' >&2
-	exit 1
-fi
-
-printf '==> Verified %s (version %s): checksum and build provenance attestation by %s in %s.\n' \
-	"$asset" "$version" "$SIGNER_WORKFLOW" "$REPO"
+printf '==> Verified %s (version %s) against SHA256SUMS from %s.\n' \
+	"$asset" "$version" "$REPO"
 
 printf '==> Installing (apt pulls podman, uidmap, and the rest)\n'
 apt-get install -y "$tmp/bloud.deb"
