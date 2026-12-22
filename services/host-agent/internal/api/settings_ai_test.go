@@ -196,6 +196,43 @@ func TestCreateEndpointHandler_RejectsAnEndpointThatDoesNotParse(t *testing.T) {
 	assert.Empty(t, pool, "a rejected write stores nothing")
 }
 
+// The credential is part of the save, not a side note. When the store refuses
+// the key, the handler must not answer success: the operator would see a saved
+// key that the store does not hold, and the first request would fail at the
+// provider. No half-written endpoint may survive the refusal either.
+func TestCreateEndpointHandler_AKeyThatFailsToStoreIsAnError(t *testing.T) {
+	h := newAIHarness(t)
+	upstream := newModelsServer(t, "m1")
+	h.secrets.failKeys = true
+
+	w := h.create(t, fmt.Sprintf(`{"name":"One","baseUrl":%q,"apiKey":"sk-bad"}`, upstream.url()))
+	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "could not store the AI endpoint credential")
+
+	pool, err := h.ai.Pool()
+	require.NoError(t, err)
+	assert.Empty(t, pool, "a failed key write leaves no half-written endpoint")
+	assert.Equal(t, 0, upstream.dialCount, "nothing dials a server for an endpoint that was not stored")
+}
+
+// The same rule on edit: a refused key write answers an error and leaves the
+// stored endpoint and its credential untouched.
+func TestUpdateEndpointHandler_AKeyThatFailsToStoreKeepsTheEndpoint(t *testing.T) {
+	h := newAIHarness(t)
+	upstream := newModelsServer(t, "m1")
+	require.Equal(t, http.StatusOK, h.create(t, fmt.Sprintf(`{"name":"One","baseUrl":%q,"apiKey":"sk-old"}`, upstream.url())).Code)
+	id := h.endpointID(t)
+	h.secrets.failKeys = true
+
+	w := h.update(t, id, fmt.Sprintf(`{"name":"Renamed","baseUrl":%q,"apiKey":"sk-new"}`, upstream.url()))
+	require.Equal(t, http.StatusInternalServerError, w.Code, w.Body.String())
+	assert.Contains(t, w.Body.String(), "could not store the AI endpoint credential")
+
+	got := h.mustEndpoint(t, id)
+	assert.Equal(t, "One", got.Name, "the endpoint keeps its previous values")
+	assert.Equal(t, "sk-old", h.ai.APIKey(id), "the stored credential is untouched")
+}
+
 func TestUpdateEndpointHandler_OmittedKeyKeepsTheStoredOne(t *testing.T) {
 	h := newAIHarness(t)
 	upstream := newModelsServer(t, "m1")

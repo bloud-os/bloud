@@ -25,6 +25,9 @@ const ccSecret = "s3cr3t-client-password-DO-NOT-LEAK"
 // fakeSecrets is an in-memory stand-in for the host secret store.
 type fakeSecrets struct {
 	values map[string]string
+	// failKeys makes every key write fail, so a test can drive the path where
+	// the store refuses a credential.
+	failKeys bool
 }
 
 func newFakeSecrets() *fakeSecrets {
@@ -36,6 +39,9 @@ func (f *fakeSecrets) GetAppSecret(app, key string) string {
 	return f.values[app+"/"+key]
 }
 func (f *fakeSecrets) SetAppSecret(app, key, value string) error {
+	if f.failKeys {
+		return fmt.Errorf("secret store is not writable")
+	}
 	f.values[app+"/"+key] = value
 	return nil
 }
