@@ -148,7 +148,7 @@ type podmanClient interface {
 	CreateContainer(ctx context.Context, config podman.ContainerConfig) (string, error)
 	StartContainer(ctx context.Context, nameOrID string) error
 	StopContainer(ctx context.Context, nameOrID string, timeout int) error
-	RemoveContainer(ctx context.Context, nameOrID string, force bool) error
+	RemoveContainer(ctx context.Context, nameOrID string, force bool, volumes bool) error
 	InspectContainer(ctx context.Context, nameOrID string) (*podman.ContainerDetails, error)
 	ListContainers(ctx context.Context) ([]podman.Container, error)
 	EnsureNetwork(ctx context.Context, name string) error
@@ -298,16 +298,19 @@ func (r *PodmanRuntime) Remove(ctx context.Context, name string) error {
 // flushes a store on shutdown is killed mid-write and comes back corrupt. The
 // stop carries the grace the container was created with, which is why the timeout
 // here is 0 rather than a number: podman reads 0 as "use the container's own".
+// A failed stop is not fatal: the container may already be stopped, and the
+// remove reports anything genuinely wrong.
 //
-// A failed stop is not fatal. The container may already be stopped, and the remove
-// reports anything genuinely wrong.
+// Both removes pass volumes=true, so a managed removal or recreate never leaves
+// an orphan anonymous volume. The flag covers anonymous volumes only; named
+// volumes and bind mounts are app data and survive. The isManaged gate stays.
 func (r *PodmanRuntime) stopThenRemove(ctx context.Context, name string) error {
 	if err := r.client.StopContainer(ctx, name, 0); err == nil {
-		return r.client.RemoveContainer(ctx, name, false)
+		return r.client.RemoveContainer(ctx, name, false, true)
 	}
 	// Either the stop failed to take or the app ignored its signal. Force is the
 	// only way forward, and a corrupt store beats a container that never goes away.
-	return r.client.RemoveContainer(ctx, name, true)
+	return r.client.RemoveContainer(ctx, name, true, true)
 }
 
 // isManaged reports whether an inspected container carries Bloud's
