@@ -20,7 +20,7 @@
 	import WidgetPicker from '$lib/widgets/WidgetPicker.svelte';
 	import Button from '$lib/components/Button.svelte';
 	import Icon from '$lib/components/Icon.svelte';
-	import { AppStatus, type App } from '$lib/types';
+	import { type App } from '$lib/types';
 	import {
 		appView,
 		enabledWidgetIds,
@@ -33,7 +33,6 @@
 		useExternalAppActions
 	} from '$lib/store';
 	import { fetchExternalApps, type ExternalApp } from '$lib/clients/settingsClient';
-	import { getAppUrl } from '$lib/utils/appUrl';
 
 	const installed = select(gridApps);
 
@@ -174,16 +173,14 @@
 	});
 
 	// Clicking an in-flight or unhealthy tile opens the live install view
-	// (investigation is the point); clicking a running tile opens the app.
+	// (investigation is the point). A launchable tile is a real link now: the
+	// browser opens the app URL itself, so this handler only serves the states
+	// that have no link of their own.
 	function handleAppClick(app: App) {
 		if (!browser) return;
 		if (opensProgressInsteadOfLaunching(app)) {
 			installModalApp = app;
-			return;
 		}
-		if (app.status === AppStatus.Uninstalling) return;
-
-		window.open(getAppUrl(app.catalog_id), '_blank');
 	}
 
 	async function handleRetryInstall(appName: string) {

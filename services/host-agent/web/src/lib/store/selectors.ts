@@ -18,7 +18,7 @@
  * confirmed values only.
  */
 
-import type { App } from '$lib/types';
+import { AppStatus, type App } from '$lib/types';
 import type { AISettings } from '$lib/clients/settingsClient';
 import type { ManagedUser } from '$lib/clients/userClient';
 import type { RootState } from './reducers';
@@ -138,6 +138,17 @@ export function opensProgressInsteadOfLaunching(app: App | undefined): boolean {
 		app.status === 'starting' ||
 		app.status === 'failed'
 	);
+}
+
+/**
+ * Can this tile be a real link? An app the browser can open directly gets an
+ * `<a href>` to its address, so the hover address, middle-click, and copy-link
+ * come from the element itself. An app still coming up, broken, or on its way
+ * out has no destination yet: its tile keeps the custom click handler instead.
+ */
+export function isLaunchable(app: App | undefined): app is App {
+	if (!app) return false;
+	return !opensProgressInsteadOfLaunching(app) && app.status !== AppStatus.Uninstalling;
 }
 
 export const enabledWidgetIds = memo<string[], RootState>(

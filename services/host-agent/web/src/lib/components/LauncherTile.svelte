@@ -17,6 +17,10 @@
 	let launcher = $derived(launchers.current.find((l) => l.id === itemId));
 	let displayName = $derived(launcher?.name ?? itemId);
 	let url = $derived(launcher?.url ?? '');
+	// A launcher with a URL is a real link, the same fix the app tile got: the
+	// browser owns hover, middle-click, and Enter. A record without a URL keeps
+	// the div and the custom handler below.
+	let href = $derived(url || undefined);
 
 	function activate(event: MouseEvent | KeyboardEvent) {
 		if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return;
@@ -50,7 +54,7 @@
 <!-- A launcher is a tile with no lifecycle: it always opens the operator's URL
      in a new tab. It shares TileShell with AppTile so the two are the same shape
      on the grid, and differs only in what it draws and what a click does. -->
-<TileShell {displayName} onactivate={activate} oncontextmenu={handleContextMenu}>
+<TileShell {displayName} {href} onactivate={activate} oncontextmenu={handleContextMenu}>
 	{#snippet icon()}
 		{#if launcher?.app}
 			<!-- A remote install of a catalog app borrows that app's icon, so the

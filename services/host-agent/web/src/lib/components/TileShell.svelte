@@ -17,6 +17,15 @@
 	interface Props {
 		displayName: string;
 		/**
+		 * The URL the tile opens, when it opens a page of its own. A tile with an
+		 * href is a real link: the browser shows the address on hover, middle-click
+		 * and Ctrl/Cmd-click open a new tab, and Enter activates it natively, so no
+		 * custom click or keydown handler is attached. A tile without one (an app
+		 * still installing, a launcher without a URL) keeps the div and the custom
+		 * handler.
+		 */
+		href?: string;
+		/**
 		 * The tile's state, or nothing when it is simply there and working. One
 		 * value, because the word under the name, the colour of that word, the
 		 * ring on a broken icon, and what a screen reader announces are four
@@ -32,7 +41,8 @@
 		menu?: Snippet;
 	}
 
-	let { displayName, state = undefined, onactivate, oncontextmenu, icon, menu }: Props = $props();
+	let { displayName, state = undefined, href = undefined, onactivate, oncontextmenu, icon, menu }: Props =
+		$props();
 
 	/** The word the tile says. Installing is announced, not printed: the icon
 	 *  carries that state, and live phase detail lives in the install modal. */
@@ -47,42 +57,67 @@
 </script>
 
 <!-- Tiles stay activatable in every state: installing/failed open the install
-     detail modal (investigation is the point), running opens the app. The
-     activatable element is a div rather than a button so GridStack's drag handler
-     does not skip it (it ignores mousedowns that land on buttons).
+     detail modal (investigation is the point), running opens the app. A tile
+     with an href is a real link, so the browser owns hover, middle-click, and
+     Enter; a tile without one is a div rather than a button so GridStack's drag
+     handler does not skip it (it ignores mousedowns that land on buttons).
 
-     The actions button is a sibling of that div, not a child. A `role="button"`
+     The actions button is a sibling of the tile, not a child. A `role="button"`
      element must hold no focusable descendant: axe fails it as `nested-interactive`
      (serious, WCAG 4.1.2), because a screen reader announces the outer button and
      loses, or double-announces, the inner one. The wrapper carries the drag handle
      and the positioning; the tile keeps the activation. -->
 <div class="app-slot grid-drag-handle">
-	<div
-		class="app-tile"
-		class:installing={state === 'installing'}
-		class:failed={state === 'failed'}
-		class:degraded={state === 'degraded'}
-		class:stopped={state === 'stopped'}
-		role="button"
-		tabindex="0"
-		aria-label={accessibleName}
-		title={displayName}
-		onclick={onactivate}
-		onkeydown={onactivate}
-		{oncontextmenu}
-	>
-		<div class="app-icon-wrapper">{@render icon()}</div>
-		<span class="app-label">{displayName}</span>
-		{#if word}
-			<span class="phase-label" class:failed={state === 'failed'} class:degraded={state === 'degraded'}>
-				{word}
-			</span>
-		{/if}
-	</div>
+	{#if href}
+		<!-- eslint-disable svelte/no-navigation-without-resolve -->
+		<a
+			class:installing={state === 'installing'}
+			class:failed={state === 'failed'}
+			class:degraded={state === 'degraded'}
+			class:stopped={state === 'stopped'}
+			class="app-tile"
+			href={href}
+			target="_blank"
+			rel="noopener noreferrer"
+			aria-label={accessibleName}
+			title={displayName}
+			{oncontextmenu}
+		>
+			{@render tileContent()}
+		</a>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
+	{:else}
+		<div
+			class:installing={state === 'installing'}
+			class:failed={state === 'failed'}
+			class:degraded={state === 'degraded'}
+			class:stopped={state === 'stopped'}
+			class="app-tile"
+			role="button"
+			tabindex="0"
+			aria-label={accessibleName}
+			title={displayName}
+			onclick={onactivate}
+			onkeydown={onactivate}
+			{oncontextmenu}
+		>
+			{@render tileContent()}
+		</div>
+	{/if}
 	{#if menu}
 		<div class="tile-menu">{@render menu()}</div>
 	{/if}
 </div>
+
+{#snippet tileContent()}
+	<div class="app-icon-wrapper">{@render icon()}</div>
+	<span class="app-label">{displayName}</span>
+	{#if word}
+		<span class="phase-label" class:failed={state === 'failed'} class:degraded={state === 'degraded'}>
+			{word}
+		</span>
+	{/if}
+{/snippet}
 
 <style>
 	/* The grid item's content box. It owns the positioning for the actions
@@ -112,6 +147,10 @@
 		color: var(--color-text);
 		text-align: center;
 		transition: background-color 0.12s ease;
+		/* The tile is an anchor on the launchable states. The browser's default
+		   underline and pointer cursor would fight the grid's grab affordance. */
+		text-decoration: none;
+		cursor: inherit;
 	}
 
 	.app-slot:hover .app-tile,

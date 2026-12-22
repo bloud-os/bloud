@@ -4,6 +4,7 @@
 	import { browser } from '$app/environment';
 	import Icon from './Icon.svelte';
 	import type { App } from '$lib/types';
+	import { getAppUrl } from '$lib/utils/appUrl';
 	import { isAdmin, select } from '$lib/store';
 
 	const admin = select(isAdmin);
@@ -47,6 +48,21 @@
 			onClientAccess?.(app);
 			onClose?.();
 		}
+	}
+
+	/**
+	 * The tile is a real link, but the browser's own menu never gets a chance to
+	 * offer "Copy link address": the tile suppresses it so this menu can open.
+	 * The item puts the address on the clipboard from the same right-click.
+	 */
+	async function handleCopyLink() {
+		if (!app) return;
+		try {
+			await navigator.clipboard.writeText(getAppUrl(app.catalog_id));
+		} catch (err) {
+			console.error('Could not copy the app address to the clipboard:', err);
+		}
+		onClose?.();
 	}
 
 	function handleDocumentClick(event: MouseEvent) {
@@ -118,6 +134,10 @@
 				Client access
 			</button>
 		{/if}
+		<button class="context-item" role="menuitem" onclick={handleCopyLink}>
+			<Icon name="copy" size={16} />
+			Copy link address
+		</button>
 		<hr class="context-divider" role="separator" />
 		<button class="context-item danger" role="menuitem" onclick={handleUninstall}>
 			<Icon name="trash" size={16} />
