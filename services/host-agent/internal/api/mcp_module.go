@@ -120,12 +120,23 @@ func NewMCPRouter(mod *mcpModule, r chi.Router) {
 // wiring tool, the control-plane read tools, and the app lifecycle and exec
 // write tools.
 func registerMCPTools(server *mcp.Server, mod *mcpModule) {
+	registerMCPReadTools(server, mod)
+	registerMCPWriteTools(server, mod)
+}
+
+// registerMCPReadTools registers the tools that only read state.
+func registerMCPReadTools(server *mcp.Server, mod *mcpModule) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "bloud_wiring",
 		Description: "Report which declared integration contracts on this instance are " +
 			"satisfied and which are not: for every installed app, every contract it " +
 			"declares, and whether each declared provider is installed.",
 	}, mod.bloudWiring)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "bloud_app_logs",
+		Description: "Return the recent log lines of an installed app's container. " +
+			"tail is the number of lines to return: default 100, minimum 1, maximum 2000.",
+	}, mod.bloudAppLogs)
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "bloud_list_apps",
 		Description: "List the apps installed on this instance: catalog ID, " +
@@ -151,6 +162,11 @@ func registerMCPTools(server *mcp.Server, mod *mcpModule) {
 		Description: "List the external apps registered on this instance: " +
 			"launchers and providers. Never returns credential values.",
 	}, mod.bloudListExternalApps)
+}
+
+// registerMCPWriteTools registers the tools that change state. Every one of
+// them sits behind the mcp_write_enabled gate.
+func registerMCPWriteTools(server *mcp.Server, mod *mcpModule) {
 	mcp.AddTool(server, &mcp.Tool{
 		Name: "bloud_install_app",
 		Description: "Install an app by catalog ID. Requires MCP writes to be " +
