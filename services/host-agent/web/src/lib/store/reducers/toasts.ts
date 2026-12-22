@@ -67,7 +67,7 @@ export function detectToasts(prev: Map<string, string>, apps: App[]): DetectedTo
 			result.push({ message: `${app.display_name} is ready`, tone: 'success' });
 		}
 		if (app.status === 'failed' && before !== 'failed') {
-			result.push({ message: `${app.display_name} failed: view details`, tone: 'error' });
+			result.push({ message: `${app.display_name} failed. Open the app tile for details.`, tone: 'error' });
 		}
 	}
 	return result;
