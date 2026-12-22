@@ -497,15 +497,15 @@ func writeSharingConfig(b *strings.Builder) {
 }
 
 // writeCORSHeaders writes the [headers] section that lets a browser-based DAV
-// client (Calino) call the server cross-origin. Every request is authenticated
+// client call the server cross-origin. Every request is authenticated
 // with Basic credentials the client sets explicitly, and the browser's
 // preflight is an anonymous OPTIONS that Radicale answers without auth, so a
 // wildcard origin exposes nothing a caller without the user's password can
-// read. Without these headers the browser refuses the cross-origin DAV call and
-// Calino shows an empty window.
+// read. Without these headers the browser refuses the cross-origin DAV call
+// and the client shows an empty window.
 func writeCORSHeaders(b *strings.Builder) {
 	b.WriteString("[headers]\n")
-	b.WriteString("# Calino's browser-to-Radicale DAV calls are cross-origin; these\n")
+	b.WriteString("# A browser DAV client's calls to Radicale are cross-origin; these\n")
 	b.WriteString("# headers are what make the browser expose the responses.\n")
 	b.WriteString("Access-Control-Allow-Origin = *\n")
 	b.WriteString("Access-Control-Allow-Methods = GET, HEAD, OPTIONS, PROPFIND, PROPPATCH, REPORT, PUT, DELETE, MKCALENDAR, MKCOL, MOVE, COPY\n")

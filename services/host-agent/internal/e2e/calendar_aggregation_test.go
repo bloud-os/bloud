@@ -21,7 +21,7 @@ import (
 // Sonarr, and Lidarr each publish an ICS feed, Radicale subscribes to all three
 // server-side, and the events land in collections owned by the shared
 // calendar account and mounted into every Bloud user's tree, where any
-// CalDAV client (Calino, AFFiNE, Thunderbird) sees them.
+// CalDAV client (AFFiNE, Thunderbird) sees them.
 //
 // It exercises the real product path: install intents, the graph ordering
 // Radicale after its feed providers, PreStart rendering the sidecar's

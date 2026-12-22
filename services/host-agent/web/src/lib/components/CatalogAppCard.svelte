@@ -202,9 +202,8 @@
 		text-align: left;
 		cursor: pointer;
 		/* Wraps instead of truncating. "AFFiNE" and "AFFiNE ..." are two apps that
-		   install two different things, "Hermes" and "Hermes ..." likewise, and
-		   "Cal" is everything that survived of Calino. A truncated product name is
-		   not a shorter name, it is a different one. */
+		   install two different things, "Hermes" and "Hermes ..." likewise. A
+		   truncated product name is not a shorter name, it is a different one. */
 		white-space: normal;
 		overflow-wrap: anywhere;
 	}

@@ -35,7 +35,6 @@ func TestNodeNamesStable(t *testing.T) {
 		"apps-affine",
 		"apps-affine-mcp",
 		"apps-arr-mcp",
-		"apps-calino",
 		"apps-cinny",
 		"apps-coder",
 		"apps-dav-mcp",
