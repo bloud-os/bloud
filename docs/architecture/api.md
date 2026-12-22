@@ -5,9 +5,11 @@
 
 - Public: `GET /health`, `GET /auth/login`, `GET /auth/callback`,
   `POST /auth/logout`, `GET /api/health`, `GET /api/setup/status`,
-  `GET /api/auth/me`, `GET /bloud-loading/{name}` (the per-app waiting page
-  Traefik's error middleware serves while an app is down), plus the public
-  system-info router.
+  `POST /api/setup/create-user`, `GET /api/auth/me`, `GET /bloud-loading/{name}`
+  (the per-app waiting page Traefik's error middleware serves while an app is
+  down), and nothing else: the system info routes
+  (`/api/system/status`, `/api/system/storage`, `/api/system/developer`)
+  report the host and its container topology and sit behind the session.
 - Until the first convergence pass finishes, `/api/*` and the root `/health`
   probe answer 503 `{"error":"starting"}` (`bootstrapGate`,
   `internal/api/loading.go`); `/fonts/`, `/favicon.*`, and `/bloud-loading/`
@@ -33,10 +35,16 @@
   `GET /api/apps` (catalog), `GET /api/apps/installed`,
   `GET /api/apps/{name}/metadata`, `POST /api/apps/{name}/install`,
   `POST /api/apps/{name}/uninstall`, `PATCH /api/apps/{name}/rename`,
-  home router, and `GET /api/system/diagnostics` (host vs. container
+  home router, `GET /api/system/status` (host CPU, memory, disk),
+  `GET /api/system/storage` (host storage stats),
+  `GET /api/system/developer` (container names, topology, lifecycle phases),
+  and `GET /api/system/diagnostics` (host vs. container
   DNS resolution of the configured public host, so a podman sandbox that
   captured stale resolver upstreams at boot is a system warning rather than
   only an app that cannot resolve its OIDC issuer).
+- The MCP endpoint (`/mcp`) is direct-only on the agent port: the base
+  Traefik config excludes it from the public catch-all, and it answers on
+  host-agent's own listener behind the bearer the `bloud-mcp` app publishes.
 - Admin: `POST /api/apps/refresh-catalog`, `GET /api/system/rebuild/stream`,
   settings (incl. `GET/PUT /api/settings/public-url`: the address setting, and
   `GET/PUT /api/settings/timezone`: the instance clock every user-app container

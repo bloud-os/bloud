@@ -82,6 +82,12 @@ type Config struct {
 	// PostgresPassword is the resolved password for the shared Postgres instance.
 	// Exposed so bootstrapInfra can template it into the container spec.
 	PostgresPassword string
+	// DevCORS enables the credentialed CORS allowlist for the Vite dev server
+	// and the local e2e origins (BLOUD_DEV_CORS). Production leaves it off:
+	// with no allowlist the API installs no CORS middleware, and a credentialed
+	// allowlist for localhost origins would let any page on the machine read
+	// the API with the session cookie.
+	DevCORS bool
 	// Secrets manager for accessing generated secrets
 	Secrets *secrets.Manager
 }
@@ -160,6 +166,7 @@ func LoadWithLogger(logger *slog.Logger) (*Config, error) {
 		CalendarServicePassword: sec.calendarServicePassword,
 		PostgresPassword:        sec.postgresPassword,
 		APIToken:                sec.apiToken,
+		DevCORS:                 isEnvTrue("BLOUD_DEV_CORS"),
 		Secrets:                 secretsMgr,
 	}
 
@@ -285,6 +292,13 @@ func loadRequiredSecrets(mgr *secrets.Manager) (resolvedSecrets, error) {
 		return out, err
 	}
 	return out, nil
+}
+
+// isEnvTrue reads an environment variable as a boolean switch: "1" and "true"
+// (any case) are on, everything else is off.
+func isEnvTrue(key string) bool {
+	value := strings.TrimSpace(os.Getenv(key))
+	return value == "1" || strings.EqualFold(value, "true")
 }
 
 // getEnvAsInt reads an environment variable as an integer or returns a default value

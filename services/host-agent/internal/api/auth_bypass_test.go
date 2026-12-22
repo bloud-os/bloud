@@ -114,6 +114,9 @@ func TestRouter_UnauthenticatedRouteClassification(t *testing.T) {
 		// state (409 once set up) and Authentik is absent in tests → 503.
 		{http.MethodPost, "/api/setup/create-user", http.StatusServiceUnavailable, "first-run admin creation must be reachable before any login exists"},
 		{http.MethodGet, "/api/auth/me", http.StatusUnauthorized, "identity endpoint: no cookie, no identity"},
+		{http.MethodGet, "/api/system/developer", http.StatusUnauthorized, "the developer graph reports container names and topology"},
+		{http.MethodGet, "/api/system/status", http.StatusUnauthorized, "host CPU, memory, and disk stats"},
+		{http.MethodGet, "/api/system/storage", http.StatusUnauthorized, "host storage stats"},
 		{http.MethodGet, "/api/apps", http.StatusUnauthorized, "catalog is authenticated"},
 		{http.MethodGet, "/api/apps/installed", http.StatusUnauthorized, "app inventory is authenticated"},
 		{http.MethodPost, "/api/apps/test-app/install", http.StatusUnauthorized, "mutations are authenticated"},
