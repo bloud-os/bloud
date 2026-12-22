@@ -1,7 +1,7 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { page } from '$app/state';
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import Icon from './Icon.svelte';
 	import ThemeToggle from './ThemeToggle.svelte';
 	import { gridApps, isAdmin, select } from '$lib/store';
@@ -34,6 +34,16 @@
 		collapsed = !collapsed;
 		localStorage.setItem(STORAGE_KEY, collapsed ? '1' : '0');
 	}
+
+	let closeBtnEl = $state<HTMLButtonElement | null>(null);
+
+	// A drawer that opens without moving focus leaves a keyboard user sitting on
+	// the button under the scrim. The close button is the first control inside,
+	// so it is the first place focus lands.
+	$effect(() => {
+		if (!open) return;
+		void tick().then(() => closeBtnEl?.focus());
+	});
 
 	let currentPath = $derived(page.url.pathname);
 	// `/catalog` is the dashboard with the catalog modal over it, so Home stays
@@ -85,6 +95,7 @@
 			class="close-toggle"
 			type="button"
 			aria-label="Close navigation"
+			bind:this={closeBtnEl}
 			onclick={() => onclose?.()}
 		>
 			<Icon name="close" size={18} />
@@ -399,11 +410,21 @@
 		.sidebar {
 			width: 264px;
 			transform: translateX(-100%);
+			/* A closed drawer is off-canvas, not gone. Without this the links
+			   stay in the tab order, and a phone keyboard user tabs through seven
+			   invisible controls. `visibility` takes them out of the tab order
+			   and the accessibility tree. Opening shows it at once, so a focus
+			   move into the drawer works; closing hides it only after the slide,
+			   so the panel stays painted while it leaves. */
+			visibility: hidden;
+			transition: width 0.2s ease, transform 0.2s ease, visibility 0s linear 0.2s;
 			box-shadow: var(--shadow-popover);
 		}
 
 		.sidebar.open {
 			transform: none;
+			visibility: visible;
+			transition: width 0.2s ease, transform 0.2s ease, visibility 0s;
 		}
 
 		.collapse-toggle {
