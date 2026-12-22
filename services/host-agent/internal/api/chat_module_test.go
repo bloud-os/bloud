@@ -3,10 +3,14 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
+	"strings"
 	"testing"
 
+	"github.com/bloud-os/bloud/services/host-agent/internal/container"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
-	"github.com/bloud-os/bloud/services/host-agent/internal/podman"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
 
@@ -61,9 +65,10 @@ func TestToAgentMessagesFilters(t *testing.T) {
 }
 
 func TestBestContainer(t *testing.T) {
-	containers := []podman.Container{
-		{Names: []string{"/apps-jellyfin"}},
-		{Names: []string{"/apps-authentik-server", "/apps-authentik-worker"}},
+	containers := []container.ContainerInfo{
+		{Name: "apps-jellyfin"},
+		{Name: "apps-authentik-server"},
+		{Name: "apps-authentik-worker"},
 	}
 	if got := bestContainer(containers, "jellyfin"); got != "apps-jellyfin" {
 		t.Errorf("bare name: got %q", got)
@@ -73,6 +78,43 @@ func TestBestContainer(t *testing.T) {
 	}
 	if got := bestContainer(containers, "nope"); got != "" {
 		t.Errorf("missing: got %q", got)
+	}
+}
+
+// TestReadAppLogsToolUsesContainerService asserts the chat log tool reads
+// through the containersvc service: it lists containers, picks the app's
+// container, and calls Logs with the app name and the requested tail. No
+// podman client is involved.
+func TestReadAppLogsToolUsesContainerService(t *testing.T) {
+	fake := &containersvc.Fake{
+		Containers: []container.ContainerInfo{{Name: "apps-jellyfin"}},
+		LogText:    "line1\nline2\n",
+	}
+	mod := &chatModule{containers: fake}
+
+	out, err := mod.readAppLogsTool(context.Background(), json.RawMessage(`{"app":"jellyfin","tail":25}`))
+
+	if err != nil {
+		t.Fatalf("readAppLogsTool: %v", err)
+	}
+	if len(fake.LogsCalls) != 1 || fake.LogsCalls[0].Name != "apps-jellyfin" || fake.LogsCalls[0].Tail != 25 {
+		t.Errorf("expected one Logs call for apps-jellyfin with tail 25, got %+v", fake.LogsCalls)
+	}
+	res, ok := out.(map[string]any)
+	if !ok || res["logs"] != "line1\nline2\n" {
+		t.Errorf("unexpected tool output: %#v", out)
+	}
+}
+
+// TestReadAppLogsToolWithoutService keeps the unavailable message when no
+// container service is wired.
+func TestReadAppLogsToolWithoutService(t *testing.T) {
+	mod := &chatModule{}
+
+	_, err := mod.readAppLogsTool(context.Background(), json.RawMessage(`{}`))
+
+	if err == nil || !strings.Contains(err.Error(), "container logs are unavailable") {
+		t.Errorf("expected the unavailable message, got %v", err)
 	}
 }
 

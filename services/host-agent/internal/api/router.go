@@ -18,6 +18,7 @@ import (
 	"github.com/bloud-os/bloud/pkg/authentik"
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
@@ -276,6 +277,17 @@ func imageSizer(c *podman.Client) func(ctx context.Context, image string) (int64
 	}
 }
 
+// chatContainerService builds the container service the chat module reads
+// logs through. Nil when the podman socket is absent: the log tool then
+// reports that logs are unavailable.
+func chatContainerService() containersvc.Service {
+	client, err := podman.NewClient()
+	if err != nil {
+		return nil
+	}
+	return containersvc.NewPodman(client)
+}
+
 // buildRouterModules constructs every domain module from the resolved
 // dependencies.
 func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps *routerDeps) *routerModules {
@@ -330,8 +342,8 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// so the graph reads the same live host set the address setting writes.
 	systemMod.SetHostSet(cfg.Hosts)
 
-	// The chat module reads container logs through the podman socket.
-	chatLogs, _ := podman.NewClient()
+	// The chat module reads container logs through the container service.
+	chatContainers := chatContainerService()
 
 	return &routerModules{
 		apps: appsMod,
@@ -355,7 +367,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		system:   systemMod,
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
-			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatLogs, logger),
+			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatContainers, logger),
 		mcp: newMCPModule(deps, cfg),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),

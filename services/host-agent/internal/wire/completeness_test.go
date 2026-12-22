@@ -36,6 +36,10 @@ var optionalConfigFields = map[string]string{
 	// applies when this stays zero.
 	"ResyncCostBudget": "zero means the watch applies DefaultResyncCostBudget",
 	"ResyncCostWarnAt": "zero means the watch applies DefaultResyncCostWarnAt",
+	// ContainerService is optional: the health check is disabled when the
+	// caller supplies no runtime client, which is how the wire tests build a
+	// runtime from a fake. The product path always sets it in main.go.
+	"ContainerService": "nil disables the container health check when no runtime client is supplied",
 }
 
 // forEachExportedField walks every exported field of OrchestratorConfig,
