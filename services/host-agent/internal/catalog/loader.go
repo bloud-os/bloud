@@ -151,6 +151,9 @@ func validateIdentity(app *App) error {
 	if app.CatalogID == "" {
 		return fmt.Errorf("app name is required")
 	}
+	if !ValidID(app.CatalogID) {
+		return fmt.Errorf("app name %q does not match the catalog ID shape", app.CatalogID)
+	}
 	if app.DisplayName == "" {
 		return fmt.Errorf("displayName is required")
 	}

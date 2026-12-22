@@ -101,6 +101,27 @@ func TestLoader_LoadAll_ShippedMetadataValid(t *testing.T) {
 // a container quietly left on the 64MB /dev/shm default. That is the condition
 // #267 turns into a SIGBUS crash loop, so the typo has to be caught here, on
 // the file that was written.
+// TestLoader_LoadAll_RejectsInvalidCatalogID pins that the catalog trust
+// boundary rejects a name outside the catalog ID shape. The name reaches
+// filesystem paths and rendered pages, so only the allowlist shape may pass.
+func TestLoader_LoadAll_RejectsInvalidCatalogID(t *testing.T) {
+	for _, name := range []string{"Bad_Name", "../evil", "bad name"} {
+		t.Run(name, func(t *testing.T) {
+			dir := writeMetadataApp(t, fmt.Sprintf(`name: %s
+displayName: X
+description: X
+category: x
+containers:
+  - name: apps-x
+    image: example/x:1.0
+`, name))
+			_, err := NewLoader(dir).LoadAll()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), "catalog ID shape")
+		})
+	}
+}
+
 func TestValidateApp_ShmSizeMustParse(t *testing.T) {
 	const tmpl = `name: sso-app
 displayName: SSO App

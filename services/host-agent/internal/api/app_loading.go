@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
@@ -37,14 +36,6 @@ var appLoadingTemplate = template.Must(template.New("app_loading").Parse(string(
 // the app is serving yet, which is why it has to be on the response and not
 // only in the body.
 const loadingHeader = "X-Bloud-Loading"
-
-// catalogIDPattern is the shape a catalog ID has: lowercase alphanumerics and
-// hyphens, starting with an alphanumeric. The waiting-page route puts the
-// name it is given into a filesystem path and into a rendered page, so the
-// name is validated against what an ID can actually be rather than screened
-// for characters that look dangerous. An allowlist of the real shape closes
-// traversal, encoded traversal, and anything that is not an app, in one rule.
-var catalogIDPattern = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 
 // appLoadingData is what the template renders.
 type appLoadingData struct {
@@ -145,7 +136,7 @@ func (m *appsModule) AppLoadingHandler() http.HandlerFunc {
 		if unescaped, err := url.PathUnescape(name); err == nil {
 			name = unescaped
 		}
-		if !catalogIDPattern.MatchString(name) {
+		if !catalog.ValidID(name) {
 			http.NotFound(w, r)
 			return
 		}

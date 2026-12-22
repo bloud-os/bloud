@@ -665,3 +665,67 @@ func TestAppsModule_ClearData_OrphanUsesDataDirNotCatalog(t *testing.T) {
 	assert.NoError(t, err,
 		"data cleanup must never delete the catalog source directory")
 }
+
+// TestAppsHTTP_Icon_RejectsNamesOutsideTheCatalogID pins that the icon route
+// validates the name against the catalog ID rule instead of screening for
+// dangerous characters. A name such as ".." passes a slash check but resolves
+// outside appsDir, so the route must answer 404 for it.
+func TestAppsHTTP_Icon_RejectsNamesOutsideTheCatalogID(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	appStore := NewFakeAppStore()
+	orch := newFakeOrchestrator()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	// The apps dir sits one level below a parent that carries an icon.png.
+	// A name of ".." resolves to that parent icon, so serving it proves the
+	// route walked out of appsDir. The validation rule must refuse it.
+	root := t.TempDir()
+	appsDir := filepath.Join(root, "apps")
+	require.NoError(t, os.MkdirAll(appsDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "icon.png"), []byte("outside"), 0o644))
+
+	mod := NewAppsModule(cache, appStore, orch, logger)
+	mod.SetAppsDir(appsDir)
+	r := chi.NewRouter()
+	NewAppsRouter(mod, r)
+
+	for _, target := range []string{
+		"/apps/../icon",
+		"/apps/%2e%2e/icon",
+		"/apps/Bad_Name/icon",
+		"/apps/bad%20name/icon",
+	} {
+		t.Run(target, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, target, nil)
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, req)
+			assert.Equal(t, http.StatusNotFound, w.Code, "target %s must not escape appsDir", target)
+		})
+	}
+}
+
+// TestAppsHTTP_Icon_ServesAValidCatalogID is the positive control: a name
+// that matches the rule and has an icon on disk is served, so the 404s above
+// are the validation, not a dead route.
+func TestAppsHTTP_Icon_ServesAValidCatalogID(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	appStore := NewFakeAppStore()
+	orch := newFakeOrchestrator()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	appsDir := t.TempDir()
+	appDir := filepath.Join(appsDir, "jellyfin")
+	require.NoError(t, os.MkdirAll(appDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "icon.png"), []byte("icon-bytes"), 0o644))
+
+	mod := NewAppsModule(cache, appStore, orch, logger)
+	mod.SetAppsDir(appsDir)
+	r := chi.NewRouter()
+	NewAppsRouter(mod, r)
+
+	req := httptest.NewRequest(http.MethodGet, "/apps/jellyfin/icon", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "icon-bytes", w.Body.String())
+}

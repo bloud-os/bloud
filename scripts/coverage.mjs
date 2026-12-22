@@ -203,20 +203,22 @@ function check(selected) {
     }
   }
 
-  if (dropped.length || raised.length || fresh.length || missing.length) {
-    console.error('coverage: baseline does not match the tree');
+  if (dropped.length) {
+    console.error('coverage: coverage fell below a floor');
     for (const line of dropped) console.error(`  dropped  ${line}`);
-    for (const line of fresh) console.error(`  new      ${line}`);
-    for (const line of raised) console.error(`  raised   ${line}`);
-    for (const line of missing) console.error(`  missing  ${line}`);
-    if (dropped.length) {
-      console.error('\n  Coverage fell below the floor. Add tests. An intentional drop');
-      console.error('  is edited into scripts/coverage.baseline.json by hand with a reason.');
-    }
-    if (raised.length || fresh.length || missing.length) {
-      console.error('\n  Run `npm run check:coverage:update` to ratchet floors up and drop stale scopes.');
-    }
+    console.error('\n  Add tests. An intentional drop is edited into scripts/coverage.baseline.json by hand with a reason.');
     process.exit(1);
+  }
+
+  // A raised floor, a new scope, or a gone scope is an improvement or a
+  // cleanup, not a regression. The CI ratchet job rewrites the baseline after
+  // merge, so the build does not fail for it.
+  if (raised.length || fresh.length || missing.length) {
+    console.log('coverage: baseline can ratchet:');
+    for (const line of raised) console.log(`  raised   ${line}`);
+    for (const line of fresh) console.log(`  new      ${line}`);
+    for (const line of missing) console.log(`  missing  ${line}`);
+    console.log('  The CI ratchet job updates the baseline after merge. No action is needed.');
   }
 
   const scopeCount = selected.reduce((n, s) => n + Object.keys(current[s]).length, 0);
