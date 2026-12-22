@@ -358,3 +358,64 @@ func TestAppStore_OperationAggregatesNodeRows(t *testing.T) {
 	require.NotNil(t, all[0].Operation)
 	assert.Equal(t, one.Operation.Node, all[0].Operation.Node)
 }
+
+func TestAppStore_SetAndGetAppConfig(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	store := NewAppStore(db)
+
+	require.NoError(t, store.Install("radarr", "Radarr", "5.0.0", nil, &InstallOptions{Port: 7878}))
+
+	// An app with no stored value reads back as the empty map.
+	values, err := store.GetAppConfig("radarr")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{}, values)
+
+	// The JSON round trip keeps keys, strings, numbers, and booleans.
+	require.NoError(t, store.SetAppConfig("radarr", map[string]any{
+		"mode":  "slow",
+		"limit": 42,
+		"debug": true,
+	}))
+
+	values, err = store.GetAppConfig("radarr")
+	require.NoError(t, err)
+	assert.Equal(t, "slow", values["mode"])
+	assert.EqualValues(t, 42, values["limit"])
+	assert.Equal(t, true, values["debug"])
+
+	// The stored row carries the same document the scan reads.
+	app, err := store.GetByCatalogID("radarr")
+	require.NoError(t, err)
+	require.NotNil(t, app)
+	assert.Equal(t, "slow", app.Config["mode"])
+	assert.EqualValues(t, 42, app.Config["limit"])
+
+	all, err := store.GetAll()
+	require.NoError(t, err)
+	require.Len(t, all, 1)
+	assert.Equal(t, "slow", all[0].Config["mode"])
+
+	// Setting again replaces the document, not merges into it.
+	require.NoError(t, store.SetAppConfig("radarr", map[string]any{"mode": "fast"}))
+	values, err = store.GetAppConfig("radarr")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"mode": "fast"}, values)
+}
+
+func TestAppStore_SetAppConfig_AppNotFound(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	store := NewAppStore(db)
+
+	err := store.SetAppConfig("ghost", map[string]any{"mode": "fast"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "app not found: ghost")
+}
+
+func TestAppStore_GetAppConfig_AppNotFound(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	store := NewAppStore(db)
+
+	values, err := store.GetAppConfig("ghost")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{}, values)
+}

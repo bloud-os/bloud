@@ -64,6 +64,19 @@ func (m *MockAppStore) UpdateIntegrationConfig(name string, config map[string]st
 	return args.Error(0)
 }
 
+func (m *MockAppStore) SetAppConfig(catalogID string, values map[string]any) error {
+	args := m.Called(catalogID, values)
+	return args.Error(0)
+}
+
+func (m *MockAppStore) GetAppConfig(catalogID string) (map[string]any, error) {
+	args := m.Called(catalogID)
+	if args.Get(0) == nil {
+		return nil, args.Error(1)
+	}
+	return args.Get(0).(map[string]any), args.Error(1)
+}
+
 func (m *MockAppStore) UpdateDisplayName(name, displayName string) error {
 	args := m.Called(name, displayName)
 	return args.Error(0)
