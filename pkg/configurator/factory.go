@@ -56,9 +56,9 @@ type IdentityDeps struct {
 	// OperatorEmail is the operator's SSO identity email (the Authentik admin
 	// email). Apps that bootstrap a first-run admin account use it, not a
 	// synthetic address, so the operator's OIDC login links to that account
-	// (AFFiNE links by email) and the operator owns the workspace the app
-	// provisions. Empty in CLI/tests; factories should fall back to a local
-	// default only there.
+	// (AFFiNE and Immich link by email) and the operator owns the workspace
+	// and library the app provisions. Empty in CLI/tests; factories should
+	// fall back to a local default only there.
 	OperatorEmail string
 
 	// OperatorUsername returns the login name of the user who completed

@@ -3,7 +3,10 @@
 package immich
 
 import (
+	"context"
+	"encoding/json"
 	"log/slog"
+	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -171,4 +174,41 @@ func TestMLNodeIsOrderedAndProbed(t *testing.T) {
 	require.Equal(t, "CMD-SHELL", ml.HealthCheck.Test[0])
 	assert.Contains(t, ml.HealthCheck.Test[1], "python3",
 		"the machine learning image ships no curl, so only the probe it can run counts")
+}
+
+// The first admin is created with the operator's SSO identity email, not a
+// synthetic address, so Immich links the operator's OIDC login to this account
+// and the companion key minted from it owns the operator's photo library.
+func TestPostStart_CreatesAdminWithOperatorEmail(t *testing.T) {
+	var got map[string]string
+	c := NewConfigurator(0, configurator.Deps{
+		Secrets: newCompanionSecrets(),
+		Identity: configurator.IdentityDeps{
+			OperatorEmail: "admin@localhost.local",
+		},
+	})
+	c.api = newTestAPI(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/api/server/ping":
+			w.WriteHeader(http.StatusOK)
+		case "/api/auth/admin-sign-up":
+			require.NoError(t, json.NewDecoder(r.Body).Decode(&got))
+			w.WriteHeader(http.StatusCreated)
+		case "/api/auth/login":
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	})
+	c.logger = quietLogger()
+
+	require.NoError(t, c.PostStart(context.Background(), &configurator.AppState{}))
+	assert.Equal(t, "admin@localhost.local", got["email"],
+		"the operator's identity, not a synthetic address")
+	assert.Equal(t, bootstrapAdminName, got["name"])
+}
+
+func TestNewConfigurator_FallsBackToLocalAdminEmail(t *testing.T) {
+	c := NewConfigurator(0, configurator.Deps{})
+	assert.Equal(t, fallbackAdminEmail, c.adminEmail)
 }

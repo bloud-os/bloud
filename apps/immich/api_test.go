@@ -32,7 +32,7 @@ func TestCreateAdmin_AdminSetupNotAvailableIsAlreadyDone(t *testing.T) {
 		_, _ = w.Write([]byte(`{"message":"Admin setup is not available"}`))
 	})
 
-	require.NoError(t, api.createAdmin(context.Background(), bootstrapAdminName, bootstrapAdminEmail, "pw"))
+	require.NoError(t, api.createAdmin(context.Background(), bootstrapAdminName, fallbackAdminEmail, "pw"))
 }
 
 // TestCreateAdmin_AlreadyHasAdminIsAlreadyDone keeps the wording older Immich
@@ -43,7 +43,7 @@ func TestCreateAdmin_AlreadyHasAdminIsAlreadyDone(t *testing.T) {
 		_, _ = w.Write([]byte(`Server already has an admin`))
 	})
 
-	require.NoError(t, api.createAdmin(context.Background(), bootstrapAdminName, bootstrapAdminEmail, "pw"))
+	require.NoError(t, api.createAdmin(context.Background(), bootstrapAdminName, fallbackAdminEmail, "pw"))
 }
 
 // TestCreateAdmin_OtherBadRequestIsAnError makes sure the widened matcher is
@@ -54,7 +54,7 @@ func TestCreateAdmin_OtherBadRequestIsAnError(t *testing.T) {
 		_, _ = w.Write([]byte(`{"message":"Invalid email"}`))
 	})
 
-	require.Error(t, api.createAdmin(context.Background(), bootstrapAdminName, bootstrapAdminEmail, "pw"))
+	require.Error(t, api.createAdmin(context.Background(), bootstrapAdminName, fallbackAdminEmail, "pw"))
 }
 
 // TestLogin_AcceptsCreated pins the status Immich actually answers: NestJS's
