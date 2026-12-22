@@ -277,10 +277,10 @@ func imageSizer(c *podman.Client) func(ctx context.Context, image string) (int64
 	}
 }
 
-// chatContainerService builds the container service the chat module reads
-// logs through. Nil when the podman socket is absent: the log tool then
-// reports that logs are unavailable.
-func chatContainerService() containersvc.Service {
+// containerService builds the container service the chat module and the MCP
+// log tool read logs through. Nil when the podman socket is absent: the log
+// tool then reports that logs are unavailable.
+func containerService() containersvc.Service {
 	client, err := podman.NewClient()
 	if err != nil {
 		return nil
@@ -342,8 +342,9 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// so the graph reads the same live host set the address setting writes.
 	systemMod.SetHostSet(cfg.Hosts)
 
-	// The chat module reads container logs through the container service.
-	chatContainers := chatContainerService()
+	// The chat module and the MCP log tool read container logs through the
+	// container service.
+	chatContainers := containerService()
 
 	return &routerModules{
 		apps: appsMod,
@@ -367,7 +368,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
 			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, chatContainers, logger),
-		mcp: newMCPModule(deps, cfg),
+		mcp: newMCPModule(deps, cfg, chatContainers),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),
 		realOrch:       deps.realOrch,

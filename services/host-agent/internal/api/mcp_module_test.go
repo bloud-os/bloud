@@ -104,8 +104,11 @@ func TestMCPBloudWiringAnswersOverTheWire(t *testing.T) {
 
 	tools, err := session.ListTools(context.Background(), nil)
 	require.NoError(t, err)
-	require.Len(t, tools.Tools, 1)
-	assert.Equal(t, "bloud_wiring", tools.Tools[0].Name)
+	toolNames := make([]string, 0, len(tools.Tools))
+	for _, tool := range tools.Tools {
+		toolNames = append(toolNames, tool.Name)
+	}
+	assert.ElementsMatch(t, []string{"bloud_wiring", "bloud_app_logs"}, toolNames)
 
 	result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "bloud_wiring"})
 	require.NoError(t, err)

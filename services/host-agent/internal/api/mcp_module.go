@@ -5,13 +5,17 @@ package api
 import (
 	"context"
 	"crypto/subtle"
+	"fmt"
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
+	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -33,6 +37,11 @@ type mcpModule struct {
 	apps    store.AppStoreInterface
 	ai      *endpoints.Reader
 	secrets configurator.AppSecretsProvider
+	// containers reads container state and logs for the log tool. Nil when
+	// the podman socket is absent; the tool then refuses.
+	containers containersvc.Service
+	// events carries the activity entry of every tool call.
+	events *eventbus.Bus
 }
 
 const (
@@ -45,12 +54,16 @@ const (
 )
 
 // newMCPModule wires the endpoint over the stores the wiring tool reads.
-func newMCPModule(deps *routerDeps, cfg ServerConfig) *mcpModule {
+// containers is the container service the log tool reads through; nil when the
+// podman socket is absent.
+func newMCPModule(deps *routerDeps, cfg ServerConfig, containers containersvc.Service) *mcpModule {
 	return &mcpModule{
-		catalog: deps.catalogCache,
-		apps:    deps.appStore,
-		ai:      endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
-		secrets: deps.secrets,
+		catalog:    deps.catalogCache,
+		apps:       deps.appStore,
+		ai:         endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
+		secrets:    deps.secrets,
+		containers: containers,
+		events:     deps.eventsBus,
 	}
 }
 
@@ -64,6 +77,11 @@ func NewMCPRouter(mod *mcpModule, r chi.Router) {
 			"satisfied and which are not: for every installed app, every contract it " +
 			"declares, and whether each declared provider is installed.",
 	}, mod.bloudWiring)
+	mcp.AddTool(server, &mcp.Tool{
+		Name: "bloud_app_logs",
+		Description: "Return the recent log lines of an installed app's container. " +
+			"tail is the number of lines to return: default 100, minimum 1, maximum 2000.",
+	}, mod.bloudAppLogs)
 
 	handler := mcp.NewStreamableHTTPHandler(
 		func(*http.Request) *mcp.Server { return server },
@@ -192,4 +210,111 @@ func sortedIntegrationNames(integrations map[string]catalog.Integration) []strin
 	}
 	sort.Strings(names)
 	return names
+}
+
+// The tail bounds of bloud_app_logs: the default when the caller names none,
+// and the ceiling one call may ask for.
+const (
+	mcpLogsDefaultTail = 100
+	mcpLogsMaxTail     = 2000
+)
+
+// appLogsParams is the bloud_app_logs input: the app to read, and the optional
+// tail count.
+type appLogsParams struct {
+	// App is the catalog ID of an installed app.
+	App string `json:"app"`
+	// Tail is the number of log lines to return. Zero or less means the
+	// default; a value above the cap is clamped to it.
+	Tail int `json:"tail,omitempty"`
+}
+
+// appLogsResult is the bloud_app_logs output: the app, the container the
+// logs came from, and the log text itself.
+type appLogsResult struct {
+	App       string `json:"app"`
+	Container string `json:"container"`
+	Logs      string `json:"logs"`
+}
+
+// bloudAppLogs returns the recent log lines of one installed app's container.
+// The container is resolved from the app metadata the same way the orchestrator
+// resolves the primary node: one container, its declared name; several, the
+// last declared one. The tool never accepts an arbitrary container name, and
+// it never holds a podman client: it confirms the container exists through
+// the container service and reads the tail through the same service.
+func (m *mcpModule) bloudAppLogs(
+	ctx context.Context,
+	_ *mcp.CallToolRequest,
+	in appLogsParams,
+) (*mcp.CallToolResult, appLogsResult, error) {
+	m.logToolActivity("bloud_app_logs", in.App)
+
+	tail := in.Tail
+	if tail < 1 {
+		tail = mcpLogsDefaultTail
+	}
+	if tail > mcpLogsMaxTail {
+		tail = mcpLogsMaxTail
+	}
+
+	if m.containers == nil {
+		return nil, appLogsResult{}, fmt.Errorf("container logs are unavailable: no podman socket")
+	}
+
+	installed, err := m.apps.IsInstalled(in.App)
+	if err != nil {
+		return nil, appLogsResult{}, err
+	}
+	if !installed {
+		return nil, appLogsResult{}, fmt.Errorf("app %q is not installed", in.App)
+	}
+
+	app, err := m.catalog.Get(in.App)
+	if err != nil || app == nil {
+		return nil, appLogsResult{}, fmt.Errorf("app %q is not in the catalog", in.App)
+	}
+	defs := app.ContainerDefs()
+	if len(defs) == 0 {
+		return nil, appLogsResult{}, fmt.Errorf("app %q declares no containers", in.App)
+	}
+	container := defs[len(defs)-1].Name
+
+	containers, err := m.containers.ListContainers(ctx)
+	if err != nil {
+		return nil, appLogsResult{}, err
+	}
+	exists := false
+	for _, c := range containers {
+		if c.Name == container {
+			exists = true
+			break
+		}
+	}
+	if !exists {
+		return nil, appLogsResult{}, fmt.Errorf("container %q for app %q does not exist", container, in.App)
+	}
+
+	logs, err := m.containers.Logs(ctx, container, tail)
+	if err != nil {
+		return nil, appLogsResult{}, err
+	}
+	return nil, appLogsResult{App: in.App, Container: container, Logs: logs}, nil
+}
+
+// logToolActivity records one MCP tool call as an activity event. The event
+// carries the tool name and the target, never the argument values, so the
+// audit trail does not leak the log text or any other payload.
+func (m *mcpModule) logToolActivity(tool, target string) {
+	if m.events == nil {
+		return
+	}
+	m.events.Publish(eventbus.Event{
+		Type: eventbus.TypeActivity,
+		Activity: &eventbus.ActivityInfo{
+			Time:   time.Now(),
+			Event:  tool,
+			Detail: target,
+		},
+	})
 }
