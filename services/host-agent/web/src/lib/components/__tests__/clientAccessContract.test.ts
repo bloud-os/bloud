@@ -4,19 +4,14 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * The client-access load-error contract for #93.
+ * The client-access load-error contract for #93: a failed list request must
+ * show an error, not a blank panel, because an admin has to tell "this app
+ * publishes no client credentials" from "the request failed".
  *
- * The panel used to swallow every list failure: `load()` cleared the
- * descriptors and set no error, and the error box only rendered inside the
- * non-empty-descriptor branch. A failed request therefore left a blank
- * panel, and an admin could not tell "this app publishes no client
- * credentials" from "the request failed".
- *
- * The contract is asserted against the source, the same way the dialog and
- * loading contracts are: the load failure paths must set `error`, the error
- * box must render whenever there is an error (not only when credentials
- * exist), it must announce itself with `role="alert"`, and it must not be
- * nested inside the descriptor branch where a second copy could render.
+ * Asserted against the source, like the dialog and loading contracts: the
+ * load failure paths set `error`, the error box renders whenever there is an
+ * error, announces itself with `role="alert"`, and is not nested inside the
+ * descriptor branch where a second copy could render.
  */
 
 const SRC = new URL('../../..', import.meta.url).pathname;
