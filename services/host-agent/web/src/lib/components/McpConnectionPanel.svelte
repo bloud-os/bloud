@@ -61,11 +61,12 @@
 		{#if open}
 			<div class="connect-body" id="connect-agent-body">
 				<p>
-					Bloud serves a read-only MCP endpoint on its own listener. An agent on the
-					Bloud machine, or on a network allowed to reach it, can ask what is installed,
-					what is degraded, and how the apps are wired. It cannot change anything. The
-					copied address is the loopback form: on another machine, replace localhost
-					with the Bloud machine's address.
+					Bloud serves a read-only MCP endpoint on its own listener, not through the
+					public web origin. An agent on the Bloud machine, or on a network allowed to
+					reach it, can ask what is installed, what is degraded, and how the apps are
+					wired. It cannot change anything. The endpoint speaks plain http on the
+					agent's port 3000: it is a local-only exception, and an agent on another
+					machine must be able to reach that port on the Bloud machine directly.
 				</p>
 				{#if mcpURL}
 					<div class="connect-url">

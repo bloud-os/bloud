@@ -4,6 +4,7 @@ package appconfig
 
 import (
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -94,8 +95,8 @@ func staticConfigOf(t *testing.T, nets []string) string {
 func TestTraefikStaticConfig_EmptyListSelectsTheDefault(t *testing.T) {
 	for _, nets := range [][]string{nil, {}} {
 		cfg := parseStaticConfig(t, NewTraefikConfigurator(nil, 80, 3000, 9001, t.TempDir(), nets))
-		require.Len(t, cfg.EntryPoints, 2)
-		for name, ep := range cfg.EntryPoints {
+		require.Len(t, publicEntrypoints(cfg), 2)
+		for name, ep := range publicEntrypoints(cfg) {
 			require.Equal(t, defaultTrustedProxyNets, ep.forwardedTrustedIPs(t),
 				"an empty trusted-proxy list must select the private-range default (entrypoint %s)", name)
 		}
@@ -141,8 +142,8 @@ func TestTraefikStaticConfig_TrustedProxyNetsOnEveryEntrypoint(t *testing.T) {
 
 	t.Run("canonical port plus compat entrypoint", func(t *testing.T) {
 		cfg := parseStaticConfig(t, NewTraefikConfigurator(nil, 80, 3000, 9001, t.TempDir(), nets))
-		require.Equal(t, []string{"web", "web-local"}, sortedEntrypointNames(cfg))
-		for name, ep := range cfg.EntryPoints {
+		require.Equal(t, []string{"internal", "web", "web-local"}, sortedEntrypointNames(cfg))
+		for name, ep := range publicEntrypoints(cfg) {
 			require.Equal(t, nets, ep.forwardedTrustedIPs(t),
 				"every entrypoint must trust the same upstream proxies (%s)", name)
 		}
@@ -150,7 +151,7 @@ func TestTraefikStaticConfig_TrustedProxyNetsOnEveryEntrypoint(t *testing.T) {
 
 	t.Run("collapsed single entrypoint", func(t *testing.T) {
 		cfg := parseStaticConfig(t, NewTraefikConfigurator(nil, 8080, 3000, 9001, t.TempDir(), nets))
-		require.Equal(t, []string{"web"}, sortedEntrypointNames(cfg))
+		require.Equal(t, []string{"internal", "web"}, sortedEntrypointNames(cfg))
 		require.Equal(t, nets, cfg.EntryPoints["web"].forwardedTrustedIPs(t),
 			"the native backend's single entrypoint must also trust the upstream proxy")
 	})
@@ -174,8 +175,10 @@ func TestTraefikStaticConfig_Entrypoints(t *testing.T) {
 		require.Equal(t, ":80", cfg.EntryPoints["web"].Address)
 		require.Equal(t, ":8080", cfg.EntryPoints["web-local"].Address,
 			"the compat entrypoint keeps in-container OIDC discovery on 8080")
+		require.Equal(t, "127.0.0.1:18081", cfg.EntryPoints["internal"].Address,
+			"the control-plane entrypoint is loopback-only")
 		require.True(t, cfg.Ping.ManualRouting,
-			"base.yml owns /ping so it answers on every entrypoint")
+			"base.yml owns /ping so it answers on the internal entrypoint")
 	})
 
 	t.Run("non-default canonical port is honored", func(t *testing.T) {
@@ -210,7 +213,7 @@ func TestTraefikStaticConfig_DefaultTrustsPrivateRanges(t *testing.T) {
 		cfg := parseStaticConfig(t, NewTraefikConfigurator(nil, port, 3000, 9001, t.TempDir(), nil))
 		require.NotEmpty(t, cfg.EntryPoints)
 
-		for name, ep := range cfg.EntryPoints {
+		for name, ep := range publicEntrypoints(cfg) {
 			trusted := ep.forwardedTrustedIPs(t)
 			require.NotEmpty(t, trusted,
 				"entrypoint %s must trust private ranges by default, or a LAN TLS terminator "+
@@ -279,5 +282,121 @@ func TestAuthentikRoutes_StripTheH2CUpgradeFromTheOIDCEndpoints(t *testing.T) {
 		}
 		require.NotContains(t, router.Middlewares, "authentik-oidc-plain-http",
 			"%s must keep whatever upgrade its client offers", name)
+	}
+}
+
+// ── Public exposure contracts (issue #53) ──────────────────────────────────
+//
+// The generated base config must not put the Traefik control plane or the MCP
+// endpoint on the public origin. The app routes and the Authentik routes keep
+// their priority contract: base routes stay below the app routers at 200, and
+// the 300-priority routers stay above everything.
+
+type baseRouter struct {
+	Rule        string   `yaml:"rule"`
+	Service     string   `yaml:"service"`
+	EntryPoints []string `yaml:"entryPoints"`
+	Priority    int      `yaml:"priority"`
+}
+
+type dynamicConfigShape struct {
+	HTTP struct {
+		Routers map[string]baseRouter `yaml:"routers"`
+	} `yaml:"http"`
+}
+
+func parseBaseConfig(t *testing.T, c *TraefikConfigurator) dynamicConfigShape {
+	t.Helper()
+	var cfg dynamicConfigShape
+	require.NoError(t, yaml.Unmarshal([]byte(c.baseDynamicConfig()), &cfg),
+		"the generated base config must be valid YAML")
+	return cfg
+}
+
+// publicEntrypoints returns the entrypoints that serve the public origin, so a
+// contract about public exposure does not re-exclude the loopback-only
+// internal entrypoint in every test.
+func publicEntrypoints(cfg staticConfigShape) map[string]staticEntrypoint {
+	public := map[string]staticEntrypoint{}
+	for name, ep := range cfg.EntryPoints {
+		if name != "internal" {
+			public[name] = ep
+		}
+	}
+	return public
+}
+
+// The Traefik dashboard is an unauthenticated view of the proxy's own state.
+// No public router may serve api@internal.
+func TestBaseDynamicConfig_DoesNotExposeTraefikDashboard(t *testing.T) {
+	c := NewTraefikConfigurator(nil, 80, 3000, 9001, t.TempDir(), nil)
+	cfg := parseBaseConfig(t, c)
+
+	for name, router := range cfg.HTTP.Routers {
+		require.NotEqual(t, "api@internal", router.Service,
+			"router %s serves the Traefik API on a public origin", name)
+		require.NotContains(t, router.Rule, "/dashboard",
+			"router %s routes the dashboard path on a public origin", name)
+	}
+}
+
+// The ping service may stay for the container health check and a local
+// operator, but only on the loopback-only internal entrypoint: no public
+// router may serve ping@internal, and the internal entrypoint must not carry
+// the public entrypoints.
+func TestBaseDynamicConfig_DoesNotExposePublicPing(t *testing.T) {
+	c := NewTraefikConfigurator(nil, 80, 3000, 9001, t.TempDir(), nil)
+	cfg := parseBaseConfig(t, c)
+
+	static := parseStaticConfig(t, c)
+	require.Equal(t, "127.0.0.1:18081", static.EntryPoints["internal"].Address,
+		"the control-plane entrypoint must be loopback-only")
+
+	pingRouters := 0
+	for name, router := range cfg.HTTP.Routers {
+		if router.Service != "ping@internal" {
+			continue
+		}
+		pingRouters++
+		require.Equal(t, []string{"internal"}, router.EntryPoints,
+			"router %s serves ping@internal outside the internal entrypoint", name)
+		for _, ep := range router.EntryPoints {
+			require.NotContains(t, publicEntrypoints(static), ep,
+				"router %s serves ping@internal on a public entrypoint", name)
+		}
+	}
+	require.Positive(t, pingRouters, "the health check needs a ping route on the internal entrypoint")
+}
+
+// The MCP endpoint is direct-only on the agent port behind its bearer. The
+// base catch-all must exclude /mcp so the public origin does not forward to
+// it; a request there then matches no router and Traefik answers 404.
+func TestBaseDynamicConfig_DoesNotExposeMCP(t *testing.T) {
+	c := NewTraefikConfigurator(nil, 80, 3000, 9001, t.TempDir(), nil)
+	cfg := parseBaseConfig(t, c)
+
+	for name, router := range cfg.HTTP.Routers {
+		if router.Service != "host-agent" {
+			continue
+		}
+		if strings.Contains(router.Rule, "PathPrefix(`/`)") {
+			require.Contains(t, router.Rule, "!PathPrefix(`/mcp`)",
+				"the %s catch-all must exclude /mcp from the public origin", name)
+		}
+	}
+}
+
+// The priority contract: base routes stay below the app routers at 200, so an
+// app route always beats a base route, and the 300-priority routers in the
+// app config stay above both.
+func TestBaseAndAuthentikRoutesStayBelowAppRoutes(t *testing.T) {
+	c := NewTraefikConfigurator(nil, 80, 3000, 9001, t.TempDir(), nil)
+	for _, doc := range []string{c.baseDynamicConfig(), c.authentikRoutes()} {
+		var cfg dynamicConfigShape
+		require.NoError(t, yaml.Unmarshal([]byte(doc), &cfg))
+		for name, router := range cfg.HTTP.Routers {
+			require.Less(t, router.Priority, 200,
+				"router %s must stay below the app routers at priority 200", name)
+		}
 	}
 }
