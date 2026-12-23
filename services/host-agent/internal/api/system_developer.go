@@ -56,11 +56,11 @@ func externalNodeID(recordID string) string {
 	return "external:" + recordID
 }
 
-// externalNodeStatus is what an external node reads as. "external" rather
-// than a lifecycle word: the instance never health-checks someone else's
-// server, so "running" would claim a liveness nobody verified. It is
-// deliberately absent from the status color table so the dot falls back to the
-// same neutral gray every other unprobed status gets.
+// externalNodeStatus is what an external node reads as. "external" rather than
+// a lifecycle word: the engine does not drive someone else's server, so a
+// lifecycle phase would describe a node it never advances. The endpoint pool
+// probes these servers and carries health on the node separately, so the color
+// table maps the health signal rather than treating "external" as settled success.
 const externalNodeStatus = "external"
 
 // externalIndex is the provider registry read once per graph build, indexed
@@ -158,11 +158,19 @@ func (m *systemModule) buildExternalIndex() externalIndex {
 
 // add appends the graph node one provider record stands for.
 func (idx *externalIndex) add(rec *store.ExternalApp, node string) {
+	nodeHealth := ""
+	reason := ""
+	if endpoint, ok := endpoints.FromExternal(rec); ok {
+		nodeHealth = endpoint.Health
+		reason = endpoint.HealthError
+	}
 	idx.nodes = append(idx.nodes, graphNode{
 		ID:          node,
 		DisplayName: rec.Name,
 		Status:      externalNodeStatus,
 		NodeType:    "service",
+		Health:      nodeHealth,
+		Reason:      reason,
 	})
 }
 
@@ -233,9 +241,13 @@ type graphNode struct {
 	// drive, and for the app node itself: the app is not a node the engine
 	// drives, its containers are.
 	Target string `json:"target,omitempty"`
-	// Reason is the failure text the engine recorded on the node. It is the
-	// answer to "why is this one stuck" that does not require reading a log.
+	// Reason is the failure text the engine recorded on the node, or the health
+	// cause on a service node. It is the answer to "why is this one stuck" that
+	// does not require reading a log.
 	Reason string `json:"reason,omitempty"`
+	// Health is the endpoint health signal for service nodes: healthy, failed,
+	// or suspect. Empty for nodes the endpoint pool does not probe.
+	Health string `json:"health,omitempty"`
 	// InFlight says a goroutine is working on this node right now, which is
 	// what lets the graph point at the current node rather than only at the
 	// pass.

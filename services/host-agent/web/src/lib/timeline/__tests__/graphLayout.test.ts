@@ -153,6 +153,28 @@ describe('layoutGraph: service node edges', () => {
 	});
 });
 
+describe('layoutGraph: service health', () => {
+	it('carries a service node health signal and its cause to the card', () => {
+		const graph: DeveloperGraph = {
+			nodes: [
+				node('external:u1', {
+					nodeType: 'service',
+					status: 'external',
+					health: 'failed',
+					reason: 'HTTP 500'
+				})
+			],
+			edges: []
+		};
+		const { nodes } = layoutGraph(graph);
+		expect(byId(nodes, 'external:u1')!.data).toMatchObject({
+			health: 'failed',
+			reason: 'HTTP 500',
+			status: 'external'
+		});
+	});
+});
+
 describe('layoutGraph: app boxes', () => {
 	const graph: DeveloperGraph = {
 		nodes: [

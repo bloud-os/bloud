@@ -18,6 +18,8 @@ export interface GraphNode {
 	phase?: string;
 	/** The failure text the engine recorded, when the node stopped on one. */
 	reason?: string;
+	/** Health of a service node: healthy, failed, or suspect. */
+	health?: string;
 	/** A goroutine is working on this node right now. */
 	inFlight?: boolean;
 }

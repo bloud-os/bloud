@@ -1163,3 +1163,40 @@ func TestSystemHTTP_DeveloperGraph_LaunchersGetNoNode(t *testing.T) {
 		assert.NotEqual(t, externalNodeID("launch1"), n.ID, "a launcher is not a wiring")
 	}
 }
+
+// A failing endpoint reports its health signal and cause on the service node,
+// and a consumer failure can leave the weaker suspect signal on a healthy probe.
+func TestSystemHTTP_DeveloperGraph_ServiceNodeCarriesEndpointHealth(t *testing.T) {
+	registry, ai := aiPoolWith(t,
+		endpoints.Endpoint{ID: "u2", Name: "Embedder", BaseURL: "https://b.example.com/v1"},
+	)
+	require.NoError(t, ai.SetSelection(endpoints.ContractEmbeddings, endpoints.Selection{EndpointID: "u2"}))
+	mod := newSystemModule(t, systemModuleOpts{externalApps: registry, ai: ai})
+	mod.appStore.(*FakeAppStore).AddApp(&store.InstalledApp{
+		CatalogID: "hindsight", DisplayName: "Hindsight", Status: "error",
+	})
+	mod.catalog.(*FakeCatalogCache).AddApp(&catalog.App{
+		CatalogID:   "hindsight",
+		DisplayName: "Hindsight",
+		Integrations: map[string]catalog.Integration{
+			"embeddings": {Compatible: []catalog.CompatibleApp{{Source: catalog.SettingProviderSource}}},
+		},
+	})
+
+	require.NoError(t, ai.SetHealth("u2", endpoints.HealthFailed, "HTTP 500 Internal Server Error"))
+	resp := fetchDeveloperGraph(t, mod)
+	node, ok := graphNodeByID(resp.Nodes, externalNodeID("u2"))
+	require.True(t, ok)
+	assert.Equal(t, "service", node.NodeType)
+	assert.Equal(t, "external", node.Status)
+	assert.Equal(t, endpoints.HealthFailed, node.Health)
+	assert.Contains(t, node.Reason, "500")
+
+	require.NoError(t, ai.SetHealth("u2", endpoints.HealthHealthy, ""))
+	require.NoError(t, ai.MarkSuspect("u2", "consumer hindsight failed"))
+	resp = fetchDeveloperGraph(t, mod)
+	node, ok = graphNodeByID(resp.Nodes, externalNodeID("u2"))
+	require.True(t, ok)
+	assert.Equal(t, endpoints.HealthSuspect, node.Health)
+	assert.Contains(t, node.Reason, "consumer hindsight failed")
+}

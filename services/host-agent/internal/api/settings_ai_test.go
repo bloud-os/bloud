@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -266,8 +267,8 @@ func TestUpdateEndpointHandler_ANewAddressRedialsAndDropsTheOldList(t *testing.T
 
 	got := h.mustEndpoint(t, id)
 	assert.Equal(t, []string{"new-model"}, got.Models)
-	assert.Equal(t, 1, first.dialCount)
-	assert.Equal(t, 1, second.dialCount)
+	assert.Equal(t, 2, first.dialCount)
+	assert.Equal(t, 2, second.dialCount)
 }
 
 func TestUpdateEndpointHandler_ARenameDoesNotDial(t *testing.T) {
@@ -389,5 +390,117 @@ func TestDiscoverHandler_ReReadsEveryEndpoint(t *testing.T) {
 
 	w := h.do(t, http.MethodPost, "/settings/ai/discover", "")
 	require.Equal(t, http.StatusNoContent, w.Code)
-	assert.Equal(t, dials+1, upstream.dialCount)
+	assert.Equal(t, dials+2, upstream.dialCount)
+}
+
+// Selecting a capability must re-probe the endpoint's selected capability route.
+// An endpoint that answered /models is not healthy for embeddings until the
+// embeddings route itself answers.
+func TestSetCapabilityHandler_ProbesTheSelectedCapability(t *testing.T) {
+	h := newAIHarness(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"m"}]}`))
+		case "/v1/embeddings":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	require.Equal(t, http.StatusOK, h.create(t, fmt.Sprintf(`{"name":"Embedder","baseUrl":%q}`, upstream.URL+"/v1")).Code)
+	id := h.endpointID(t)
+	health, _ := h.ai.Health(id)
+	require.Equal(t, endpoints.HealthHealthy, health)
+
+	w := h.setCapability(t, endpoints.ContractEmbeddings, fmt.Sprintf(`{"endpointId":%q,"model":"m"}`, id))
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	health, cause := h.ai.Health(id)
+	assert.Equal(t, endpoints.HealthFailed, health)
+	assert.Contains(t, cause, "500")
+}
+
+// A browser abort during the capability save must not paint the endpoint failed
+// with a context error. The probe is detached from the request context and
+// still records the server's real answer.
+func TestSetCapabilityHandler_ProbeIsDetachedFromTheRequestContext(t *testing.T) {
+	h := newAIHarness(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"m"}]}`))
+		case "/v1/embeddings":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	require.Equal(t, http.StatusOK, h.create(t, fmt.Sprintf(`{"name":"Embedder","baseUrl":%q}`, upstream.URL+"/v1")).Code)
+	id := h.endpointID(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodPut, "/settings/ai/capabilities/embeddings",
+		strings.NewReader(fmt.Sprintf(`{"endpointId":%q,"model":"m"}`, id)))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(ctx)
+	w := httptest.NewRecorder()
+	h.router().ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	health, cause := h.ai.Health(id)
+	assert.Equal(t, endpoints.HealthFailed, health)
+	assert.Contains(t, cause, "500")
+	assert.NotContains(t, cause, "context canceled")
+}
+
+// Moving a capability away re-probes the endpoint that lost it, so an old
+// capability failure does not stay on the graph after nothing dials it.
+func TestSetCapabilityHandler_ReProbesTheEndpointThatLostTheCapability(t *testing.T) {
+	h := newAIHarness(t)
+	oldServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"m"}]}`))
+		case "/v1/embeddings":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(oldServer.Close)
+	newServer := newModelsServer(t, "m")
+
+	require.Equal(t, http.StatusOK, h.create(t, fmt.Sprintf(`{"name":"Old","baseUrl":%q}`, oldServer.URL+"/v1")).Code)
+	oldID := h.endpointID(t)
+	require.Equal(t, http.StatusOK, h.setCapability(t, endpoints.ContractEmbeddings,
+		fmt.Sprintf(`{"endpointId":%q,"model":"m"}`, oldID)).Code)
+	health, _ := h.ai.Health(oldID)
+	require.Equal(t, endpoints.HealthFailed, health)
+
+	require.Equal(t, http.StatusOK, h.create(t, fmt.Sprintf(`{"name":"New","baseUrl":%q}`, newServer.url())).Code)
+	pool, err := h.ai.Pool()
+	require.NoError(t, err)
+	require.Len(t, pool, 2)
+	newID := ""
+	for _, e := range pool {
+		if e.ID != oldID {
+			newID = e.ID
+		}
+	}
+	require.NotEmpty(t, newID)
+
+	require.Equal(t, http.StatusOK, h.setCapability(t, endpoints.ContractEmbeddings,
+		fmt.Sprintf(`{"endpointId":%q,"model":"m"}`, newID)).Code)
+	health, cause := h.ai.Health(oldID)
+	assert.Equal(t, endpoints.HealthHealthy, health)
+	assert.Empty(t, cause)
 }

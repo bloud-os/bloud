@@ -3,9 +3,18 @@
 package endpoints
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"strings"
+	"time"
 
+	"github.com/bloud-os/bloud/services/host-agent/internal/inference"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
 
@@ -13,6 +22,10 @@ import (
 // endpoint rather than one per contract because one OpenAI-compatible server
 // answers every capability with the same token.
 const SecretAPIKey = "apiKey"
+
+// ProbeTimeout bounds one endpoint health probe. It is short because a health
+// check must report a dead server instead of holding a reconciliation pass.
+const ProbeTimeout = 5 * time.Second
 
 // Secrets is the slice of the secrets manager the pool needs.
 type Secrets interface {
@@ -104,7 +117,206 @@ func (r *Reader) SetDiscovery(id string, models []string, errText string) error 
 	}
 	e.Models = models
 	e.ModelsError = strings.TrimSpace(errText)
+	if e.ModelsError != "" {
+		e.Health = HealthFailed
+		e.HealthError = e.ModelsError
+		return r.Save(e)
+	}
+	if err := r.Save(e); err != nil {
+		return err
+	}
+	r.ProbeSelections(context.Background(), id)
+	return nil
+}
+
+// Health returns one endpoint's health signal and its cause, or empty strings
+// when the endpoint is gone.
+func (r *Reader) Health(id string) (string, string) {
+	e, ok := r.Find(id)
+	if !ok {
+		return "", ""
+	}
+	return e.Health, e.HealthError
+}
+
+// SetHealth records an endpoint health signal and its cause.
+func (r *Reader) SetHealth(id, health, cause string) error {
+	e, ok := r.Find(id)
+	if !ok {
+		return nil
+	}
+	e.Health = health
+	e.HealthError = strings.TrimSpace(cause)
+	if health == HealthHealthy {
+		e.HealthError = ""
+	}
 	return r.Save(e)
+}
+
+// MarkSuspect records the weaker signal a consumer failure leaves on an endpoint
+// whose own probe has not failed. A failed endpoint stays failed: the failure is
+// the stronger, more useful truth.
+func (r *Reader) MarkSuspect(id, cause string) error {
+	e, ok := r.Find(id)
+	if !ok || e.Health == HealthFailed {
+		return nil
+	}
+	e.Health = HealthSuspect
+	e.HealthError = strings.TrimSpace(cause)
+	return r.Save(e)
+}
+
+// Probe calls the endpoint's model list and records healthy or failed with the
+// cause. It distinguishes an HTTP status answer, a connection failure, and a
+// timeout so the operator sees which one happened.
+func (r *Reader) Probe(ctx context.Context, id string) (string, string) {
+	health, cause := r.probeModelList(ctx, id)
+	return r.recordProbeResult(id, health, cause)
+}
+
+// ProbeSelections probes the endpoint model list and every capability whose
+// selection points at the endpoint. It stops at the first failure so a later
+// passing probe cannot clear an earlier failure, and it records healthy only
+// after every probe passes.
+func (r *Reader) ProbeSelections(ctx context.Context, id string) (string, string) {
+	health, cause := r.probeModelList(ctx, id)
+	if health == HealthFailed {
+		return r.recordProbeFailure(id, cause)
+	}
+	if health != HealthHealthy {
+		return health, cause
+	}
+	sels, err := r.Selections()
+	if err != nil {
+		return r.Health(id)
+	}
+	for _, capability := range Capabilities {
+		sel, ok := sels[capability]
+		if !ok || sel.EndpointID != id {
+			continue
+		}
+		health, cause = r.probeCapability(ctx, id, capability, sel.Model)
+		if health == HealthFailed {
+			return r.recordProbeFailure(id, cause)
+		}
+		if health != HealthHealthy {
+			return health, cause
+		}
+	}
+	_ = r.SetHealth(id, HealthHealthy, "")
+	return HealthHealthy, ""
+}
+
+// ProbeCapability probes the route one capability dials with its selected model,
+// so a server that answers /models while failing /embeddings is still recorded
+// failed. Capabilities without a cheap capability probe fall back to the
+// model-list probe.
+func (r *Reader) ProbeCapability(ctx context.Context, id, capability, model string) (string, string) {
+	health, cause := r.probeCapability(ctx, id, capability, model)
+	return r.recordProbeResult(id, health, cause)
+}
+
+func (r *Reader) probeModelList(ctx context.Context, id string) (string, string) {
+	e, ok := r.Find(id)
+	if !ok {
+		return "", ""
+	}
+	ep, err := inference.ParseEndpoint(e.BaseURL)
+	if err != nil {
+		return HealthFailed, "invalid endpoint: " + err.Error()
+	}
+	return r.probeRequest(ctx, id, http.MethodGet, ep.ModelsURL(), nil, "")
+}
+
+func (r *Reader) probeCapability(ctx context.Context, id, capability, model string) (string, string) {
+	if capability != ContractEmbeddings {
+		return r.probeModelList(ctx, id)
+	}
+	e, ok := r.Find(id)
+	if !ok {
+		return "", ""
+	}
+	ep, err := inference.ParseEndpoint(e.BaseURL)
+	if err != nil {
+		return HealthFailed, "invalid endpoint: " + err.Error()
+	}
+	payload := map[string]any{"input": "health check"}
+	if m := strings.TrimSpace(model); m != "" {
+		payload["model"] = m
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return HealthFailed, "invalid probe request: " + err.Error()
+	}
+	return r.probeRequest(ctx, id, http.MethodPost, ep.String()+"/embeddings", body, "application/json")
+}
+
+// probeRequest performs one bounded health probe without recording the result.
+// A multi-probe sequence records healthy only after its final probe passes.
+func (r *Reader) probeRequest(ctx context.Context, id, method, rawURL string, body []byte, contentType string) (string, string) {
+	probeCtx, cancel := context.WithTimeout(ctx, ProbeTimeout)
+	defer cancel()
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(probeCtx, method, rawURL, reader)
+	if err != nil {
+		return HealthFailed, "connection failure: " + err.Error()
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	req.Header.Set("Accept", "application/json")
+	if key := r.APIKey(id); key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return HealthUnknown, ""
+		}
+		return HealthFailed, probeErrorCause(probeCtx, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return HealthUnknown, ""
+		}
+		return HealthFailed, probeErrorCause(probeCtx, err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return HealthFailed, fmt.Sprintf("HTTP %s", resp.Status)
+	}
+	return HealthHealthy, ""
+}
+
+func (r *Reader) recordProbeResult(id, health, cause string) (string, string) {
+	if health == HealthFailed {
+		return r.recordProbeFailure(id, cause)
+	}
+	if health == HealthHealthy {
+		_ = r.SetHealth(id, HealthHealthy, "")
+	}
+	return health, cause
+}
+
+func (r *Reader) recordProbeFailure(id, cause string) (string, string) {
+	_ = r.SetHealth(id, HealthFailed, cause)
+	return HealthFailed, cause
+}
+
+// probeErrorCause names a transport failure as a timeout or a connection failure
+// instead of leaving the raw driver sentence to explain itself.
+func probeErrorCause(ctx context.Context, err error) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return "timeout: " + err.Error()
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "timeout: " + err.Error()
+	}
+	return "connection failure: " + err.Error()
 }
 
 // Save upserts one endpoint. The id is the caller's: a stable id is what lets a

@@ -10,8 +10,10 @@
 package appclient
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"net"
 	"time"
 )
 
@@ -59,6 +61,19 @@ func (e *HTTPError) Error() string {
 		return fmt.Sprintf("%s%s %s → transport error (%s): %s", prefix, e.Method, e.URL, attempt, string(e.Body))
 	}
 	return fmt.Sprintf("%s%s %s → %d (%s): %s", prefix, e.Method, e.URL, e.Status, attempt, string(e.Body))
+}
+
+// transportErrorBody names a transport failure as a timeout or a connection
+// failure so a wait error tells the operator which one stopped the app.
+func transportErrorBody(err error) []byte {
+	if errors.Is(err, context.DeadlineExceeded) {
+		return []byte("timeout: " + err.Error())
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return []byte("timeout: " + err.Error())
+	}
+	return []byte("connection failure: " + err.Error())
 }
 
 // IsTransient reports whether the status is in the retried set. A transport

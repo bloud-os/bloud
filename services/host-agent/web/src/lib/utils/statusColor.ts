@@ -21,11 +21,10 @@ const DEFAULT_COLOR = 'var(--color-text-secondary)';
 const STATUS_COLORS: Record<string, string> = {
 	running: 'var(--color-success)',
 	active: 'var(--color-success)',
-	// A node the engine never reconciles: an external provider, the public
-	// address, or a catalog entry with no install. It is settled, so it reads
-	// settled. The hollow ring these used to draw looked like a state that went
-	// missing, and every reader stopped to look for the state that was never there.
-	external: 'var(--color-success)',
+	// An external service node carries its own health signal, so "external"
+	// itself is not settled success. A node with no health signal falls back to
+	// neutral gray rather than claiming a liveness nobody checked.
+	healthy: 'var(--color-success)',
 	catalog: 'var(--color-success)',
 	error: 'var(--color-error)',
 	failed: 'var(--color-error)',
@@ -33,6 +32,7 @@ const STATUS_COLORS: Record<string, string> = {
 	dead: 'var(--color-error)',
 	healthcheck: 'var(--color-warning)',
 	starting: 'var(--color-warning)',
+	suspect: 'var(--color-warning)',
 	prestart: 'var(--color-info)',
 	poststart: 'var(--color-info)',
 	configuring: 'var(--color-info)',

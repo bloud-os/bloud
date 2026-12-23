@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -197,7 +198,9 @@ func (m *aiSettingsModule) UpdateEndpointHandler() http.HandlerFunc {
 			// The list is dropped on a redial rather than kept: a list from the
 			// address the operator just replaced is not a stale guess at the new
 			// one, it is a different server's answer.
-			Models: keepOrClear(existing.Models, redial),
+			Models:      keepOrClear(existing.Models, redial),
+			Health:      existing.Health,
+			HealthError: existing.HealthError,
 		}); err != nil {
 			m.logger.Error("failed to store an AI endpoint", "error", err)
 			if req.APIKey != nil {
@@ -275,6 +278,7 @@ func (m *aiSettingsModule) SetCapabilityHandler() http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
+		previous := m.ai.Selection(capability)
 		sel := endpoints.Selection{EndpointID: strings.TrimSpace(req.EndpointID), Model: strings.TrimSpace(req.Model)}
 		if sel.Configured() {
 			if _, found := m.ai.Find(sel.EndpointID); !found {
@@ -286,6 +290,13 @@ func (m *aiSettingsModule) SetCapabilityHandler() http.HandlerFunc {
 			m.logger.Error("failed to store an AI capability selection", "capability", capability, "error", err)
 			respondError(w, http.StatusInternalServerError, "could not store the AI capability")
 			return
+		}
+		probeCtx := context.WithoutCancel(r.Context())
+		if sel.Configured() {
+			m.ai.ProbeSelections(probeCtx, sel.EndpointID)
+		}
+		if previous.Configured() && previous.EndpointID != sel.EndpointID {
+			m.ai.ProbeSelections(probeCtx, previous.EndpointID)
 		}
 		requestConvergence(m.orch)
 		respondJSON(w, http.StatusOK, map[string]any{"endpointId": sel.EndpointID, "model": sel.Model})

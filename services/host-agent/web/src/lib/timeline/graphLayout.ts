@@ -250,6 +250,7 @@ function makeDataFor(graph: DeveloperGraph): DataFor {
 		hasIncoming: targets.has(n.id),
 		phase: n.phase ?? '',
 		reason: n.reason ?? '',
+		health: n.health ?? '',
 		inFlight: n.inFlight === true,
 		resyncRestarts: resync.get(n.id) ?? 0
 	});

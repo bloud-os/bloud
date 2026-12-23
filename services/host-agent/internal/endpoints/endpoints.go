@@ -68,6 +68,24 @@ const ValueModels = "models"
 // shows a reason instead of an empty list that reads as a page still loading.
 const ValueModelsError = "modelsError"
 
+// Endpoint health states. A failed endpoint answers an error or does not answer
+// at all. A suspect endpoint answered a probe, but a consumer that depends on it
+// failed anyway, so the graph carries the weaker signal until the next good probe.
+const (
+	HealthUnknown = ""
+	HealthHealthy = "healthy"
+	HealthFailed  = "failed"
+	HealthSuspect = "suspect"
+)
+
+// ValueHealth and ValueHealthError hold the endpoint's last health signal and
+// the reason for a failure or suspect state. Both live in the record's values
+// so every reader of the pool sees the same health without a shared process map.
+const (
+	ValueHealth      = "health"
+	ValueHealthError = "healthError"
+)
+
 // valuesNamespace is the values column's namespace for endpoint records. That
 // column is keyed by contract, and an endpoint belongs to none of them.
 const valuesNamespace = "endpoint"
@@ -82,6 +100,11 @@ type Endpoint struct {
 	Models  []string `json:"models,omitempty"`
 	// ModelsError is why the last discovery failed, empty when it succeeded.
 	ModelsError string `json:"modelsError,omitempty"`
+	// Health is the last health signal for this endpoint: healthy, failed, or
+	// suspect. Unknown means no probe has run yet.
+	Health string `json:"health,omitempty"`
+	// HealthError carries the cause behind a failed or suspect health signal.
+	HealthError string `json:"healthError,omitempty"`
 }
 
 // Selection is what one capability points at: a pool endpoint, and the model to
@@ -112,6 +135,8 @@ func FromExternal(app *store.ExternalApp) (Endpoint, bool) {
 		BaseURL:     app.URL,
 		Models:      splitModels(app.Value(valuesNamespace, ValueModels)),
 		ModelsError: app.Value(valuesNamespace, ValueModelsError),
+		Health:      app.Value(valuesNamespace, ValueHealth),
+		HealthError: app.Value(valuesNamespace, ValueHealthError),
 	}, true
 }
 
@@ -125,6 +150,12 @@ func ToExternal(e Endpoint) *store.ExternalApp {
 	}
 	if e.ModelsError != "" {
 		fields[ValueModelsError] = e.ModelsError
+	}
+	if e.Health != "" {
+		fields[ValueHealth] = e.Health
+	}
+	if e.HealthError != "" {
+		fields[ValueHealthError] = e.HealthError
 	}
 	encoded := "{}"
 	if len(fields) > 0 {
