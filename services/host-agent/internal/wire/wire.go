@@ -145,6 +145,13 @@ type Input struct {
 	// substitutes orchestrator.DefaultSelfHealInterval. A negative value
 	// disables the periodic pass entirely.
 	ReconcileInterval time.Duration
+
+	// ImageGCGrace is how long an image must have been an undeclared removal
+	// candidate before the image collector removes it
+	// (BLOUD_IMAGE_GC_GRACE). The orchestrator owns the semantics: zero means
+	// "not configured" and applies orchestrator.DefaultImageGCGrace, a
+	// negative value disables the collector entirely.
+	ImageGCGrace time.Duration
 }
 
 // Output is what Build hands back.
@@ -258,6 +265,7 @@ func buildOrchestratorConfig(
 	return orchestrator.OrchestratorConfig{
 		Tuning: orchestrator.TuningConfig{
 			SelfHealInterval: resolveSelfHealInterval(in.ReconcileInterval),
+			ImageGCGrace:     in.ImageGCGrace,
 			Events:           in.EventsBus,
 		},
 		Runtime: orchestrator.RuntimeConfig{

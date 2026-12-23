@@ -86,11 +86,17 @@ type EnsureResult struct {
 }
 
 // ContainerInfo is the runtime-neutral view of one container the orchestrator
-// needs to diff against the catalog: its name and its labels. The labels carry
-// the owner (AppLabel) and the spec revision (SpecRevisionLabel).
+// needs to diff against the catalog: its name, its labels, and the image it
+// was created from. The labels carry the owner (AppLabel) and the spec
+// revision (SpecRevisionLabel). The image fields are what an image garbage
+// collector checks before it considers an image for removal.
 type ContainerInfo struct {
 	Name   string
 	Labels map[string]string
+	// Image is the image reference the container was created with.
+	Image string
+	// ImageID is the full ID of that image.
+	ImageID string
 }
 
 // Runtime converges container desired state without exposing Podman-specific operations.
@@ -142,6 +148,31 @@ type PullProgressReporter interface {
 	SetPullProgressReporter(fn PullProgressFunc)
 }
 
+// ImageInfo is the runtime-neutral view of one local image the orchestrator
+// needs for the image garbage collector.
+type ImageInfo struct {
+	// ID is the full image ID.
+	ID string
+	// Tags are the repository tags the image carries. An image pinned to a
+	// digest carries the full reference as its tag; an image with no tag at
+	// all has an empty list.
+	Tags []string
+	// Digest is the image's own manifest digest, "sha256:...".
+	Digest string
+	// Size is the on-disk size in bytes.
+	Size int64
+}
+
+// ImageStore is implemented by runtimes that can list and remove local
+// images. It is an optional capability: the orchestrator type-asserts to it
+// so plain Runtime implementations need no changes. Removal never forces;
+// the runtime underneath refuses an image a container still uses, and that
+// refusal is the error the caller sees.
+type ImageStore interface {
+	ListImages(ctx context.Context) ([]ImageInfo, error)
+	RemoveImage(ctx context.Context, reference string) error
+}
+
 type podmanClient interface {
 	PullImage(ctx context.Context, image string) error
 	PullImageWithProgress(ctx context.Context, image string, onProgress func(podman.PullProgress)) error
@@ -155,6 +186,8 @@ type podmanClient interface {
 	RemoveNetwork(ctx context.Context, name string) error
 	Exec(ctx context.Context, containerName string, cmd []string) ([]byte, error)
 	RemoveHostPath(ctx context.Context, path string) error
+	ListImages(ctx context.Context) ([]podman.Image, error)
+	RemoveImage(ctx context.Context, reference string) error
 }
 
 // PodmanRuntime implements Runtime using the Podman API.
@@ -384,9 +417,27 @@ func (r *PodmanRuntime) ListContainers(ctx context.Context) ([]ContainerInfo, er
 		if len(c.Names) > 0 {
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
-		out = append(out, ContainerInfo{Name: name, Labels: c.Labels})
+		out = append(out, ContainerInfo{Name: name, Labels: c.Labels, Image: c.Image, ImageID: c.ImageID})
 	}
 	return out, nil
+}
+
+// ListImages returns every image in the local store.
+func (r *PodmanRuntime) ListImages(ctx context.Context) ([]ImageInfo, error) {
+	images, err := r.client.ListImages(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ImageInfo, 0, len(images))
+	for _, img := range images {
+		out = append(out, ImageInfo{ID: img.ID, Tags: img.RepoTags, Digest: img.Digest, Size: img.Size})
+	}
+	return out, nil
+}
+
+// RemoveImage deletes one image from the local store. It never forces.
+func (r *PodmanRuntime) RemoveImage(ctx context.Context, reference string) error {
+	return r.client.RemoveImage(ctx, reference)
 }
 
 // Revision returns the deterministic revision stored as SpecRevisionLabel on a

@@ -293,6 +293,12 @@ func (o *Orchestrator) convergeFromStores(ctx context.Context, pendingClearData 
 	// next pass still owes.
 	o.recordProvisionedAddress()
 
+	// Step 7: Image garbage collection, after the lifecycle drive has converged.
+	// The drive is what pulls the new image of a pin bump, so the drive is also
+	// what makes the old one undeclared; collecting before it would read a
+	// wanted set that is still moving. Best effort, never fails the pass.
+	o.runImageGC(ctx)
+
 	duration := time.Since(start)
 	o.logger.Info("convergence pass complete", "apps", len(apps), "duration", duration.String())
 }
