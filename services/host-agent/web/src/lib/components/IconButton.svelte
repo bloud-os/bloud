@@ -24,6 +24,7 @@
 </script>
 
 <button
+	type="button"
 	class="icon-btn {variant}"
 	class:with-label={label}
 	{onclick}

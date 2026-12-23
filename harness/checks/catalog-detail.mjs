@@ -85,6 +85,32 @@ export default async function ({ check, open, shot, note, page }) {
       'the installed detail says the app is installed',
     );
 
+    // The launch URL is shown and copied with the same control the chat answer
+    // uses: a keyboard-reachable button that names the copy and announces it.
+    const launch = page.locator('.launch-url');
+    const launchUrl = (await launch.locator('code').textContent())?.trim() ?? '';
+    check.ok(launchUrl.startsWith('http'), 'the installed detail shows the launch URL', launchUrl);
+    const copyLaunch = launch.getByRole('button', { name: 'Copy launch URL' });
+    check.ok((await copyLaunch.count()) === 1, 'the launch URL has a copy control');
+    await copyLaunch.focus();
+    check.ok(
+      await copyLaunch.evaluate((el) => el === document.activeElement),
+      'the launch URL copy takes keyboard focus',
+    );
+    await page
+      .context()
+      .grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(page.url()).origin });
+    await copyLaunch.click();
+    check.ok(
+      await launch.locator('[role="status"]').isVisible(),
+      'the launch URL copy announces success',
+    );
+    check.eq(
+      await page.evaluate(() => navigator.clipboard.readText()),
+      launchUrl,
+      'the launch URL copy writes the shown address',
+    );
+
     await page.locator('.detail-footer button', { hasText: 'Uninstall' }).click();
     // The title carries the catalog id, which is not always the display name
     // case for case, so the compare ignores case.

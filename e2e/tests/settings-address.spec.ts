@@ -71,14 +71,38 @@ test.describe('address round trip (Settings -> Address)', () => {
     const address = settings.address;
     await expect(address.root).toBeVisible({ timeout: 15_000 });
 
-    // One input and one save button: no host list, no primary radio, no scheme
-    // select, and no read-only alias line. The setting is a single URL, and
-    // the built-in local aliases are not surfaced as anything to look at or
-    // touch. Their reachability is covered by the hostset unit tests, which
-    // assert AllBaseURLs still registers localhost and bloud.local.
+    // One input, one copy control, and one save button: no host list, no
+    // primary radio, no scheme select, and no read-only alias line. The setting
+    // is a single URL, and the built-in local aliases are not surfaced as
+    // anything to look at or touch. Their reachability is covered by the
+    // hostset unit tests, which assert AllBaseURLs still registers localhost
+    // and bloud.local.
     await expect(address.root.locator('input')).toHaveCount(1);
     await expect(address.root.locator('select')).toHaveCount(0);
-    await expect(address.root.locator('button')).toHaveCount(1);
+    await expect(address.root.locator('button')).toHaveCount(2);
+  });
+
+  test('copying the address writes the shown value and announces it', async ({
+    authenticatedPage: page,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+    const settings = new SettingsPage(page);
+    await settings.open();
+
+    await expect(settings.addressInput).toBeVisible({ timeout: 15_000 });
+    const shown = await settings.addressInput.inputValue();
+    const copy = settings.address.root.getByRole('button', { name: 'Copy address' });
+    await expect(copy).toBeVisible();
+
+    await copy.focus();
+    await expect(copy).toBeFocused();
+    await copy.click();
+
+    await expect(settings.address.root.getByRole('status')).toHaveText(
+      'Public address copied to the clipboard.'
+    );
+    await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(shown);
   });
 
   test('the save button is disabled until the field actually changes', async ({
