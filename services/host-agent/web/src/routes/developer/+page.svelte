@@ -1,6 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
-	import { onMount } from 'svelte';
+	import { onMount, tick } from 'svelte';
 	import {
 		Background,
 		Controls,
@@ -96,6 +96,23 @@
 	const admin = select(isAdmin);
 
 	let terminalOpen = $state(false);
+	let toggleEl: HTMLButtonElement | null = $state(null);
+	let drawerEl: HTMLElement | null = $state(null);
+
+	// The drawer owns the keyboard the way the navigation drawer does: it takes
+	// focus when it opens, Escape closes it, and the focus goes back to the
+	// trigger that opened it, not to whatever the drawer covered.
+	$effect(() => {
+		if (!terminalOpen) return;
+		tick().then(() => drawerEl?.focus());
+		const closeOnEscape = (event: KeyboardEvent) => {
+			if (event.key !== 'Escape') return;
+			terminalOpen = false;
+			toggleEl?.focus();
+		};
+		window.addEventListener('keydown', closeOnEscape);
+		return () => window.removeEventListener('keydown', closeOnEscape);
+	});
 
 	const appsWithContainers = $derived.by(() => {
 		const graph = payload;
@@ -160,14 +177,20 @@
 	{/if}
 
 	{#if admin.current}
-		<button class="terminal-toggle" type="button" onclick={() => (terminalOpen = !terminalOpen)}>
+		<button
+			class="terminal-toggle"
+			type="button"
+			bind:this={toggleEl}
+			onclick={() => (terminalOpen = !terminalOpen)}
+		>
 			{terminalOpen ? 'Close terminal' : 'Terminal'}
 		</button>
 
 		{#if terminalOpen}
 			<!-- The drawer is an overlay: the graph stays mounted underneath, so the
-			     panel never removes the diagram it sits next to. -->
-			<aside class="terminal-drawer" aria-label="App terminal">
+			     panel never removes the diagram it sits next to. It takes focus on
+			     open so a keyboard user lands in the panel they just asked for. -->
+			<aside class="terminal-drawer" aria-label="App terminal" tabindex="-1" bind:this={drawerEl}>
 				<AppTerminal apps={appsWithContainers} />
 			</aside>
 		{/if}
@@ -176,9 +199,17 @@
 
 <style>
 	.graph-container {
-		height: 100vh;
+		height: 100dvh;
 		position: relative;
 		overflow: hidden;
+	}
+
+	@media (max-width: 768px) {
+		/* Clear the fixed mobile bar, the same allowance the layout makes. Without
+		   it the zoom controls and the terminal drawer sit 56px below the fold. */
+		.graph-container {
+			height: calc(100dvh - 56px);
+		}
 	}
 
 	.graph-container :global(.svelte-flow__attribution) {
