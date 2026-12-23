@@ -274,3 +274,58 @@ func TestLatestVersion_MatchesLedgerTop(t *testing.T) {
 			LatestVersion(), len(Migrations))
 	}
 }
+
+// TestMigrate_AppsConfigColumn covers migration 16: an apps table from
+// before the config column gains it with the '{}' default, an existing row
+// comes back with '{}' rather than NULL, and a second run is a no-op.
+func TestMigrate_AppsConfigColumn(t *testing.T) {
+	db := openRawDB(t)
+
+	// A pre-config apps table: no config column.
+	if _, err := db.Exec(`CREATE TABLE apps (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		catalog_id TEXT NOT NULL UNIQUE,
+		display_name TEXT NOT NULL,
+		version TEXT DEFAULT '',
+		status TEXT NOT NULL DEFAULT 'stopped',
+		port INTEGER,
+		is_system INTEGER NOT NULL DEFAULT 0,
+		integration_config TEXT DEFAULT '{}',
+		installed_at TEXT,
+		updated_at TEXT
+	)`); err != nil {
+		t.Fatalf("create legacy apps: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO apps (catalog_id, display_name) VALUES ('radarr', 'Radarr')`); err != nil {
+		t.Fatalf("seed app: %v", err)
+	}
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	has, err := columnExists(db, "apps", "config")
+	if err != nil {
+		t.Fatalf("columnExists apps.config: %v", err)
+	}
+	if !has {
+		t.Fatal("apps.config missing after migration")
+	}
+
+	var config string
+	if err := db.QueryRow(`SELECT config FROM apps WHERE catalog_id = 'radarr'`).Scan(&config); err != nil {
+		t.Fatalf("read config: %v", err)
+	}
+	if config != "{}" {
+		t.Errorf("existing row config = %q, want {}", config)
+	}
+
+	// Idempotent: a second run changes nothing and stamps no duplicate.
+	before := ledgerRowCount(t, db)
+	if err := Migrate(db); err != nil {
+		t.Fatalf("second Migrate: %v", err)
+	}
+	if after := ledgerRowCount(t, db); after != before {
+		t.Errorf("ledger rows = %d after rerun, want %d (no duplicate stamps)", after, before)
+	}
+}

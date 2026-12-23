@@ -192,3 +192,113 @@ func findContainerByName(t *testing.T, app *App, name string) ContainerDef {
 	t.Fatalf("app %q has no container %q", app.CatalogID, name)
 	return ContainerDef{}
 }
+
+// TestValidateApp_ConfigBlock covers the `config:` block: the valid shape
+// loads with every declaration intact, and each rule the loader states fails
+// the load with a message that names the field.
+func TestValidateApp_ConfigBlock(t *testing.T) {
+	const valid = `name: sso-app
+displayName: SSO App
+description: An app
+category: productivity
+config:
+  mode:
+    type: string
+    default: fast
+    enum: [fast, slow]
+    description: The sync mode.
+  interval:
+    type: int
+    default: 60
+  debug:
+    type: bool
+  label:
+    type: string
+`
+
+	dir := writeMetadataApp(t, valid)
+	apps, err := NewLoader(dir).LoadAll()
+	require.NoError(t, err)
+	app := apps["sso-app"]
+	require.Len(t, app.Config, 4)
+	assert.Equal(t, "string", app.Config["mode"].Type)
+	assert.Equal(t, "fast", app.Config["mode"].Default)
+	assert.Equal(t, []string{"fast", "slow"}, app.Config["mode"].Enum)
+	assert.Equal(t, "The sync mode.", app.Config["mode"].Description)
+	assert.Equal(t, 60, app.Config["interval"].Default)
+	assert.Equal(t, "bool", app.Config["debug"].Type)
+	// A missing default is allowed and stays nil: the zero value stands.
+	assert.Nil(t, app.Config["label"].Default)
+
+	cases := []struct {
+		name    string
+		config  string
+		wantErr string
+	}{
+		{
+			name:    "unknown type",
+			config:  "config:\n  mode:\n    type: float\n",
+			wantErr: `config.mode.type must be one of "bool", "string", "int"`,
+		},
+		{
+			name:    "default type mismatch",
+			config:  "config:\n  interval:\n    type: int\n    default: soon\n",
+			wantErr: "config.interval.default soon does not match type \"int\"",
+		},
+		{
+			name:    "enum on int",
+			config:  "config:\n  interval:\n    type: int\n    enum: [1, 2]\n",
+			wantErr: `config.interval.enum is allowed only on type "string"`,
+		},
+		{
+			name:    "default outside enum",
+			config:  "config:\n  mode:\n    type: string\n    default: medium\n    enum: [fast, slow]\n",
+			wantErr: "config.mode.default medium is not one of the enum values",
+		},
+		{
+			name:    "enum duplicate",
+			config:  "config:\n  mode:\n    type: string\n    enum: [fast, fast]\n",
+			wantErr: "config.mode.enum lists a value twice",
+		},
+		{
+			name:    "enum duplicate apart",
+			config:  "config:\n  mode:\n    type: string\n    enum: [fast, slow, fast]\n",
+			wantErr: "config.mode.enum lists a value twice",
+		},
+		{
+			name:    "unknown field key",
+			config:  "config:\n  mode:\n    type: string\n    deafult: fast\n",
+			wantErr: `config field definition has unknown key "deafult"`,
+		},
+		{
+			name:    "field name with a space",
+			config:  "config:\n  sync mode:\n    type: string\n",
+			wantErr: "config field name \"sync mode\" must contain only letters, digits, and underscores",
+		},
+		{
+			name:    "empty field name",
+			config:  "config:\n  \"\":\n    type: string\n",
+			wantErr: "config entries need a name",
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := writeMetadataApp(t, "name: sso-app\ndisplayName: SSO App\ndescription: An app\ncategory: productivity\n"+tc.config)
+			_, err := NewLoader(dir).LoadAll()
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), tc.wantErr)
+		})
+	}
+}
+
+// TestConfigFieldHelperBranches covers the helper branches the loader
+// cannot reach: an empty name inside isConfigFieldName, and the int64 and
+// unknown-type branches of configDefaultMatchesType.
+func TestConfigFieldHelperBranches(t *testing.T) {
+	assert.False(t, isConfigFieldName(""))
+	assert.True(t, isConfigFieldName("a_1"))
+	assert.True(t, configDefaultMatchesType(ConfigField{Type: "int", Default: int64(7)}))
+	assert.False(t, configDefaultMatchesType(ConfigField{Type: "int", Default: "7"}))
+	assert.False(t, configDefaultMatchesType(ConfigField{Type: "float", Default: 1.5}))
+}

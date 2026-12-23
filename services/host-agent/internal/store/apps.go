@@ -27,9 +27,13 @@ type InstalledApp struct {
 	IntegrationConfig map[string]string `json:"integration_config,omitempty"`
 	// ClearData is the operator's data-reclamation choice for an in-flight
 	// uninstall. It lives on the row so a deferred retry makes the same choice.
-	ClearData   bool      `json:"clear_data,omitempty"`
-	InstalledAt time.Time `json:"installed_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	ClearData bool `json:"clear_data,omitempty"`
+	// Config holds the operator's values for the app's declared `config:`
+	// block. An app with no declared config keeps the empty map the store
+	// defaults to; it is never nil on a scanned row.
+	Config      map[string]any `json:"config,omitempty"`
+	InstalledAt time.Time      `json:"installed_at"`
+	UpdatedAt   time.Time      `json:"updated_at"`
 }
 
 // AppStore manages installed apps in the database
@@ -149,8 +153,8 @@ func (s *AppStore) Install(catalogID, displayName, version string, integrationCo
 	}
 
 	_, err = s.db.Exec(`
-		INSERT INTO apps (catalog_id, display_name, version, status, port, is_system, integration_config)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO apps (catalog_id, display_name, version, status, port, is_system, integration_config, config)
+		VALUES (?, ?, ?, ?, ?, ?, ?, '{}')
 		ON CONFLICT(catalog_id) DO UPDATE SET
 			display_name = excluded.display_name,
 			version = excluded.version,
@@ -215,8 +219,8 @@ func (s *AppStore) UpdateStatus(catalogID string, status AppStatus) error {
 // This is idempotent - it creates or updates the app entry
 func (s *AppStore) EnsureSystemApp(catalogID, displayName string, port int) error {
 	_, err := s.db.Exec(`
-		INSERT INTO apps (catalog_id, display_name, version, status, port, is_system, integration_config)
-		VALUES (?, ?, '', 'running', ?, 1, '{}')
+		INSERT INTO apps (catalog_id, display_name, version, status, port, is_system, integration_config, config)
+		VALUES (?, ?, '', 'running', ?, 1, '{}', '{}')
 		ON CONFLICT(catalog_id) DO UPDATE SET
 			display_name = excluded.display_name,
 			status = 'running',
@@ -313,6 +317,66 @@ func (s *AppStore) UpdateIntegrationConfig(catalogID string, config map[string]s
 	return nil
 }
 
+// SetAppConfig stores the operator's values for one app's declared config
+// block. The values are stored as one JSON document; the orchestrator merges
+// them with the catalog defaults on every pass.
+func (s *AppStore) SetAppConfig(catalogID string, values map[string]any) error {
+	if values == nil {
+		values = map[string]any{}
+	}
+	configJSON, err := json.Marshal(values)
+	if err != nil {
+		return fmt.Errorf("failed to marshal app config: %w", err)
+	}
+
+	result, err := s.db.Exec(`
+		UPDATE apps SET config = ?, updated_at = datetime('now')
+		WHERE catalog_id = ?
+	`, string(configJSON), catalogID)
+	if err != nil {
+		return fmt.Errorf("failed to update app config: %w", err)
+	}
+
+	rows, _ := result.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("app not found: %s", catalogID)
+	}
+
+	return nil
+}
+
+// GetAppConfig returns the stored operator values for one app's config
+// block. An app that has never had a value stored returns the empty map,
+// which is the same answer an app with no declared config gives.
+func (s *AppStore) GetAppConfig(catalogID string) (map[string]any, error) {
+	var configJSON sql.NullString
+	err := s.db.QueryRow(`SELECT config FROM apps WHERE catalog_id = ?`, catalogID).Scan(&configJSON)
+	if errors.Is(err, sql.ErrNoRows) {
+		return map[string]any{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to get app config: %w", err)
+	}
+	return unmarshalAppConfig(configJSON)
+}
+
+// unmarshalAppConfig folds one stored config document into a map. A missing
+// or empty value is the empty map: every reader treats "no stored value" and
+// "empty stored value" the same way.
+func unmarshalAppConfig(configJSON sql.NullString) (map[string]any, error) {
+	values := map[string]any{}
+	if !configJSON.Valid || configJSON.String == "" {
+		return values, nil
+	}
+	if err := json.Unmarshal([]byte(configJSON.String), &values); err != nil {
+		return nil, fmt.Errorf("failed to unmarshal app config: %w", err)
+	}
+	if values == nil {
+		values = map[string]any{}
+	}
+	return values, nil
+}
+
 // Uninstall removes an app from the database
 func (s *AppStore) Uninstall(catalogID string) error {
 	result, err := s.db.Exec("DELETE FROM apps WHERE catalog_id = ?", catalogID)
@@ -356,7 +420,7 @@ func parseSQLiteTime(s string) time.Time {
 // appSelectColumns is the one column list every full-app reader selects.
 // Its order is the order scanAppColumns scans, so a schema change touches
 // one constant and one Scan list.
-const appSelectColumns = `id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, clear_data, installed_at, updated_at`
+const appSelectColumns = `id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, clear_data, config, installed_at, updated_at`
 
 func (s *AppStore) scanApp(rows *sql.Rows) (*InstalledApp, error) {
 	app, err := s.scanAppColumns(rows.Scan)
@@ -384,6 +448,7 @@ func (s *AppStore) scanAppColumns(scan func(dest ...any) error) (*InstalledApp, 
 	var app InstalledApp
 	var port sql.NullInt64
 	var configJSON sql.NullString
+	var appConfigJSON sql.NullString
 	var installedAt, updatedAt string
 
 	err := scan(
@@ -397,6 +462,7 @@ func (s *AppStore) scanAppColumns(scan func(dest ...any) error) (*InstalledApp, 
 		&app.IsSystem,
 		&configJSON,
 		&app.ClearData,
+		&appConfigJSON,
 		&installedAt,
 		&updatedAt,
 	)
@@ -415,6 +481,11 @@ func (s *AppStore) scanAppColumns(scan func(dest ...any) error) (*InstalledApp, 
 		if err := json.Unmarshal([]byte(configJSON.String), &app.IntegrationConfig); err != nil {
 			return nil, fmt.Errorf("failed to unmarshal integration config: %w", err)
 		}
+	}
+
+	app.Config, err = unmarshalAppConfig(appConfigJSON)
+	if err != nil {
+		return nil, err
 	}
 
 	return &app, nil
