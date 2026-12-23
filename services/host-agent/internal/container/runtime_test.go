@@ -25,7 +25,9 @@ type fakePodmanClient struct {
 	removed  []string
 	// removeForce records the force flag of each remove, in order with removed.
 	removeForce []bool
-	networks    []string
+	// removeVolumes records the volumes flag of each remove, in order with removed.
+	removeVolumes []bool
+	networks      []string
 	// networksRemoved records each RemoveNetwork call, in order, and
 	// removeNetworkErr makes every network removal fail, so a test can pin
 	// that the error reaches the caller unchanged.
@@ -93,10 +95,11 @@ func (f *fakePodmanClient) StopContainer(_ context.Context, name string, timeout
 	return f.stopErr
 }
 
-func (f *fakePodmanClient) RemoveContainer(_ context.Context, name string, force bool) error {
+func (f *fakePodmanClient) RemoveContainer(_ context.Context, name string, force bool, volumes bool) error {
 	f.record("remove")
 	f.removed = append(f.removed, name)
 	f.removeForce = append(f.removeForce, force)
+	f.removeVolumes = append(f.removeVolumes, volumes)
 	f.current = nil
 	return nil
 }
@@ -532,6 +535,57 @@ func TestPodmanRuntimeRemoveStopsBeforeRemoving(t *testing.T) {
 	assert.Equal(t, []string{"stop:0", "remove"}, client.events)
 	require.Len(t, client.removeForce, 1)
 	assert.False(t, client.removeForce[0], "a graceful stop earns a non-forced remove")
+}
+
+// TestPodmanRuntimeRemoveRemovesAnonymousVolumes pins the contract of Issue #132:
+// a managed removal asks podman to take the container's anonymous volumes with
+// it, on both the graceful and the forced path. Named volumes and bind mounts
+// are outside the volumes flag, so declared app data is untouched.
+func TestPodmanRuntimeRemoveRemovesAnonymousVolumes(t *testing.T) {
+	client := &fakePodmanClient{current: &podman.ContainerDetails{
+		Name: "apps-tuwunel", State: "running", Labels: map[string]string{ManagedLabel: "true"},
+	}}
+	runtime := newPodmanRuntime(client)
+
+	require.NoError(t, runtime.Remove(context.Background(), "apps-tuwunel"))
+	require.Len(t, client.removeVolumes, 1)
+	assert.True(t, client.removeVolumes[0], "a managed removal must reclaim its anonymous volumes")
+}
+
+// TestPodmanRuntimeRemoveForcedAlsoRemovesAnonymousVolumes keeps the forced
+// path honest: a container that will not stop is still a managed removal, so it
+// still reclaims its anonymous volumes.
+func TestPodmanRuntimeRemoveForcedAlsoRemovesAnonymousVolumes(t *testing.T) {
+	client := &fakePodmanClient{
+		current: &podman.ContainerDetails{
+			Name: "apps-tuwunel", State: "running", Labels: map[string]string{ManagedLabel: "true"},
+		},
+		stopErr: errors.New("stop refused"),
+	}
+	runtime := newPodmanRuntime(client)
+
+	require.NoError(t, runtime.Remove(context.Background(), "apps-tuwunel"))
+	require.Len(t, client.removeVolumes, 1)
+	assert.True(t, client.removeVolumes[0])
+}
+
+// TestPodmanRuntimeEnsureRemovesAnonymousVolumesOnRecreate pins the recreate
+// path: a replaced container takes its anonymous volumes with it, so a spec
+// change does not leave an orphan volume behind.
+func TestPodmanRuntimeEnsureRemovesAnonymousVolumesOnRecreate(t *testing.T) {
+	client := &fakePodmanClient{}
+	runtime := newPodmanRuntime(client)
+	spec := Spec{Name: "apps-tuwunel", Image: "img"}
+	_, err := runtime.Ensure(context.Background(), spec)
+	require.NoError(t, err)
+
+	changed := spec
+	changed.Image = "img:2"
+	_, err = runtime.Ensure(context.Background(), changed)
+	require.NoError(t, err)
+
+	require.Len(t, client.removeVolumes, 1)
+	assert.True(t, client.removeVolumes[0], "a recreated container must not orphan its anonymous volumes")
 }
 
 func TestPodmanRuntimeRemoveForcesWhenTheStopFails(t *testing.T) {

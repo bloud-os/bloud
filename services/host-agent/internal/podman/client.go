@@ -325,10 +325,18 @@ func (c *Client) StopContainer(ctx context.Context, nameOrID string, timeout int
 	return nil
 }
 
-func (c *Client) RemoveContainer(ctx context.Context, nameOrID string, force bool) error {
+// RemoveContainer removes a container. force sends SIGKILL with no grace.
+// volumes asks podman to remove the container's anonymous volumes with it
+// (podman-rm(1) -v). The flag touches anonymous volumes only: named volumes
+// and bind mounts are never removed by it, so app data on them survives, and
+// a volume a running container uses is never touched.
+func (c *Client) RemoveContainer(ctx context.Context, nameOrID string, force bool, volumes bool) error {
 	params := url.Values{}
 	if force {
 		params.Set("force", "true")
+	}
+	if volumes {
+		params.Set("volumes", "true")
 	}
 
 	path := fmt.Sprintf("/libpod/containers/%s", url.PathEscape(nameOrID))
