@@ -25,7 +25,6 @@ type OutpostPaginatedResponse struct {
 
 // AddProviderToEmbeddedOutpost adds a proxy provider to the embedded outpost
 func (c *Client) AddProviderToEmbeddedOutpost(ctx context.Context, providerName string) error {
-	// Find the proxy provider ID
 	providerID, err := c.findProviderID(ctx, "proxy", providerName)
 	if err != nil {
 		return fmt.Errorf("finding provider: %w", err)
@@ -33,8 +32,12 @@ func (c *Client) AddProviderToEmbeddedOutpost(ctx context.Context, providerName 
 	if providerID == 0 {
 		return fmt.Errorf("provider %s not found", providerName)
 	}
+	return c.addProviderToEmbeddedOutpost(ctx, providerID)
+}
 
-	// Find the embedded outpost
+// addProviderToEmbeddedOutpost adds a proxy provider whose ID the caller already
+// resolved, so a caller that just created or found the provider pays no second lookup.
+func (c *Client) addProviderToEmbeddedOutpost(ctx context.Context, providerID int) error {
 	outpost, err := c.findEmbeddedOutpost(ctx)
 	if err != nil {
 		return fmt.Errorf("finding embedded outpost: %w", err)
@@ -43,14 +46,12 @@ func (c *Client) AddProviderToEmbeddedOutpost(ctx context.Context, providerName 
 		return fmt.Errorf("embedded outpost not found")
 	}
 
-	// Check if provider is already in outpost
 	for _, pid := range outpost.Providers {
 		if pid == providerID {
 			return nil // Already added
 		}
 	}
 
-	// Add the provider to the outpost
 	outpost.Providers = append(outpost.Providers, providerID)
 	return c.updateOutpostProviders(ctx, outpost.PK, outpost.Providers)
 }

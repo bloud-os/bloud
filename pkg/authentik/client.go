@@ -4,7 +4,6 @@ package authentik
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -113,20 +112,6 @@ func (c *Client) IsAvailable(ctx context.Context) bool {
 	}
 	_, err := c.cl.GET("/api/v3/core/applications/").Do(ctx)
 	return err == nil
-}
-
-// createBloudApplication creates the Authentik application for Bloud
-func (c *Client) createBloudApplication(ctx context.Context, providerID int) error {
-	payload := map[string]any{
-		"name":               bloudAppName,
-		"slug":               bloudAppSlug,
-		"provider":           providerID,
-		"policy_engine_mode": "any",
-	}
-	if err := c.cl.POST("/api/v3/core/applications/").JSON(payload).OK(http.StatusCreated).Exec(ctx); err != nil {
-		return fmt.Errorf("creating application: %w", err)
-	}
-	return nil
 }
 
 // sleepCtx sleeps for d unless ctx is done first; returns the ctx error when

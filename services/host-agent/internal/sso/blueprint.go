@@ -132,11 +132,16 @@ func (g *BlueprintGenerator) generateLDAPBlueprint(app *catalog.App) error {
 
 // writeBlueprint writes a blueprint file to the blueprints directory
 func (g *BlueprintGenerator) writeBlueprint(appName, blueprint string) error {
+	return g.writeBlueprintFile(fmt.Sprintf("%s.yaml", appName), blueprint)
+}
+
+// writeBlueprintFile writes one blueprint file to the blueprints directory.
+func (g *BlueprintGenerator) writeBlueprintFile(filename, blueprint string) error {
 	if err := os.MkdirAll(g.blueprintsDir, 0755); err != nil {
 		return fmt.Errorf("creating blueprints directory: %w", err)
 	}
 
-	path := filepath.Join(g.blueprintsDir, fmt.Sprintf("%s.yaml", appName))
+	path := filepath.Join(g.blueprintsDir, filename)
 	if err := os.WriteFile(path, []byte(blueprint), 0644); err != nil {
 		return fmt.Errorf("writing blueprint file: %w", err)
 	}
@@ -146,7 +151,12 @@ func (g *BlueprintGenerator) writeBlueprint(appName, blueprint string) error {
 
 // DeleteBlueprint removes the blueprint file for an app
 func (g *BlueprintGenerator) DeleteBlueprint(appName string) error {
-	path := filepath.Join(g.blueprintsDir, fmt.Sprintf("%s.yaml", appName))
+	return g.deleteBlueprintFile(fmt.Sprintf("%s.yaml", appName))
+}
+
+// deleteBlueprintFile removes one blueprint file, treating an absent file as already clean.
+func (g *BlueprintGenerator) deleteBlueprintFile(filename string) error {
+	path := filepath.Join(g.blueprintsDir, filename)
 	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
 		return fmt.Errorf("removing blueprint file: %w", err)
 	}

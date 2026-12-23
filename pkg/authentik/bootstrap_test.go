@@ -293,7 +293,7 @@ func TestFindGroupID_MissingGroupIsAnError(t *testing.T) {
 func TestLookupAdminsGroup_ReadsMembershipWithTheGroup(t *testing.T) {
 	f := &stubAuthentik{groups: `[{"pk":"g-1","name":"authentik Admins","users":[7,8]}]`}
 
-	group, err := f.client(t).lookupAdminsGroup(context.Background())
+	group, err := f.client(t).lookupGroup(context.Background(), AdminsGroup)
 	require.NoError(t, err)
 	assert.Equal(t, "g-1", group.PK)
 	assert.True(t, group.HasUser(8), "the read must report who is already a member")
@@ -304,7 +304,7 @@ func TestLookupAdminsGroup_ReadsMembershipWithTheGroup(t *testing.T) {
 func TestLookupAdminsGroup_MissingGroupIsAnError(t *testing.T) {
 	f := &stubAuthentik{groups: `[{"pk":"g-1","name":"something else"}]`}
 
-	_, err := f.client(t).lookupAdminsGroup(context.Background())
+	_, err := f.client(t).lookupGroup(context.Background(), AdminsGroup)
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not found")
 }

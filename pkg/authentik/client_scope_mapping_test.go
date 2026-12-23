@@ -19,17 +19,22 @@ import (
 // uses: the scope mapping list, the provider detail, and a recording PATCH.
 // currentMappings is the provider's initial property_mappings; bloudExists
 // controls whether the list already contains Bloud's verified email mapping.
-// It returns the last PATCHed mapping list and whether a PATCH occurred.
-func newScopeMappingTestServer(t *testing.T, currentMappings []string, bloudExists bool) (*httptest.Server, *[]string, *bool) {
+// It returns the last PATCHed mapping list, whether a PATCH occurred, and the
+// number of scope-mapping list reads.
+func newScopeMappingTestServer(t *testing.T, currentMappings []string, bloudExists bool) (*httptest.Server, *[]string, *bool, *int) {
 	t.Helper()
 	var (
 		mu          sync.Mutex
 		patched     []string
 		patchCalled bool
+		listReads   int
 	)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/api/v3/propertymappings/provider/scope/", func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		listReads++
+		mu.Unlock()
 		results := []map[string]any{
 			{"pk": "managed-email-uuid", "name": "authentik default OAuth Mapping: OpenID 'email'", "managed": "goauthentik.io/providers/oauth2/scope-email"},
 			{"pk": "openid-uuid", "name": "authentik default OAuth Mapping: OpenID 'openid'", "managed": "goauthentik.io/providers/oauth2/scope-openid"},
@@ -66,7 +71,7 @@ func newScopeMappingTestServer(t *testing.T, currentMappings []string, bloudExis
 	})
 
 	server := httptest.NewServer(mux)
-	return server, &patched, &patchCalled
+	return server, &patched, &patchCalled, &listReads
 }
 
 func TestEnsureProviderEmailScopeMappingIdempotent(t *testing.T) {
@@ -74,7 +79,7 @@ func TestEnsureProviderEmailScopeMappingIdempotent(t *testing.T) {
 	// uses Bloud's verified email mapping, the reconciliation pass must
 	// leave the mapping list unchanged (no PATCH that drops the email
 	// mapping).
-	server, patched, patchCalled := newScopeMappingTestServer(t,
+	server, patched, patchCalled, _ := newScopeMappingTestServer(t,
 		[]string{"bloud-email-uuid", "openid-uuid"}, true)
 	defer server.Close()
 
@@ -87,10 +92,30 @@ func TestEnsureProviderEmailScopeMappingIdempotent(t *testing.T) {
 	}
 }
 
+// A steady-state email mapping check reads the scope list once. The same list
+// answers whether Bloud's verified mapping exists and which managed mapping to
+// swap, so a second list read would repeat work on every reconciliation pass.
+func TestEnsureProviderEmailScopeMappingListsScopesOnce(t *testing.T) {
+	server, _, patchCalled, listReads := newScopeMappingTestServer(t,
+		[]string{"bloud-email-uuid", "openid-uuid"}, true)
+	defer server.Close()
+
+	client := NewClient(server.URL, "test-token")
+	if err := client.ensureProviderEmailScopeMapping(context.Background(), 7); err != nil {
+		t.Fatalf("ensureProviderEmailScopeMapping() error: %v", err)
+	}
+	if *patchCalled {
+		t.Fatal("expected no PATCH for an undrifted provider")
+	}
+	if *listReads != 1 {
+		t.Fatalf("scope mapping list reads = %d, want 1", *listReads)
+	}
+}
+
 func TestEnsureProviderEmailScopeMappingSwapsManaged(t *testing.T) {
 	// The managed email mapping (email_verified: False) must be replaced in
 	// place by Bloud's verified mapping.
-	server, patched, patchCalled := newScopeMappingTestServer(t,
+	server, patched, patchCalled, _ := newScopeMappingTestServer(t,
 		[]string{"openid-uuid", "managed-email-uuid", "profile-uuid"}, true)
 	defer server.Close()
 
@@ -115,7 +140,7 @@ func TestEnsureProviderEmailScopeMappingSwapsManaged(t *testing.T) {
 func TestEnsureProviderEmailScopeMappingAppendsMissing(t *testing.T) {
 	// A provider with no email mapping at all gets Bloud's verified mapping
 	// appended.
-	server, patched, patchCalled := newScopeMappingTestServer(t,
+	server, patched, patchCalled, _ := newScopeMappingTestServer(t,
 		[]string{"openid-uuid", "profile-uuid"}, true)
 	defer server.Close()
 

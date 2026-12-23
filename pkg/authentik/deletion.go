@@ -19,28 +19,25 @@ func (c *Client) DeleteApplication(ctx context.Context, slug string) error {
 
 // DeleteOAuth2Provider deletes an OAuth2 provider by name
 func (c *Client) DeleteOAuth2Provider(ctx context.Context, providerName string) error {
-	providerID, err := c.findProviderID(ctx, "oauth2", providerName)
-	if err != nil {
-		return err
-	}
-	if providerID == 0 {
-		return nil // Provider doesn't exist
-	}
-
-	return c.deleteProviderByID(ctx, "oauth2", providerID)
+	return c.deleteProviderByName(ctx, "oauth2", providerName)
 }
 
 // DeleteProxyProvider deletes a proxy provider by name
 func (c *Client) DeleteProxyProvider(ctx context.Context, providerName string) error {
-	providerID, err := c.findProviderID(ctx, "proxy", providerName)
+	return c.deleteProviderByName(ctx, "proxy", providerName)
+}
+
+// deleteProviderByName deletes the provider of providerType with the exact name,
+// and does nothing when no provider has that name.
+func (c *Client) deleteProviderByName(ctx context.Context, providerType, name string) error {
+	providerID, err := c.findProviderID(ctx, providerType, name)
 	if err != nil {
 		return err
 	}
 	if providerID == 0 {
 		return nil // Provider doesn't exist
 	}
-
-	return c.deleteProviderByID(ctx, "proxy", providerID)
+	return c.deleteProviderByID(ctx, providerType, providerID)
 }
 
 // findProviderID finds a provider ID by type and name
@@ -184,14 +181,7 @@ func (c *Client) deleteAppProvider(ctx context.Context, appName, displayName, ss
 	if name == "" {
 		return nil
 	}
-	var err error
-	switch providerType {
-	case "oauth2":
-		err = c.DeleteOAuth2Provider(ctx, name)
-	case "proxy":
-		err = c.DeleteProxyProvider(ctx, name)
-	}
-	if err != nil {
+	if err := c.deleteProviderByName(ctx, providerType, name); err != nil {
 		return fmt.Errorf("deleting %s provider: %w", providerType, err)
 	}
 	return nil

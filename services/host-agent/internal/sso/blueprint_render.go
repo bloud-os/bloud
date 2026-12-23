@@ -5,8 +5,6 @@ package sso
 import (
 	"bytes"
 	"fmt"
-	"os"
-	"path/filepath"
 	"text/template"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
@@ -24,11 +22,7 @@ type ForwardAuthProvider struct {
 func (g *BlueprintGenerator) GenerateOutpostBlueprint(providers []ForwardAuthProvider) error {
 	if len(providers) == 0 {
 		// No forward-auth providers - remove the outpost blueprint if it exists
-		path := filepath.Join(g.blueprintsDir, "bloud-outpost.yaml")
-		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
-			return fmt.Errorf("removing outpost blueprint: %w", err)
-		}
-		return nil
+		return g.deleteBlueprintFile("bloud-outpost.yaml")
 	}
 
 	blueprint, err := g.renderOutpostBlueprint(providers)
@@ -36,16 +30,23 @@ func (g *BlueprintGenerator) GenerateOutpostBlueprint(providers []ForwardAuthPro
 		return fmt.Errorf("rendering outpost blueprint: %w", err)
 	}
 
-	if err := os.MkdirAll(g.blueprintsDir, 0755); err != nil {
-		return fmt.Errorf("creating blueprints directory: %w", err)
+	return g.writeBlueprintFile("bloud-outpost.yaml", blueprint)
+}
+
+// renderTemplate executes one blueprint template against its data. All four
+// blueprints share this path so the parse/execute/buffer handling lives once.
+func renderTemplate(name, tmpl string, data any) (string, error) {
+	t, err := template.New(name).Parse(tmpl)
+	if err != nil {
+		return "", err
 	}
 
-	path := filepath.Join(g.blueprintsDir, "bloud-outpost.yaml")
-	if err := os.WriteFile(path, []byte(blueprint), 0644); err != nil {
-		return fmt.Errorf("writing outpost blueprint: %w", err)
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, data); err != nil {
+		return "", err
 	}
 
-	return nil
+	return buf.String(), nil
 }
 
 func (g *BlueprintGenerator) renderOutpostBlueprint(providers []ForwardAuthProvider) (string, error) {
@@ -56,18 +57,7 @@ func (g *BlueprintGenerator) renderOutpostBlueprint(providers []ForwardAuthProvi
 		Providers:    providers,
 		AuthentikURL: g.authentikURL,
 	}
-
-	tmpl, err := template.New("outpost").Parse(outpostBlueprintTemplate)
-	if err != nil {
-		return "", err
-	}
-
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		return "", err
-	}
-
-	return buf.String(), nil
+	return renderTemplate("outpost", outpostBlueprintTemplate, data)
 }
 
 func (g *BlueprintGenerator) renderOIDCBlueprint(app *catalog.App, clientID, clientSecret, clientType string, redirectURIs []string, launchURL string) (string, error) {
@@ -92,17 +82,7 @@ func (g *BlueprintGenerator) renderOIDCBlueprint(app *catalog.App, clientID, cli
 		LaunchURL:    launchURL,
 	}
 
-	tmpl, err := template.New("blueprint").Parse(oidcBlueprintTemplate)
-	if err != nil {
-		return "", err
-	}
-
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		return "", err
-	}
-
-	return buf.String(), nil
+	return renderTemplate("blueprint", oidcBlueprintTemplate, data)
 }
 
 func (g *BlueprintGenerator) renderForwardAuthBlueprint(app *catalog.App, externalHost, launchURL string) (string, error) {
@@ -118,17 +98,7 @@ func (g *BlueprintGenerator) renderForwardAuthBlueprint(app *catalog.App, extern
 		LaunchURL:    launchURL,
 	}
 
-	tmpl, err := template.New("blueprint").Parse(forwardAuthBlueprintTemplate)
-	if err != nil {
-		return "", err
-	}
-
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		return "", err
-	}
-
-	return buf.String(), nil
+	return renderTemplate("blueprint", forwardAuthBlueprintTemplate, data)
 }
 
 func (g *BlueprintGenerator) renderLDAPBlueprint(app *catalog.App, launchURL string) (string, error) {
@@ -142,15 +112,5 @@ func (g *BlueprintGenerator) renderLDAPBlueprint(app *catalog.App, launchURL str
 		LaunchURL:   launchURL,
 	}
 
-	tmpl, err := template.New("blueprint").Parse(ldapAppBlueprintTemplate)
-	if err != nil {
-		return "", err
-	}
-
-	var buf bytes.Buffer
-	if err := tmpl.Execute(&buf, data); err != nil {
-		return "", err
-	}
-
-	return buf.String(), nil
+	return renderTemplate("blueprint", ldapAppBlueprintTemplate, data)
 }

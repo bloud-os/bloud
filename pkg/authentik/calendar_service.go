@@ -53,7 +53,7 @@ func (c *Client) EnsureCalendarServiceAccount(ctx context.Context, password stri
 // password", so the diff has to be a write. It costs a server-side hash per
 // account per pass, which is what the resync cost signal exists to keep visible.
 func (c *Client) ensureServiceAccount(ctx context.Context, username, displayName, password string) error {
-	userID, err := c.findUserID(ctx, username)
+	userID, err := c.FindUserID(ctx, username)
 	if err != nil {
 		return err
 	}
@@ -64,7 +64,7 @@ func (c *Client) ensureServiceAccount(ctx context.Context, username, displayName
 		}
 	}
 
-	if err := c.setUserPassword(ctx, userID, password); err != nil {
+	if err := c.SetUserPassword(ctx, userID, password); err != nil {
 		return fmt.Errorf("setting service account %s password: %w", username, err)
 	}
 	return nil
