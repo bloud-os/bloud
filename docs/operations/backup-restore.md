@@ -53,8 +53,9 @@ By default the archive is the whole data directory **except** `media/`,
 `.local/share/containers/`. The two media trees are a library, not app state,
 and the image store is reproducible from the image tags in the catalog. Pass
 `--include-shared` to archive the library too. `--keep N` deletes all but the
-newest `N` archives; the default keeps every one, so a scheduled backup with no
-`--keep` fills the disk it protects (ledger item 61).
+newest `N` archives. The default keeps 7: a scheduled backup holds at most
+seven restore points, and the archive count stays bounded. `--keep 0` keeps
+every archive.
 
 **One thing inside that excluded tree is not reproducible.** When an image declares
 a `VOLUME` path that the app's `metadata.yaml` does not mount, Podman creates an
@@ -122,7 +123,9 @@ Update is backup plus upgrade: it runs `backup.sh`, then `install.sh` next to
 it, which resolves the newest published `.deb` and installs it with `apt`. If
 the upgrade fails, Bloud is already back up and running the previous version.
 `--include-shared`, `--keep N`, and `--backup-dir DIR` are forwarded to
-`backup.sh`; `--no-backup` skips the backup and is not recommended.
+`backup.sh`; `--no-backup` skips the backup and is not recommended. Without
+`--keep`, the backup runs with `backup.sh`'s own default: it keeps the 7 newest
+archives.
 
 ## Why the containers are restarted by name
 

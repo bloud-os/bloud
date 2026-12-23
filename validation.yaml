@@ -91,6 +91,14 @@ tiers:
       - id: license-headers
         cwd: .
         run: npm run license:check
+      # backup.sh's retention is a promise a scheduled backup keeps: the
+      # default must prune old archives, --keep must override the count, and
+      # --keep 0 must keep all. The check runs the real script through sudo
+      # against a fake data directory and counts the archives it leaves. It
+      # skips where sudo is unavailable.
+      - id: backup-keep
+        cwd: .
+        run: npm run check:backup-keep
       # Every container image Bloud runs has to name a specific version. A
       # rolling tag (`:latest`, `:release`, `:stable`) is republished upstream,
       # so an install is not reproducible and a bump is not reviewable. The
@@ -264,7 +272,7 @@ inference:
       # These ride the catch-all: any change can invalidate a doc, a link, an
       # image pin, or a file-length ceiling, and the matcher has no recursive
       # `**/*.md` form (see pathMatches in cli).
-      triggers: [license-headers, prose-lint, no-emdash, docs-links, image-pins, file-length, comment-length, no-component-timers, no-component-writes, no-bare-chmod, no-component-commands, no-legacy-store, no-harness-attribution, depgraph-check, catalogdoc-check, ports-check, changelog-check]
+      triggers: [license-headers, prose-lint, no-emdash, docs-links, image-pins, file-length, comment-length, no-component-timers, no-component-writes, no-bare-chmod, no-component-commands, no-legacy-store, no-harness-attribution, depgraph-check, catalogdoc-check, ports-check, changelog-check, backup-keep]
 
 # E2E projects that belong to the framework rather than to one app.
 #

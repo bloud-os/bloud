@@ -31,7 +31,7 @@
 #   --data-dir DIR    Bloud data dir (default: $BLOUD_DATA_DIR, else /var/lib/bloud)
 #   --output-dir DIR  Where archives go (default: $BLOUD_BACKUP_DIR, else /var/backups/bloud)
 #   --include-shared  Also archive media/ and downloads/
-#   --keep N          Delete all but the newest N archives (default: keep all)
+#   --keep N          Delete all but the newest N archives (default: 7; 0 keeps all)
 #   --label NAME      Prefix the archive name with NAME
 #   --no-stop         Do not stop Bloud. The archive is crash-consistent, not clean.
 #   --keep-stopped    Start the containers again but leave the host-agent down
@@ -63,7 +63,7 @@ bloud_user="${BLOUD_USER:-bloud}"
 unit="${BLOUD_UNIT:-bloud-host-agent.service}"
 port="${BLOUD_PORT:-3000}"
 include_shared=0
-keep=0
+keep=7
 do_stop=1
 keep_stopped=0
 do_wait=1
@@ -308,3 +308,6 @@ chmod 600 "$archive"
 log "archive: $archive ($(du -h "$archive" | cut -f1))"
 
 prune_archives
+
+retained="$(ls -1 "$out_dir"/bloud-*.tar.gz 2>/dev/null | wc -l | tr -d ' ')"
+log "retained $retained archive(s) in $out_dir"
