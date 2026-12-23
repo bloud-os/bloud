@@ -247,6 +247,9 @@ func (w *Wait) waitError(attempt, lastStatus int, lastBody []byte, lastErr error
 	} else if lastStatus != 0 {
 		msg += fmt.Sprintf(" (last status %d: %s)", lastStatus, truncate(lastBody, 120))
 	}
+	if errors.Is(cause, context.DeadlineExceeded) {
+		msg += " (timeout)"
+	}
 	return fmt.Errorf("%s: %w", msg, cause)
 }
 

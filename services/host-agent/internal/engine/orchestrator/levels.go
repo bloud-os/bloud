@@ -5,6 +5,7 @@ package orchestrator
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"golang.org/x/sync/errgroup"
 
@@ -100,12 +101,31 @@ func (o *Orchestrator) collectNodeWork(id string, node *graph.Node, changedIDs m
 		return false, err
 	}
 	if blocker != "" {
+		o.noteWaitingOnDependency(id, node, blocker)
 		o.logger.Info("skipping blocked node", "app", id, "actual", node.ActualStatus,
 			"target", node.TargetStatus, "blocking_dep", blocker)
 		return false, nil
 	}
+	o.clearWaitingReason(id)
 	o.logger.Info("queuing node for lifecycle", "app", id, "actual", node.ActualStatus, "target", node.TargetStatus)
 	return true, nil
+}
+
+// noteWaitingOnDependency marks a blocked node as waiting, distinct from a node
+// that failed on its own. A dependency in ERROR gets the stronger wording so a
+// reader can tell an upstream failure from the app's own problem.
+func (o *Orchestrator) noteWaitingOnDependency(id string, node *graph.Node, blocker string) {
+	if node.ActualStatus == graph.StatusError {
+		return
+	}
+	reason := "waiting on dependency " + blocker
+	if dep, err := o.graph.GetNode(blocker); err == nil && dep != nil && dep.ActualStatus == graph.StatusError {
+		reason = "waiting on failed dependency " + blocker
+	}
+	if node.Error == reason {
+		return
+	}
+	_ = o.graph.SetActualStatus(id, node.ActualStatus, reason)
 }
 
 // blockingDependency returns the first dependency that is neither RUNNING from
@@ -175,10 +195,24 @@ func (o *Orchestrator) readyForConfigResync(id string) (bool, error) {
 			continue
 		}
 		if depNode.ActualStatus == graph.StatusError {
+			if node, err := o.graph.GetNode(id); err == nil && node != nil {
+				o.noteWaitingOnDependency(id, node, dep)
+			}
 			o.logger.Info("skipping PostStart resync: a dependency is in ERROR",
 				"app", id, "errored_dep", dep)
 			return false, nil
 		}
 	}
+	o.clearWaitingReason(id)
 	return true, nil
+}
+
+// clearWaitingReason removes the waiting note once the node is no longer held
+// back by a dependency. A real failure reason is left alone.
+func (o *Orchestrator) clearWaitingReason(id string) {
+	node, err := o.graph.GetNode(id)
+	if err != nil || node == nil || !strings.HasPrefix(node.Error, "waiting on ") {
+		return
+	}
+	_ = o.graph.SetActualStatus(id, node.ActualStatus, "")
 }

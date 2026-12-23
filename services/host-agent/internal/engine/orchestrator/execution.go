@@ -148,6 +148,7 @@ func (o *Orchestrator) runResyncPreStart(ctx context.Context, id, appID string, 
 	defer cancel()
 	prestart, err := cfg.PreStart(pctx, state)
 	if err != nil {
+		err = o.annotateUpstreamFailure(appID, err)
 		o.logger.Warn("resync: PreStart failed", "app", id, "error", err)
 		o.ensureOpDrive(appID, id)
 		o.recordOpFail(appID, id, store.OpPhasePrestart, opCause(id, appID, err))
@@ -212,6 +213,7 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 func (o *Orchestrator) runResyncPostStart(ctx context.Context, id, appID string, cfg configurator.NodeLifecycle, state *configurator.AppState) {
 	o.logger.Info("resync: running PostStart", "app", id)
 	if err := o.runPostStart(ctx, cfg, state); err != nil {
+		err = o.annotateUpstreamFailure(appID, err)
 		o.logger.Warn("resync: PostStart failed", "app", id, "error", err)
 		o.ensureOpDrive(appID, id)
 		o.recordOpFail(appID, id, store.OpPhasePoststart, opCause(id, appID, err))
@@ -547,6 +549,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 // Every phase failure goes through here so the log line, the status write, and
 // the ledger entry cannot drift apart.
 func (o *Orchestrator) failNode(id, owner, phase string, err error, msg string) {
+	err = o.annotateUpstreamFailure(owner, err)
 	o.logger.Warn(msg, "app", id, "error", err)
 	_ = o.graph.SetActualStatus(id, graph.StatusError, err.Error())
 	o.recordOpFail(owner, id, phase, opCause(id, owner, err))

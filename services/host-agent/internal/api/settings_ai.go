@@ -197,7 +197,9 @@ func (m *aiSettingsModule) UpdateEndpointHandler() http.HandlerFunc {
 			// The list is dropped on a redial rather than kept: a list from the
 			// address the operator just replaced is not a stale guess at the new
 			// one, it is a different server's answer.
-			Models: keepOrClear(existing.Models, redial),
+			Models:      keepOrClear(existing.Models, redial),
+			Health:      existing.Health,
+			HealthError: existing.HealthError,
 		}); err != nil {
 			m.logger.Error("failed to store an AI endpoint", "error", err)
 			if req.APIKey != nil {

@@ -3,9 +3,17 @@
 package endpoints
 
 import (
+	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
 	"strings"
+	"time"
 
+	"github.com/bloud-os/bloud/services/host-agent/internal/inference"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
 
@@ -13,6 +21,10 @@ import (
 // endpoint rather than one per contract because one OpenAI-compatible server
 // answers every capability with the same token.
 const SecretAPIKey = "apiKey"
+
+// ProbeTimeout bounds one endpoint health probe. It is short because a health
+// check must report a dead server instead of holding a reconciliation pass.
+const ProbeTimeout = 5 * time.Second
 
 // Secrets is the slice of the secrets manager the pool needs.
 type Secrets interface {
@@ -104,7 +116,107 @@ func (r *Reader) SetDiscovery(id string, models []string, errText string) error 
 	}
 	e.Models = models
 	e.ModelsError = strings.TrimSpace(errText)
+	if e.ModelsError != "" {
+		e.Health = HealthFailed
+		e.HealthError = e.ModelsError
+	} else {
+		e.Health = HealthHealthy
+		e.HealthError = ""
+	}
 	return r.Save(e)
+}
+
+// Health returns one endpoint's health signal and its cause, or empty strings
+// when the endpoint is gone.
+func (r *Reader) Health(id string) (string, string) {
+	e, ok := r.Find(id)
+	if !ok {
+		return "", ""
+	}
+	return e.Health, e.HealthError
+}
+
+// SetHealth records an endpoint health signal and its cause.
+func (r *Reader) SetHealth(id, health, cause string) error {
+	e, ok := r.Find(id)
+	if !ok {
+		return nil
+	}
+	e.Health = health
+	e.HealthError = strings.TrimSpace(cause)
+	if health == HealthHealthy {
+		e.HealthError = ""
+	}
+	return r.Save(e)
+}
+
+// MarkSuspect records the weaker signal a consumer failure leaves on an endpoint
+// whose own probe has not failed. A failed endpoint stays failed: the failure is
+// the stronger, more useful truth.
+func (r *Reader) MarkSuspect(id, cause string) error {
+	e, ok := r.Find(id)
+	if !ok || e.Health == HealthFailed {
+		return nil
+	}
+	e.Health = HealthSuspect
+	e.HealthError = strings.TrimSpace(cause)
+	return r.Save(e)
+}
+
+// Probe calls the endpoint's model list and records healthy or failed with the
+// cause. It distinguishes an HTTP status answer, a connection failure, and a
+// timeout so the operator sees which one happened.
+func (r *Reader) Probe(ctx context.Context, id string) (string, string) {
+	e, ok := r.Find(id)
+	if !ok {
+		return "", ""
+	}
+	ep, err := inference.ParseEndpoint(e.BaseURL)
+	if err != nil {
+		cause := "invalid endpoint: " + err.Error()
+		_ = r.SetHealth(id, HealthFailed, cause)
+		return HealthFailed, cause
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, ProbeTimeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, ep.ModelsURL(), nil)
+	if err != nil {
+		cause := "connection failure: " + err.Error()
+		_ = r.SetHealth(id, HealthFailed, cause)
+		return HealthFailed, cause
+	}
+	if key := r.APIKey(id); key != "" {
+		req.Header.Set("Authorization", "Bearer "+key)
+	}
+	req.Header.Set("Accept", "application/json")
+	resp, err := (&http.Client{}).Do(req)
+	if err != nil {
+		cause := probeErrorCause(probeCtx, err)
+		_ = r.SetHealth(id, HealthFailed, cause)
+		return HealthFailed, cause
+	}
+	defer func() { _ = resp.Body.Close() }()
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		cause := fmt.Sprintf("HTTP %s", resp.Status)
+		_ = r.SetHealth(id, HealthFailed, cause)
+		return HealthFailed, cause
+	}
+	_ = r.SetHealth(id, HealthHealthy, "")
+	return HealthHealthy, ""
+}
+
+// probeErrorCause names a transport failure as a timeout or a connection failure
+// instead of leaving the raw driver sentence to explain itself.
+func probeErrorCause(ctx context.Context, err error) string {
+	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return "timeout: " + err.Error()
+	}
+	var netErr net.Error
+	if errors.As(err, &netErr) && netErr.Timeout() {
+		return "timeout: " + err.Error()
+	}
+	return "connection failure: " + err.Error()
 }
 
 // Save upserts one endpoint. The id is the caller's: a stable id is what lets a

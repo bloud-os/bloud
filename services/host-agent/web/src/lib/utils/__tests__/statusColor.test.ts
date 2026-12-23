@@ -38,13 +38,13 @@ describe('statusColor', () => {
 		expect(statusColor('installing')).toBe('var(--color-text-secondary)');
 	});
 
-	// The AI Model node reads "external" and an app the catalog knows but has
-	// never installed reads "catalog". Nothing reconciles either one, so neither
-	// sends a phase, and both read as settled: the same green a running node gets.
-	// The hollow ring they used to draw read as a state that went missing.
-	it('maps external and catalog to the success token', () => {
-		expect(statusColor('external')).toBe('var(--color-success)');
+	// A service node carries health separately. "external" alone is not a
+	// liveness claim, while a healthy probe is; a suspect endpoint warns.
+	it('maps endpoint health and catalog to their tokens', () => {
+		expect(statusColor('healthy')).toBe('var(--color-success)');
 		expect(statusColor('catalog')).toBe('var(--color-success)');
+		expect(statusColor('suspect')).toBe('var(--color-warning)');
+		expect(statusColor('external')).toBe('var(--color-text-secondary)');
 	});
 
 	it('falls back to gray for unknown and empty statuses', () => {

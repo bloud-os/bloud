@@ -13,6 +13,7 @@
 		hasIncoming: boolean;
 		phase?: string;
 		reason?: string;
+		health?: string;
 		inFlight?: boolean;
 		/** Consecutive resync restarts, once the engine raised the warning. */
 		resyncRestarts?: number;
@@ -22,9 +23,15 @@
 
 	const isConnection = $derived(data.nodeType === 'connection');
 	const phase = $derived(phaseWord(data.phase, data.status));
-	const failed = $derived(isFailure(phase));
+	const health = $derived(data.health ?? '');
+	const healthFailed = $derived(health === 'failed');
+	const suspect = $derived(!healthFailed && health === 'suspect');
+	const failed = $derived(isFailure(phase) || healthFailed);
+	const shownPhase = $derived(healthFailed ? 'failed' : suspect ? 'suspect' : phase);
+	const color = $derived(health === 'healthy' && !isFailure(phase) ? 'healthy' : shownPhase);
 	const working = $derived(isWorking(data.inFlight, phase));
 	const resync = $derived(data.resyncRestarts ?? 0);
+	const waiting = $derived((data.reason ?? '').startsWith('waiting on'));
 
 	// The reason is the engine's own words about why a node stopped. There is no
 	// status panel to spell it out, so the card carries it, truncated, and the
@@ -32,10 +39,10 @@
 	const label = $derived(
 		[
 			data.displayName,
-			phase,
+			shownPhase,
 			data.isSystem ? 'system app' : '',
 			isConnection ? 'public address' : '',
-			data.reason ? `stopped: ${data.reason}` : '',
+			data.reason ? (waiting ? data.reason : `stopped: ${data.reason}`) : '',
 			resync > 0 ? `restarted ${resync} times from resync` : ''
 		]
 			.filter(Boolean)
@@ -51,6 +58,7 @@
 	class="app-node"
 	class:system={data.isSystem}
 	class:failed
+	class:suspect
 	class:working
 	role="group"
 	aria-label={label}
@@ -68,9 +76,9 @@
 		{/if}
 	</div>
 	<div class="node-footer">
-		<span class="status-dot" style:background={statusColor(phase)}></span>
-		{#if showsPhase(phase)}
-			<span class="status-text" class:failed>{phase}</span>
+		<span class="status-dot" style:background={statusColor(color)}></span>
+		{#if showsPhase(shownPhase)}
+			<span class="status-text" class:failed class:suspect>{shownPhase}</span>
 		{/if}
 		{#if data.isSystem}
 			<span class="kind-tag">system</span>
@@ -79,7 +87,7 @@
 		{/if}
 	</div>
 	{#if data.reason}
-		<span class="node-reason" title={data.reason}>{data.reason}</span>
+		<span class="node-reason" class:waiting title={data.reason}>{data.reason}</span>
 	{/if}
 </div>
 
@@ -112,6 +120,11 @@
 	.app-node.failed {
 		border-color: var(--color-error);
 		box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-error) 22%, transparent);
+	}
+
+	.app-node.suspect {
+		border-color: var(--color-warning);
+		box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-warning) 22%, transparent);
 	}
 
 	.node-header {
@@ -153,6 +166,11 @@
 		font-weight: 600;
 	}
 
+	.status-text.suspect {
+		color: var(--color-warning);
+		font-weight: 600;
+	}
+
 	.kind-tag {
 		margin-left: auto;
 		font-size: 0.5625rem;
@@ -172,6 +190,10 @@
 		font-size: 0.6875rem;
 		font-weight: 600;
 		line-height: 1;
+		color: var(--color-warning, #92400e);
+	}
+
+	.node-reason.waiting {
 		color: var(--color-warning, #92400e);
 	}
 

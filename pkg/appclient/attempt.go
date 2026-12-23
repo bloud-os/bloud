@@ -66,7 +66,7 @@ func (x *Call) attemptOnce(ctx context.Context, attempt int, ready ReadyFunc) (r
 			return result{}, ctxErr
 		}
 		x.logAttempt("", 0, attempt, "transport-error")
-		return result{}, x.httpError(req, 0, []byte(err.Error()), attempt)
+		return result{}, x.httpError(req, 0, transportErrorBody(err), attempt)
 	}
 	defer func() { _ = resp.Body.Close() }()
 
@@ -192,7 +192,7 @@ func (x *Call) attemptStream(ctx context.Context, attempt int, consume func(io.R
 			return ctxErr
 		}
 		x.logAttempt("", 0, attempt, "transport-error")
-		return &HTTPError{Name: x.c.name, Method: x.method, URL: req.URL.String(), Status: 0, Body: []byte(err.Error()), Attempt: attempt}
+		return &HTTPError{Name: x.c.name, Method: x.method, URL: req.URL.String(), Status: 0, Body: transportErrorBody(err), Attempt: attempt}
 	}
 	defer func() { _ = resp.Body.Close() }()
 

@@ -24,12 +24,13 @@
 	const working = $derived(isWorking(data.inFlight, phase));
 	const resync = $derived(data.resyncRestarts ?? 0);
 
+	const waiting = $derived((data.reason ?? '').startsWith('waiting on'));
 	const label = $derived(
 		[
 			data.displayName,
 			phase,
 			data.isSystem ? 'system app' : '',
-			data.reason ? `stopped: ${data.reason}` : '',
+			data.reason ? (waiting ? data.reason : `stopped: ${data.reason}`) : '',
 			resync > 0 ? `restarted ${resync} times from resync` : ''
 		]
 			.filter(Boolean)
