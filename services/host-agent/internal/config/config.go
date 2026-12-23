@@ -190,7 +190,6 @@ func getDefaultDataDir() string {
 	return filepath.Join(homeDir, ".local", "share", "bloud")
 }
 
-// getEnv reads an environment variable or returns a default value
 // splitNets parses a comma-separated list of IPs/CIDRs into a slice.
 // Invalid entries are dropped; an empty value yields no trusted nets.
 func splitNets(raw string) []string {
@@ -211,6 +210,7 @@ func splitNets(raw string) []string {
 	return nets
 }
 
+// getEnv reads an environment variable or returns a default value.
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value

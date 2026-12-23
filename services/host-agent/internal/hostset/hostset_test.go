@@ -219,6 +219,30 @@ func TestResolverReadsTheRowEveryTime(t *testing.T) {
 	assert.Equal(t, "https://two.example.com", r.Get().PrimaryBaseURL())
 }
 
+// Resolver.Get applies every deployment env field from its Input and only
+// replaces StoredURL from the settings row, so adding a field to Input cannot
+// leave the live resolver silently missing it.
+func TestResolverCarriesTheEnvInput(t *testing.T) {
+	r := NewResolver(settingsReader{}, "public_url", Input{
+		SSOBaseURL:   "http://plain.test",
+		PublicScheme: "https",
+		ServedPort:   8443,
+	}, nil)
+	got := r.Get()
+	assert.Equal(t, "http://plain.test", got.PrimaryBaseURL())
+	assert.Equal(t, 8443, got.ServedPort())
+
+	r = NewResolver(settingsReader{"public_url": "https://stored.test"}, "public_url", Input{
+		BaseDomain:   "env.test",
+		SSOBaseURL:   "http://env.test",
+		PublicScheme: "https",
+		ServedPort:   8443,
+	}, nil)
+	got = r.Get()
+	assert.Equal(t, "https://stored.test", got.PrimaryBaseURL())
+	assert.Equal(t, 8443, got.ServedPort())
+}
+
 func TestResolverFallsBackWhenTheRowDoesNotParse(t *testing.T) {
 	r := NewResolver(settingsReader{"public_url": "not a url"}, "public_url", Input{}, nil)
 	assert.Equal(t, DefaultPublicURL, r.Get().PrimaryBaseURL())

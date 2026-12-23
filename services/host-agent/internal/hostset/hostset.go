@@ -257,7 +257,7 @@ type HostSet struct {
 // New builds the host set around one public URL.
 func New(public PublicURL) HostSet {
 	if public.Host == "" {
-		public = PublicURL{Scheme: SchemeHTTP, Host: "localhost", Port: 8080}
+		public = defaultPublicURL()
 	}
 	if public.Scheme == "" {
 		public.Scheme = SchemeHTTP
@@ -265,16 +265,22 @@ func New(public PublicURL) HostSet {
 	return HostSet{public: public}
 }
 
+// defaultPublicURL is the one parsed form of DefaultPublicURL, so a zero
+// PublicURL and an unconfigured instance cannot drift apart.
+func defaultPublicURL() PublicURL {
+	u, err := ParsePublicURL(DefaultPublicURL)
+	if err != nil {
+		return PublicURL{Scheme: SchemeHTTP, Host: "localhost", Port: 8080}
+	}
+	return u
+}
+
 // Default returns the host set for an unconfigured instance: the default
 // public address with no entrypoint port stated. It is the zero configuration
 // every install starts from, and the fallback every caller lands on when it
 // cannot resolve anything better.
 func Default() HostSet {
-	hs, err := ParsePublicURL(DefaultPublicURL)
-	if err != nil {
-		return New(PublicURL{})
-	}
-	return New(hs)
+	return New(PublicURL{})
 }
 
 func (h HostSet) Public() PublicURL { return h.public }
@@ -684,7 +690,7 @@ func Static(hs HostSet) *Resolver {
 // logged for whoever can fix the row.
 func (r *Resolver) Get() HostSet {
 	if r == nil {
-		return New(PublicURL{})
+		return Default()
 	}
 	if r.fixed != nil {
 		return *r.fixed
@@ -694,20 +700,12 @@ func (r *Resolver) Get() HostSet {
 		r.log().Warn("failed to load the stored public url, using defaults", "error", err)
 		stored = ""
 	}
-	hs, err := Resolve(Input{
-		StoredURL:    stored,
-		BaseDomain:   r.env.BaseDomain,
-		SSOBaseURL:   r.env.SSOBaseURL,
-		PublicScheme: r.env.PublicScheme,
-		ServedPort:   r.env.ServedPort,
-	})
+	env := r.env
+	env.StoredURL = stored
+	hs, err := Resolve(env)
 	if err != nil {
 		r.log().Warn("failed to resolve the public address, using defaults", "error", err)
-		def, derr := ParsePublicURL(DefaultPublicURL)
-		if derr != nil {
-			def = PublicURL{Scheme: SchemeHTTP, Host: "localhost", Port: 8080}
-		}
-		return New(def)
+		return Default()
 	}
 	return hs
 }

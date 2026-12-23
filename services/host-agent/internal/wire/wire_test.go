@@ -77,32 +77,42 @@ func baseInput(t *testing.T) Input {
 	appsDir := t.TempDir()
 
 	return Input{
-		Logger:           slog.New(slog.DiscardHandler),
-		DB:               db,
-		AppStore:         store.NewAppStore(db),
-		CatalogCache:     catalog.NewMemoryCache(),
-		Registry:         configurator.NewRegistry(slog.New(slog.DiscardHandler), configurator.Deps{}),
-		ContainerRuntime: &recordingRuntime{},
-		EventsBus:        eventbus.New(),
-		Authentik:        authentik.NewClient("http://127.0.0.1:9999", "test-token"),
-		Settings:         store.NewSettingsStore(db),
-		Hosts:            hostset.Static(hostset.Default()),
-		// An empty state, not nil: the clock is always wired in the product path,
-		// and the completeness guard must keep failing a build that forgot it.
-		Timezone:          timezone.Fixed(""),
+		Logger:            slog.New(slog.DiscardHandler),
+		DB:                db,
+		Registry:          configurator.NewRegistry(slog.New(slog.DiscardHandler), configurator.Deps{}),
+		CatalogCache:      catalog.NewMemoryCache(),
 		AppsDir:           appsDir,
 		DataDir:           t.TempDir(),
 		TraefikDynamicDir: t.TempDir(),
-		TraefikPort:       80,
-		LDAPOutput:        &configurator.LDAPOutput{Host: "127.0.0.1", Port: 3389},
-		TemplateVars:      configurator.NewTemplateVars(map[string]string{"postgresPassword": "pw"}),
-		Secrets:           secrets.NewManager(filepath.Join(t.TempDir(), "secrets.json")),
-		ExternalApps:      store.NewExternalAppStore(db),
-		SSOBaseURL:        "http://localhost:8080",
-		SSOHostSecret:     "host-secret",
-		SSOAuthentikURL:   "http://sso.localhost:8080",
-		SSOIssuerURL:      "http://sso.localhost:8080",
-		OnHostsChanged:    func() {},
+		Tuning: orchestrator.TuningConfig{
+			Events: eventbus.New(),
+		},
+		Runtime: orchestrator.RuntimeConfig{
+			Containers:   &recordingRuntime{},
+			TemplateVars: configurator.NewTemplateVars(map[string]string{"postgresPassword": "pw"}),
+			TraefikPort:  80,
+			// An empty state, not nil: the clock is always wired in the product path,
+			// and the completeness guard must keep failing a build that forgot it.
+			Timezone: timezone.Fixed(""),
+		},
+		Stores: orchestrator.StoresConfig{
+			AppStore:     store.NewAppStore(db),
+			Settings:     store.NewSettingsStore(db),
+			Secrets:      secrets.NewManager(filepath.Join(t.TempDir(), "secrets.json")),
+			ExternalApps: store.NewExternalAppStore(db),
+		},
+		SSO: orchestrator.SSOConfig{
+			SSO:             authentik.NewClient("http://127.0.0.1:9999", "test-token"),
+			LDAPOutput:      &configurator.LDAPOutput{Host: "127.0.0.1", Port: 3389},
+			SSOBaseURL:      "http://localhost:8080",
+			SSOHostSecret:   "host-secret",
+			SSOAuthentikURL: "http://sso.localhost:8080",
+			SSOIssuerURL:    "http://sso.localhost:8080",
+		},
+		Hosts: orchestrator.HostsConfig{
+			Hosts:          hostset.Static(hostset.Default()),
+			OnHostsChanged: func() {},
+		},
 	}
 }
 
@@ -114,13 +124,45 @@ func TestBuildReturnsAWiredOrchestrator(t *testing.T) {
 	require.NotNil(t, out.Orchestrator, "Build must return an orchestrator")
 }
 
+// The subsystem values pass straight through to the orchestrator config, so a
+// field added to one of those structs reaches Build without a matching field
+// and copy on wire.Input.
+func TestBuildComposesSubsystemConfig(t *testing.T) {
+	in := baseInput(t)
+	rt := &recordingRuntime{}
+	in.Runtime.Containers = rt
+	in.Runtime.TraefikPort = 8443
+	in.Runtime.Timezone = timezone.Fixed("Europe/Berlin")
+	in.Tuning.ImageGCGrace = 48 * time.Hour
+	in.SSO.SSOBaseURL = "https://sso.example.com"
+	in.SSO.SSOIssuerURL = "https://issuer.example.com"
+
+	out, err := Build(in)
+	require.NoError(t, err)
+
+	assert.Same(t, rt, out.Config.Runtime.Containers)
+	assert.Same(t, in.Runtime.TemplateVars, out.Config.Runtime.TemplateVars)
+	assert.Equal(t, 8443, out.Config.Runtime.TraefikPort)
+	assert.Same(t, in.Runtime.Timezone, out.Config.Runtime.Timezone)
+	assert.Same(t, in.Tuning.Events, out.Config.Tuning.Events)
+	assert.Equal(t, 48*time.Hour, out.Config.Tuning.ImageGCGrace)
+	assert.Equal(t, in.Stores.AppStore, out.Config.Stores.AppStore)
+	assert.Equal(t, in.Stores.Settings, out.Config.Stores.Settings)
+	assert.Equal(t, in.Stores.Secrets, out.Config.Stores.Secrets)
+	assert.Equal(t, in.Stores.ExternalApps, out.Config.Stores.ExternalApps)
+	assert.Equal(t, in.SSO.SSOBaseURL, out.Config.SSO.SSOBaseURL)
+	assert.Equal(t, in.SSO.SSOIssuerURL, out.Config.SSO.SSOIssuerURL)
+	assert.Equal(t, in.SSO.LDAPOutput, out.Config.SSO.LDAPOutput)
+	assert.Same(t, in.Hosts.Hosts, out.Config.Hosts.Hosts)
+}
+
 // Build must not drive anything. A builder that converged on its way out would
 // start containers before the caller is ready, and would make the
 // completeness assertions below race a live loop.
 func TestBuildHasNoRuntimeSideEffects(t *testing.T) {
 	rt := &recordingRuntime{}
 	in := baseInput(t)
-	in.ContainerRuntime = rt
+	in.Runtime.Containers = rt
 
 	out, err := Build(in)
 	require.NoError(t, err)
@@ -135,7 +177,7 @@ func TestBuildHasNoRuntimeSideEffects(t *testing.T) {
 // together, or a half-disabled provisioner is worse than an absent one.
 func TestBuildWithoutAuthentikDisablesBothSSOProvisioners(t *testing.T) {
 	in := baseInput(t)
-	in.Authentik = nil
+	in.SSO.SSO = nil
 
 	out, err := Build(in)
 	require.NoError(t, err)
@@ -155,7 +197,7 @@ func TestBuildWithAuthentikWiresTheSSOProvisioner(t *testing.T) {
 func TestBuildUsesTheSuppliedRuntime(t *testing.T) {
 	rt := &recordingRuntime{}
 	in := baseInput(t)
-	in.ContainerRuntime = rt
+	in.Runtime.Containers = rt
 
 	out, err := Build(in)
 	require.NoError(t, err)
@@ -169,7 +211,7 @@ func TestBuildUsesTheSuppliedRuntime(t *testing.T) {
 func TestBuildPassesTheHostChangeCallback(t *testing.T) {
 	called := false
 	in := baseInput(t)
-	in.OnHostsChanged = func() { called = true }
+	in.Hosts.OnHostsChanged = func() { called = true }
 
 	out, err := Build(in)
 	require.NoError(t, err)
@@ -222,7 +264,7 @@ func TestResolveSelfHealInterval(t *testing.T) {
 
 func TestBuildSetsSelfHealInterval(t *testing.T) {
 	in := baseInput(t)
-	in.ReconcileInterval = 7 * time.Second
+	in.Tuning.SelfHealInterval = 7 * time.Second
 
 	out, err := Build(in)
 	require.NoError(t, err)
