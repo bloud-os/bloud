@@ -193,7 +193,7 @@ func renderEnvFile(settings [][2]string) (string, error) {
 // reads this file. Rotating it invalidates every Penpot session, so it changes
 // only when the app is reinstalled.
 func secretKey(existing []byte) (string, error) {
-	if key := envValue(existing, "PENPOT_SECRET_KEY"); key != "" {
+	if key := configurator.ReadEnvValue(existing, "PENPOT_SECRET_KEY"); key != "" {
 		return key, nil
 	}
 	key, err := configurator.RandomToken(48)
@@ -201,21 +201,6 @@ func secretKey(existing []byte) (string, error) {
 		return "", fmt.Errorf("generate penpot secret key: %w", err)
 	}
 	return key, nil
-}
-
-// envValue reads one key out of an already-rendered env file. Missing file and
-// missing key are the same answer: the caller decides whether that is a first
-// boot or a fault.
-func envValue(content []byte, key string) string {
-	prefix := key + "="
-	for _, line := range strings.Split(string(content), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, prefix) {
-			continue
-		}
-		return strings.Trim(strings.TrimPrefix(line, prefix), `"'`)
-	}
-	return ""
 }
 
 // hostOf returns the hostname of a URL, or "" when it cannot be parsed.

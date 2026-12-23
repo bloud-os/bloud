@@ -287,7 +287,7 @@ func TestPreStartFollowsTheInstanceAddressAndKeepsTheSigningKey(t *testing.T) {
 	state := testState(t, "http://bloud.example.com")
 	_, err := cfg.PreStart(context.Background(), state)
 	require.NoError(t, err)
-	before := appSecretFrom(readEnvFileBytes(t, state))
+	before := configurator.ReadEnvValue(readEnvFileBytes(t, state), "APP_SECRET")
 	require.NotEmpty(t, before)
 
 	moved := testState(t, "https://home.example.net")
@@ -300,7 +300,7 @@ func TestPreStartFollowsTheInstanceAddressAndKeepsTheSigningKey(t *testing.T) {
 
 	content := readEnvFile(t, state)
 	assert.Contains(t, content, "API_URI=https://terminus.home.example.net")
-	assert.Equal(t, before, appSecretFrom([]byte(content)),
+	assert.Equal(t, before, configurator.ReadEnvValue([]byte(content), "APP_SECRET"),
 		"a new signing key invalidates every session and every device token")
 }
 
@@ -377,5 +377,5 @@ func TestRenderEnvIsAParsableEnvFile(t *testing.T) {
 		require.True(t, ok, "env file line without `=`: %q", line)
 		assert.NotEmpty(t, key)
 	}
-	assert.Equal(t, "secret/value+with_symbols", appSecretFrom([]byte(content)))
+	assert.Equal(t, "secret/value+with_symbols", configurator.ReadEnvValue([]byte(content), "APP_SECRET"))
 }

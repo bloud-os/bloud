@@ -3,8 +3,6 @@
 package terminus
 
 import (
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
@@ -23,11 +21,6 @@ const (
 	// envFileName is the dotenv file both containers are created from, declared
 	// in metadata.yaml as each container's `envFile`.
 	envFileName = "terminus.env"
-	// envStampSuffix names the per-node record of the env bytes a container was
-	// created from. See writeEnvFile for why the recreate decision needs one per
-	// node rather than one per file.
-	envStampSuffix = ".env-stamp"
-
 	// appSecretBytes is the entropy of Terminus's APP_SECRET. The app derives
 	// both its session HMAC key and its JWT signing key from this one value.
 	//
@@ -60,7 +53,7 @@ func writeEnvFile(node string, state *configurator.AppState, logger *slog.Logger
 	// every pass would invalidate every session and every device token on every
 	// reconciliation.
 	existing, _ := os.ReadFile(path)
-	secret := appSecretFrom(existing)
+	secret := configurator.ReadEnvValue(existing, "APP_SECRET")
 	if secret == "" {
 		generated, err := configurator.RandomToken(appSecretBytes)
 		if err != nil {
@@ -74,17 +67,16 @@ func writeEnvFile(node string, state *configurator.AppState, logger *slog.Logger
 		return configurator.NoRestart(), fmt.Errorf("terminus: write %s: %w", envFileName, err)
 	}
 
-	stamp := filepath.Join(dir, node+envStampSuffix)
-	sum := envDigest(content)
-	if previous, err := os.ReadFile(stamp); err == nil && string(previous) == sum {
-		return configurator.NoRestart(), nil
-	}
-	if _, err := managedfile.Write(stamp, []byte(sum), managedfile.ModeHostOnly); err != nil {
+	changed, err := configurator.UpdateEnvStamp(dir, node, configurator.EnvDigest(content))
+	if err != nil {
 		return configurator.NoRestart(), fmt.Errorf("terminus: write env stamp: %w", err)
+	}
+	if !changed {
+		return configurator.NoRestart(), nil
 	}
 
 	logger.Info("wrote app env file, recreate required to pick it up",
-		"path", path, "node", node, "newSigningKey", appSecretFrom(existing) == "")
+		"path", path, "node", node, "newSigningKey", configurator.ReadEnvValue(existing, "APP_SECRET") == "")
 	return configurator.MustRestart("app env file changed; the values are read at container create"), nil
 }
 
@@ -102,26 +94,4 @@ func renderEnv(secret, apiURI string) string {
 	b.WriteString("APP_SECRET=" + secret + "\n")
 	b.WriteString("API_URI=" + apiURI + "\n")
 	return b.String()
-}
-
-// appSecretFrom reads the signing key out of an already-rendered env file. A
-// missing file and a missing key are the same answer: the caller treats both as a
-// first boot and mints a key.
-func appSecretFrom(content []byte) string {
-	const prefix = "APP_SECRET="
-	for _, line := range strings.Split(string(content), "\n") {
-		line = strings.TrimSpace(line)
-		if !strings.HasPrefix(line, prefix) {
-			continue
-		}
-		return strings.Trim(strings.TrimPrefix(line, prefix), `"'`)
-	}
-	return ""
-}
-
-// envDigest fingerprints the bytes one node stamps when it creates its container
-// from them.
-func envDigest(content string) string {
-	sum := sha256.Sum256([]byte(content))
-	return hex.EncodeToString(sum[:]) + "\n"
 }

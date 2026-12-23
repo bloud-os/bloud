@@ -220,11 +220,8 @@ const defaultPort = 5055
 // changed is always false.
 func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState) (configurator.PreStartResult, error) {
 	dir := filepath.Join(state.DataPath, configDirName)
-	if err := os.MkdirAll(dir, configDirPerm); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("creating Seerr config directory: %w", err)
-	}
-	if err := managedfile.EnsureWritable(dir, configDirPerm); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("making Seerr config directory writable: %w", err)
+	if err := managedfile.EnsureWritableDir(dir, configDirPerm); err != nil {
+		return configurator.NoRestart(), fmt.Errorf("preparing Seerr config directory: %w", err)
 	}
 	// Directories only; Seerr is configured entirely through its API in
 	// PostStart, so no recreate signal comes out of this phase.

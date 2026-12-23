@@ -128,3 +128,53 @@ type fakeInfo struct {
 
 func (f fakeInfo) Mode() os.FileMode { return f.mode }
 func (f fakeInfo) Sys() any          { return &syscall.Stat_t{Uid: f.uid} }
+
+// TestEnsureWritableDirCreatesAndWidens covers a missing directory: the helper
+// creates it and leaves it at least as open as the requested mode.
+func TestEnsureWritableDirCreatesAndWidens(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "a", "b")
+	if err := EnsureWritableDir(dir, 0o777); err != nil {
+		t.Fatalf("EnsureWritableDir = %v, want nil", err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if got := info.Mode().Perm(); got != 0o777 {
+		t.Errorf("directory mode = %o, want 777", got)
+	}
+}
+
+// TestEnsureWritableDirLeavesWidenedDirUntouched keeps the sticky-bit rule:
+// a directory that is already writable is not chmodded again.
+func TestEnsureWritableDirLeavesWidenedDirUntouched(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "shared")
+	if err := os.Mkdir(path, 0o777); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.Chmod(path, 0o777|os.ModeSticky); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	if err := EnsureWritableDir(path, 0o777); err != nil {
+		t.Fatalf("EnsureWritableDir = %v, want nil", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatalf("stat: %v", err)
+	}
+	if info.Mode()&os.ModeSticky == 0 {
+		t.Error("the sticky bit was cleared: an already writable directory must not be chmodded")
+	}
+}
+
+// TestEnsureWritableDirReportsCreateFailure keeps a broken parent loud.
+func TestEnsureWritableDirReportsCreateFailure(t *testing.T) {
+	parent := filepath.Join(t.TempDir(), "file")
+	if err := os.WriteFile(parent, []byte("x"), 0o644); err != nil {
+		t.Fatalf("write: %v", err)
+	}
+	if err := EnsureWritableDir(filepath.Join(parent, "child"), 0o777); err == nil {
+		t.Error("EnsureWritableDir under a file = nil, want an error")
+	}
+}

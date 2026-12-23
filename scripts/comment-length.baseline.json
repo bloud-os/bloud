@@ -29,7 +29,6 @@
   "apps/podly/configurator.go": 16,
   "apps/prowlarr/api.go": 13,
   "apps/prowlarr/configurator.go": 15,
-  "apps/qbittorrent/configurator.go": 23,
   "apps/radicale/calendar.go": 16,
   "apps/radicale/configurator.go": 16,
   "apps/radicale/pimsync.go": 15,

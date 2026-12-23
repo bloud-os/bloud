@@ -17,7 +17,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -105,14 +104,8 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 	}
 
 	dataDir := filepath.Join(state.DataPath, dataDirName)
-	if err := os.MkdirAll(dataDir, 0o755); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("creating the %s data directory: %w", appName, err)
-	}
-	// EnsureWritable rather than os.Chmod: the container recreates this
-	// directory as its own uid, and a chmod there is refused forever. The call
-	// is idempotent, so it runs on every pass rather than only on the first.
-	if err := managedfile.EnsureWritable(dataDir, dataDirPerm); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("opening the %s data directory to the container's uid: %w", appName, err)
+	if err := managedfile.EnsureWritableDir(dataDir, dataDirPerm); err != nil {
+		return configurator.NoRestart(), fmt.Errorf("preparing the %s data directory: %w", appName, err)
 	}
 
 	baseURL, hasURL := immichURL(state)
@@ -123,9 +116,6 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 	}
 
 	envPath := filepath.Join(state.DataPath, configDir, envFileName)
-	if err := os.MkdirAll(filepath.Dir(envPath), 0o755); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("creating the %s config directory: %w", appName, err)
-	}
 	result, err := configurator.WriteConfig(envPath, []byte(content), managedfile.ModeHostOnly, "immich-mcp config rewritten")
 	if err != nil {
 		return configurator.NoRestart(), fmt.Errorf("writing %s config: %w", appName, err)

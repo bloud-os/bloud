@@ -131,7 +131,7 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 	path := filepath.Join(dir, confFileName)
 
 	existing, _ := os.ReadFile(path)
-	secretKey := confValue(string(existing), "PAPERLESS_SECRET_KEY")
+	secretKey := configurator.ReadEnvValue(existing, "PAPERLESS_SECRET_KEY")
 	if secretKey == "" {
 		generated, err := configurator.RandomToken(64)
 		if err != nil {
@@ -456,21 +456,4 @@ func schemeOf(rawURL string) string {
 // endpointURL joins a path onto the issuer URL, tolerating its trailing slash.
 func endpointURL(issuer, path string) string {
 	return strings.TrimSuffix(issuer, "/") + "/" + path
-}
-
-// confValue returns the value of key in a generated config file, unquoted.
-// Empty when the key is absent (including when the file does not exist).
-func confValue(content, key string) string {
-	for _, line := range strings.Split(content, "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		name, value, ok := strings.Cut(line, "=")
-		if !ok || strings.TrimSpace(name) != key {
-			continue
-		}
-		return strings.Trim(strings.TrimSpace(value), `'"`)
-	}
-	return ""
 }

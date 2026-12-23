@@ -275,12 +275,10 @@ func (c *PimsyncConfigurator) PreStart(
 
 	configDir := filepath.Join(state.DataPath, pimsyncConfigDirName)
 	statusDir := filepath.Join(state.DataPath, pimsyncStatusDirName)
-	for _, dir := range []string{configDir, statusDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return configurator.NoRestart(), fmt.Errorf("create %s: %w", dir, err)
-		}
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		return configurator.NoRestart(), fmt.Errorf("create %s: %w", configDir, err)
 	}
-	if err := managedfile.EnsureWritable(statusDir, 0o777); err != nil {
+	if err := managedfile.EnsureWritableDir(statusDir, 0o777); err != nil {
 		return configurator.NoRestart(), fmt.Errorf("open %s for the container user: %w", statusDir, err)
 	}
 

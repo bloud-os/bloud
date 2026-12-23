@@ -25,7 +25,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -117,9 +116,6 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 	}
 
 	envPath := filepath.Join(state.DataPath, configDir, envFileName)
-	if err := os.MkdirAll(filepath.Dir(envPath), 0o755); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("creating the %s config directory: %w", appName, err)
-	}
 	result, err := configurator.WriteConfig(envPath, []byte(content), managedfile.ModeSharedConfig, "ha-mcp config rewritten")
 	if err != nil {
 		return configurator.NoRestart(), fmt.Errorf("writing %s config: %w", appName, err)

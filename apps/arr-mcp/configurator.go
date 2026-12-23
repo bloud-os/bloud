@@ -129,11 +129,8 @@ func NewConfigurator(port int, deps configurator.Deps) *Configurator {
 // absent service is how the app tells "not wired" from "wired with nothing".
 func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppState) (configurator.PreStartResult, error) {
 	dir := filepath.Join(state.DataPath, configDir)
-	if err := os.MkdirAll(dir, configDirPerm); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("creating %s config directory: %w", appName, err)
-	}
-	if err := managedfile.EnsureWritable(dir, configDirPerm); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("making %s config directory writable: %w", appName, err)
+	if err := managedfile.EnsureWritableDir(dir, configDirPerm); err != nil {
+		return configurator.NoRestart(), fmt.Errorf("preparing %s config directory: %w", appName, err)
 	}
 
 	bearer, err := c.ensureInboundToken()

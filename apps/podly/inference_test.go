@@ -86,9 +86,9 @@ func TestPostStartSendsAPlaceholderKeyWhenNoneIsNeeded(t *testing.T) {
 
 	require.NoError(t, cfg.PostStart(context.Background(), state))
 
-	assert.Equal(t, noCredentialKey, fake.llmState().apiKey,
+	assert.Equal(t, configurator.NoCredentialKey, fake.llmState().apiKey,
 		"the ad classifier needs a non-empty key even for a keyless endpoint")
-	assert.Equal(t, noCredentialKey, fake.whisperState().apiKey,
+	assert.Equal(t, configurator.NoCredentialKey, fake.whisperState().apiKey,
 		"and so does the transcriber, for the same SDK reason")
 }
 

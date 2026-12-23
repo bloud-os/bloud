@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os"
 	"path/filepath"
 
 	"github.com/bloud-os/bloud/pkg/appclient"
@@ -165,12 +164,6 @@ func (c *PVRConfigurator) PreStart(_ context.Context, state *configurator.AppSta
 	downloadsDir := filepath.Join(state.BloudDataPath, "downloads")
 	configDir := filepath.Join(state.DataPath, "config")
 
-	for _, dir := range []string{configDir, mediaDir, downloadsDir} {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			return configurator.NoRestart(), fmt.Errorf("failed to create directory %s: %w", dir, err)
-		}
-	}
-
 	// The container runs as LSIO's `abc` (PUID=1000), which under rootless
 	// podman maps to a host subuid the host agent is neither owner nor group
 	// member of. Three directories therefore have to be opened up, because the
@@ -202,7 +195,7 @@ func (c *PVRConfigurator) PreStart(_ context.Context, state *configurator.AppSta
 		{mediaDir, "media library"},
 		{downloadsDir, "downloads directory"},
 	} {
-		if err := managedfile.EnsureWritable(dir.path, 0o777); err != nil {
+		if err := managedfile.EnsureWritableDir(dir.path, 0o777); err != nil {
 			return configurator.NoRestart(), fmt.Errorf("making the %s writable: %w", dir.what, err)
 		}
 	}

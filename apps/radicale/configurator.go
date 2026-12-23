@@ -101,10 +101,8 @@ func NewConfigurator(port int, deps configurator.Deps) *Configurator {
 func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppState) (configurator.PreStartResult, error) {
 	configDir := filepath.Join(state.DataPath, "config")
 	storageDir := filepath.Join(state.DataPath, "collections")
-	for _, dir := range []string{configDir, storageDir} {
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return configurator.NoRestart(), fmt.Errorf("create %s: %w", dir, err)
-		}
+	if err := os.MkdirAll(configDir, 0o755); err != nil {
+		return configurator.NoRestart(), fmt.Errorf("create %s: %w", configDir, err)
 	}
 
 	// The container writes its storage as the image's own `radicale` uid,
@@ -114,7 +112,7 @@ func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppStat
 	// qbittorrent, prowlarr, and Authentik, whose containers are also not the
 	// host user. Nothing is stranded by the ownership the container takes on:
 	// teardown goes back through the namespace, not through this user.
-	if err := managedfile.EnsureWritable(storageDir, 0o777); err != nil {
+	if err := managedfile.EnsureWritableDir(storageDir, 0o777); err != nil {
 		return configurator.NoRestart(), fmt.Errorf("open %s for the container user: %w", storageDir, err)
 	}
 

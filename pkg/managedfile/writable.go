@@ -28,6 +28,19 @@ import (
 // caller's own write is the real requirement, and it fails loudly on its own if
 // the mode does not allow it.
 func EnsureWritable(path string, mode os.FileMode) error {
+	return ensureWritable(path, mode)
+}
+
+// EnsureWritableDir creates path if it is missing and makes it carry at least
+// mode, with the same foreign-owner tolerance as EnsureWritable.
+func EnsureWritableDir(path string, mode os.FileMode) error {
+	if err := os.MkdirAll(path, mode); err != nil {
+		return err
+	}
+	return ensureWritable(path, mode)
+}
+
+func ensureWritable(path string, mode os.FileMode) error {
 	info, err := os.Stat(path)
 	if err != nil {
 		return err
