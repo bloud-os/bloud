@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package inference holds the value types behind the modelSource and inference
-// contracts: the parsed upstream endpoint, the stored settings shape, and the
-// validation that keeps a half-understood URL from becoming a binding an app
-// cannot dial.
+// Package inference owns the parsed OpenAI-compatible endpoint URL and the
+// legacy AI settings wire shape that the startup migration still reads. It is
+// also the single validation gate that keeps a half-understood URL from becoming
+// a binding an app cannot dial.
 //
-// It is deliberately free of store and orchestrator imports so the settings API,
-// the resolver, and a configurator can all depend on it without pulling each
+// It is deliberately free of orchestrator imports so the settings API, the
+// endpoint pool, and the resolver can all depend on it without pulling each
 // other in.
 package inference
 
@@ -145,6 +145,13 @@ func (e Endpoint) Origin() string {
 // reads as a green light.
 func (e Endpoint) ModelsURL() string {
 	return e.String() + "/models"
+}
+
+// EmbeddingsURL is where embeddings requests go for this endpoint: POST
+// /embeddings resolved against the base URL exactly as the operator entered it,
+// for the same reason ModelsURL does not invent a prefix.
+func (e Endpoint) EmbeddingsURL() string {
+	return e.String() + "/embeddings"
 }
 
 // MissingAPIPrefixHint names the most common reason a probe fails against an

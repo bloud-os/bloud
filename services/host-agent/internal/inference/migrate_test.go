@@ -190,34 +190,3 @@ func TestMigrateUpstreamsToExternal_UnreadableValueLeftInPlace(t *testing.T) {
 	assert.Equal(t, "this is not json", settings.values[SettingUpstreams])
 	assert.Empty(t, external.records)
 }
-
-// The round trip the resolver depends on: a record written by the migration
-// converts back to the upstream the settings API would have served, so a
-// migrated instance reports the same list it did before.
-func TestUpstreamRoundTripsThroughExternalRecord(t *testing.T) {
-	want := Upstream{
-		ID:      "u1",
-		Name:    "Primary",
-		BaseURL: "https://api.example.com/v1",
-		Models:  []string{"gpt-4o", "gpt-4o-mini"},
-		Enabled: true,
-	}
-
-	got, ok := UpstreamFromExternal(ExternalForUpstream(want))
-	require.True(t, ok)
-	assert.Equal(t, want, got)
-}
-
-// A record that is not an AI upstream must not be mistaken for one, or a
-// launcher in the registry would show up in the AI Settings list.
-func TestUpstreamFromExternalRejectsOtherSources(t *testing.T) {
-	for _, src := range []string{
-		store.ExternalAppSourceForApp("affine"),
-		store.ExternalAppSourceForContract("pvr"),
-		"",
-		"garbage",
-	} {
-		_, ok := UpstreamFromExternal(&store.ExternalApp{Source: src})
-		assert.False(t, ok, "source %q is not an AI upstream", src)
-	}
-}

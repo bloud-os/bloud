@@ -28,25 +28,6 @@ const (
 	ValueEnabled = "enabled"
 )
 
-// UpstreamFromExternal converts one record, reporting whether it is an AI
-// upstream at all.
-func UpstreamFromExternal(app *store.ExternalApp) (Upstream, bool) {
-	if app == nil {
-		return Upstream{}, false
-	}
-	kind, ref, ok := store.ParseExternalAppSource(app.Source)
-	if !ok || kind != store.ExternalAppSourceKindContract || ref != ContractName {
-		return Upstream{}, false
-	}
-	return Upstream{
-		ID:      app.ID,
-		Name:    app.Name,
-		BaseURL: app.URL,
-		Models:  splitModels(app.Value(ContractName, ValueModels)),
-		Enabled: app.Value(ContractName, ValueEnabled) == "true",
-	}, true
-}
-
 // ExternalForUpstream renders the reverse: the record an upstream is stored
 // as.
 //
@@ -85,20 +66,4 @@ func encodeUpstreamValues(u Upstream) string {
 		return "{}"
 	}
 	return string(b)
-}
-
-// splitModels turns the stored newline-joined list back into a slice, dropping
-// blanks so a trailing newline does not become a phantom model.
-func splitModels(s string) []string {
-	if strings.TrimSpace(s) == "" {
-		return nil
-	}
-	parts := strings.Split(s, "\n")
-	out := make([]string, 0, len(parts))
-	for _, p := range parts {
-		if p = strings.TrimSpace(p); p != "" {
-			out = append(out, p)
-		}
-	}
-	return out
 }

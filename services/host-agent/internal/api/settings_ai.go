@@ -94,14 +94,7 @@ func (m *aiSettingsModule) GetAIHandler() http.HandlerFunc {
 			Capabilities: map[string]aiCapabilityResponse{},
 		}
 		for _, e := range pool {
-			resp.Endpoints = append(resp.Endpoints, aiEndpointResponse{
-				ID:          e.ID,
-				Name:        e.Name,
-				BaseURL:     e.BaseURL,
-				Models:      e.Models,
-				HasAPIKey:   m.ai.APIKey(e.ID) != "",
-				ModelsError: m.ai.ModelsError(e.ID),
-			})
+			resp.Endpoints = append(resp.Endpoints, m.endpointResponse(e))
 		}
 		for _, capability := range endpoints.Capabilities {
 			sel := m.ai.Selection(capability)
@@ -311,7 +304,7 @@ func (m *aiSettingsModule) discover(id, apiKey string) {
 	}
 	var models []string
 	errText := ""
-	ep, err := inference.ParseEndpoint(endpoint.BaseURL)
+	ep, err := endpoint.Parsed()
 	if err != nil {
 		errText = err.Error()
 	} else if models, err = fetchModels(ep, apiKey); err != nil {
@@ -328,14 +321,20 @@ func (m *aiSettingsModule) respondEndpoint(w http.ResponseWriter, id string) {
 		respondError(w, http.StatusInternalServerError, "the AI endpoint did not persist")
 		return
 	}
-	respondJSON(w, http.StatusOK, aiEndpointResponse{
+	respondJSON(w, http.StatusOK, m.endpointResponse(e))
+}
+
+// endpointResponse renders one endpoint for the API. The credential is reported
+// as present or absent, never as a value.
+func (m *aiSettingsModule) endpointResponse(e endpoints.Endpoint) aiEndpointResponse {
+	return aiEndpointResponse{
 		ID:          e.ID,
 		Name:        e.Name,
 		BaseURL:     e.BaseURL,
 		Models:      e.Models,
-		HasAPIKey:   m.ai.APIKey(id) != "",
-		ModelsError: m.ai.ModelsError(id),
-	})
+		HasAPIKey:   m.ai.APIKey(e.ID) != "",
+		ModelsError: e.ModelsError,
+	}
 }
 
 // servedTo names each installed app that declares one capability. It reads the

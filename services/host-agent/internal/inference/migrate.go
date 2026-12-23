@@ -40,7 +40,7 @@ func MigrateUpstreamsToExternal(
 		// Absent means already migrated, or never configured. Both are a no-op.
 		return nil
 	}
-	settingsVal, err := DecodeSettings(upstreamsJSON, "")
+	settingsVal, err := DecodeSettings(upstreamsJSON)
 	if err != nil {
 		// An unreadable legacy value is not a reason to refuse to boot. Leave it
 		// where it is and say so loudly rather than deleting data nobody can read.

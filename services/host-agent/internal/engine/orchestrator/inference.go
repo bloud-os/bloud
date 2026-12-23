@@ -8,7 +8,6 @@ import (
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
-	"github.com/bloud-os/bloud/services/host-agent/internal/inference"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
 
@@ -133,7 +132,7 @@ func (o *Orchestrator) settingInferenceSource(requires []string) (bindings.Infer
 	if !ok {
 		return bindings.InferenceBinding{}, false
 	}
-	ep, err := inference.ParseEndpoint(endpoint.BaseURL)
+	ep, err := endpoint.Parsed()
 	if err != nil {
 		o.logger.Warn("configured AI endpoint does not parse; providing no inference binding", "error", err)
 		return bindings.InferenceBinding{}, false
@@ -199,9 +198,6 @@ func (o *Orchestrator) promotedSources(contract string, installed map[string]boo
 		candidates := o.providersOfContract(fallback)
 		var ready []providerSource
 		for _, src := range candidates {
-			if src.isSetting() {
-				continue
-			}
 			if installed[src.id] {
 				ready = append(ready, src)
 			}

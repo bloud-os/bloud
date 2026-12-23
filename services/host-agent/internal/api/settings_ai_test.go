@@ -504,3 +504,14 @@ func TestSetCapabilityHandler_ReProbesTheEndpointThatLostTheCapability(t *testin
 	assert.Equal(t, endpoints.HealthHealthy, health)
 	assert.Empty(t, cause)
 }
+
+// The list response reports the stored discovery failure from the endpoint
+// record itself, the same value the save response carries.
+func TestGetAIHandler_ReportsTheStoredModelsError(t *testing.T) {
+	h := newAIHarness(t)
+	require.Equal(t, http.StatusOK, h.create(t, `{"name":"Down","baseUrl":"http://127.0.0.1:1/v1"}`).Code)
+
+	got := h.get(t)
+	require.Len(t, got.Endpoints, 1)
+	assert.NotEmpty(t, got.Endpoints[0].ModelsError)
+}

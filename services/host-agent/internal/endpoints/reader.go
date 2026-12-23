@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/bloud-os/bloud/services/host-agent/internal/inference"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
 
@@ -95,16 +94,6 @@ func (r *Reader) SaveAPIKey(id, value string) error {
 		return nil
 	}
 	return r.secrets.SetAppSecret(store.ExternalSecretScope(id), SecretAPIKey, value)
-}
-
-// ModelsError returns why one endpoint's last discovery failed, empty when it did
-// not.
-func (r *Reader) ModelsError(id string) string {
-	e, ok := r.Find(id)
-	if !ok {
-		return ""
-	}
-	return e.ModelsError
 }
 
 // SetDiscovery records the outcome of one model-list read: the list on a success,
@@ -221,7 +210,7 @@ func (r *Reader) probeModelList(ctx context.Context, id string) (string, string)
 	if !ok {
 		return "", ""
 	}
-	ep, err := inference.ParseEndpoint(e.BaseURL)
+	ep, err := e.Parsed()
 	if err != nil {
 		return HealthFailed, "invalid endpoint: " + err.Error()
 	}
@@ -236,7 +225,7 @@ func (r *Reader) probeCapability(ctx context.Context, id, capability, model stri
 	if !ok {
 		return "", ""
 	}
-	ep, err := inference.ParseEndpoint(e.BaseURL)
+	ep, err := e.Parsed()
 	if err != nil {
 		return HealthFailed, "invalid endpoint: " + err.Error()
 	}
@@ -248,7 +237,7 @@ func (r *Reader) probeCapability(ctx context.Context, id, capability, model stri
 	if err != nil {
 		return HealthFailed, "invalid probe request: " + err.Error()
 	}
-	return r.probeRequest(ctx, id, http.MethodPost, ep.String()+"/embeddings", body, "application/json")
+	return r.probeRequest(ctx, id, http.MethodPost, ep.EmbeddingsURL(), body, "application/json")
 }
 
 // probeRequest performs one bounded health probe without recording the result.
@@ -413,6 +402,39 @@ func (r *Reader) Resolve(contract string) (Endpoint, Selection, bool) {
 		return Endpoint{}, Selection{}, false
 	}
 	return e, sel, true
+}
+
+// ResolvedRecords projects every configured capability into the record shape
+// resolution already speaks. A capability with no resolvable endpoint is
+// omitted. The records are a view, not stored rows, and nothing writes them
+// back.
+func (r *Reader) ResolvedRecords() []*store.ExternalApp {
+	out := make([]*store.ExternalApp, 0, len(Capabilities))
+	for _, capability := range Capabilities {
+		e, sel, ok := r.Resolve(capability)
+		if !ok {
+			continue
+		}
+		values := map[string]string{}
+		if sel.Model != "" {
+			values["model"] = sel.Model
+		}
+		encoded := "{}"
+		if len(values) > 0 {
+			if b, err := json.Marshal(map[string]any{capability: values}); err == nil {
+				encoded = string(b)
+			}
+		}
+		out = append(out, &store.ExternalApp{
+			ID:     e.ID,
+			Kind:   string(store.ExternalAppKindProvider),
+			Source: store.ExternalAppSourceForContract(capability),
+			Name:   e.Name,
+			URL:    e.BaseURL,
+			Values: encoded,
+		})
+	}
+	return out
 }
 
 func (r *Reader) writeSelections(sels map[string]Selection) error {
