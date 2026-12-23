@@ -183,3 +183,27 @@ function isFilled(input: ProviderInput, fieldValues: ProviderFieldValues, stored
 export function exampleEndpoint(appId?: string): string {
 	return appId ? `https://${appId}.example.com` : 'https://example.com';
 }
+
+
+/** Deep-enough copy of the stored contract values, so edits cannot mutate a record. */
+export function cloneProviderValues(
+	stored: Record<string, Record<string, string>> | undefined
+): Record<string, Record<string, string>> {
+	const copy: Record<string, Record<string, string>> = {};
+	for (const [contract, fields] of Object.entries(stored ?? {})) {
+		copy[contract] = { ...fields };
+	}
+	return copy;
+}
+
+/** Layer typed values over the stored copy, keeping keys the form did not send. */
+export function mergeProviderValues(
+	stored: Record<string, Record<string, string>> | undefined,
+	typed: Record<string, Record<string, string>>
+): Record<string, Record<string, string>> {
+	const merged = cloneProviderValues(stored);
+	for (const [contract, fields] of Object.entries(typed)) {
+		merged[contract] = { ...(merged[contract] ?? {}), ...fields };
+	}
+	return merged;
+}

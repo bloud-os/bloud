@@ -23,8 +23,10 @@
 	import { launcherPatch, providerPatch, type ExternalAppForm } from '$lib/utils/externalAppPatch';
 	import {
 		buildProviderPayload,
+		cloneProviderValues,
 		deriveProviderInputs,
 		exampleEndpoint,
+		mergeProviderValues,
 		missingProviderInputs,
 		readProviderInput,
 		type ProviderFieldValues
@@ -86,43 +88,6 @@
 	// fields teaches the operator that the fields are optional.
 	let canSubmit = $derived(missing.length === 0 && !loadingSchema);
 
-	/**
-	 * A copy-on-write copy of the stored contract values, so editing the form
-	 * cannot mutate the record in the list store.
-	 *
-	 * Deliberately not `structuredClone`: the record arrives out of Svelte state,
-	 * where the nested objects are proxies, and `structuredClone` throws on them
-	 * ("could not be cloned") rather than copying. A two-level spread is all the
-	 * shape needs, because contract values are a map of maps of strings and go no
-	 * deeper.
-	 */
-	function cloneValues(stored: Record<string, Record<string, string>> | undefined) {
-		const copy: Record<string, Record<string, string>> = {};
-		for (const [contract, fields] of Object.entries(stored ?? {})) {
-			copy[contract] = { ...fields };
-		}
-		return copy;
-	}
-
-	/**
-	 * The stored values with the typed ones layered on top, key by key.
-	 *
-	 * The layering is what keeps the fields this form no longer renders honest.
-	 * A static value the catalog answers is not an input here, so it never
-	 * appears in the typed payload, and the copy already on the record carries
-	 * through instead of being overwritten by an absent key.
-	 */
-	function mergeTypedValues(
-		stored: Record<string, Record<string, string>> | undefined,
-		typed: Record<string, Record<string, string>>
-	): Record<string, Record<string, string>> {
-		const merged = cloneValues(stored);
-		for (const [contract, fields] of Object.entries(typed)) {
-			merged[contract] = { ...(merged[contract] ?? {}), ...fields };
-		}
-		return merged;
-	}
-
 	// Seeded from the record, and re-seeded only when the record *identity*
 	// changes. A form that re-seeded on every store refresh would wipe what the
 	// operator is halfway through typing; one that never re-seeded would show
@@ -161,7 +126,7 @@
 	 * to match exactly what the form is about to render.
 	 */
 	function seedContractInputs(record: ExternalApp, contracts: ExternalProviderContract[]) {
-		const stored = cloneValues(record.values);
+		const stored = cloneProviderValues(record.values);
 		const seeded: ProviderFieldValues = {};
 		for (const input of deriveProviderInputs(contracts)) {
 			const value = readProviderInput(input, stored);
@@ -184,7 +149,7 @@
 				name,
 				url,
 				icon,
-				values: mergeTypedValues(app.values, typed.values),
+				values: mergeProviderValues(app.values, typed.values),
 				secrets: typed.secrets
 			};
 			const result = await externalActions.update(

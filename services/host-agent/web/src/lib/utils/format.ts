@@ -6,6 +6,11 @@
  * rollover, out-of-range percentages) are unit-testable.
  */
 
+/** Capitalize the first letter of a catalog id for display. */
+export function formatAppName(name: string): string {
+	return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** Binary size units, in ascending order. */
 const SIZE_UNITS = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'] as const;
 

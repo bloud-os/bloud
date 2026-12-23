@@ -14,7 +14,13 @@
 	import LauncherTile from './LauncherTile.svelte';
 	import WidgetWrapper from './WidgetWrapper.svelte';
 	import { diffGrid, type GridDiff, type GridNodeState } from '$lib/utils/gridDiff';
-	import { firstFreeSlot } from '$lib/utils/gridPlacement';
+	import {
+		fitToColumns,
+		isReplayingStoredLayout,
+		persistableLayout,
+		placementFor,
+		previewElements
+	} from '$lib/utils/gridPlacement';
 	import { GRID_BREAKPOINTS, GRID_CELL_HEIGHT, GRID_COLUMNS, GRID_GUTTER } from '$lib/gridGeometry';
 
 	interface Props {
@@ -102,34 +108,6 @@
 	}
 
 	/**
-	 * Row where widgets start: below the app tiles, so a fresh widget joins the
-	 * widget block instead of filling the first gap among the apps.
-	 */
-	function appBlockBottom(occupied: GridNodeState[]): number {
-		const appIds = new Set(
-			gridElements.current.filter((el) => el.type === 'app' || el.type === 'launcher').map((el) => el.id)
-		);
-		return occupied
-			.filter((node) => appIds.has(node.id))
-			.reduce((bottom, node) => Math.max(bottom, node.y + node.h), 0);
-	}
-
-	/**
-	 * Where a newly added element goes: a stored position always wins, an app
-	 * fills the first free cell, and a widget opens the block below the apps.
-	 */
-	function placementFor(element: GridElement, size: { w: number; h: number }) {
-		if (element.x !== null && element.y !== null) {
-			return { x: element.x, y: element.y };
-		}
-		if (element.type === 'app' || element.type === 'launcher') return { autoPosition: true as const };
-
-		const occupied = currentGridState();
-		const slot = firstFreeSlot(occupied, size.w, size.h, appBlockBottom(occupied), columns);
-		return { x: slot.x, y: slot.y };
-	}
-
-	/**
 	 * Size constraints for an item: app tiles are a fixed cell, widgets take
 	 * their registry default as the minimum and `maxSize` as the ceiling.
 	 */
@@ -160,7 +138,7 @@
 
 		const node = grid.addWidget({
 			id: element.id,
-			...placementFor(element, size),
+			...placementFor(element, size, gridElements.current, currentGridState(), columns),
 			...size,
 			noMove: false,
 		});
@@ -196,21 +174,6 @@
 	}
 
 	/**
-	 * Fit a stored position into the columns on screen. At desktop width this
-	 * is the identity; on a narrower preview it keeps items from being placed
-	 * past the last column.
-	 */
-	function fitToColumns(element: GridElement) {
-		const maxX = Math.max(0, columns - Math.min(element.w, columns));
-		return {
-			x: Math.min(Math.max(element.x ?? 0, 0), maxX),
-			y: element.y ?? 0,
-			w: Math.min(element.w, columns),
-			h: element.h,
-		};
-	}
-
-	/**
 	 * Tear down one grid item: unmount its Svelte component and remove the DOM
 	 * node without letting GridStack emit its own removal events.
 	 */
@@ -228,31 +191,9 @@
 
 	/** Persist the grid exactly as it currently stands as the user's layout. */
 	function persistLayout() {
-		const storeMap = new Map(gridElements.current.map((e) => [e.id, e]));
-		const settled = currentGridState().map((node) => {
-			const existing = storeMap.get(node.id);
-			return {
-				type: existing?.type ?? 'app',
-				id: node.id,
-				x: node.x,
-				y: node.y,
-				w: node.w,
-				h: node.h,
-			} satisfies GridElement;
-		});
-
+		const settled = persistableLayout(currentGridState(), gridElements.current);
 		if (settled.length === 0) return;
 		gridActions.saveLayout(settled);
-	}
-
-	/**
-	 * Whether this diff is only the stored layout being drawn for the first
-	 * time (an empty grid where every element already carries a position)
-	 * rather than a change worth saving back.
-	 */
-	function isReplayingStoredLayout(diff: GridDiff, elements: GridElement[]): boolean {
-		if (diff.remove.length > 0 || diff.add.length !== elements.length) return false;
-		return elements.every((el) => el.x !== null && el.y !== null);
 	}
 
 	/**
@@ -280,7 +221,7 @@
 			for (const element of diff.update) {
 				const node = findNodeById(element.id);
 				if (!node) continue;
-				grid.update(node, fitToColumns(element));
+				grid.update(node, fitToColumns(element, columns));
 			}
 		}
 
@@ -289,29 +230,6 @@
 		const persist =
 			diff.structural && !isReplayingStoredLayout(diff, elements) && columns === DESKTOP_COLUMNS;
 		if (persist) persistLayout();
-	}
-
-	/**
-	 * Dense reading-order layout for a narrow (preview) viewport. Compressing
-	 * the stored desktop positions into fewer columns leaves holes and pushes
-	 * items down, so the preview is laid out from scratch instead, and it is
-	 * never saved back.
-	 */
-	function previewElements(elements: GridElement[]): GridElement[] {
-		// Sort by the desktop layout's reading order: the home snapshot's
-		// element order is not guaranteed stable, and a preview that reshuffles
-		// on its own would be worse than a compressed one.
-		const readingOrder = (el: GridElement) => (el.y ?? Number.MAX_SAFE_INTEGER) * 1000 + (el.x ?? 0);
-
-		const placed: GridNodeState[] = [];
-		return [...elements]
-			.sort((a, b) => readingOrder(a) - readingOrder(b))
-			.map((element) => {
-				const w = Math.min(element.w, columns);
-				const slot = firstFreeSlot(placed, w, element.h, 0, columns);
-				placed.push({ id: element.id, x: slot.x, y: slot.y, w, h: element.h });
-				return { ...element, x: slot.x, y: slot.y, w };
-			});
 	}
 
 	/**
@@ -338,7 +256,7 @@
 		// The layout is authored at desktop width; anything narrower is a
 		// read-only preview that is re-derived rather than scaled, so
 		// narrowing and widening again cannot drift.
-		const target = columns === DESKTOP_COLUMNS ? elements : previewElements(elements);
+		const target = columns === DESKTOP_COLUMNS ? elements : previewElements(elements, columns);
 
 		// Membership is always reconciled. Geometry is re-laid out only when the
 		// column count changed: the grid owns tile positions, so a steady-state

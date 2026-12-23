@@ -1,6 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { isFailure, isWorking, phaseWord, showsPhase } from '../phase';
+import {
+	isFailure,
+	isWorking,
+	nodeName,
+	phaseWord,
+	reasonText,
+	resyncText,
+	showsPhase
+} from '../phase';
 
 // These four functions are the whole vocabulary of the page: what a card says,
 // what a dot means, and when neither is a lie.
@@ -48,5 +56,23 @@ describe('isWorking', () => {
 		// ERROR is terminal until something resets it, so a pulse here would send
 		// the reader to the one node nobody is touching.
 		expect(isWorking(true, 'failed')).toBe(false);
+	});
+});
+
+
+describe('node card text', () => {
+	it('joins the named parts and drops empty ones', () => {
+		expect(nodeName(['Jellyfin', 'running', '', false, 'system app'])).toBe('Jellyfin, running, system app');
+	});
+
+	it('keeps a waiting reason and prefixes a stopped one', () => {
+		expect(reasonText('waiting on immich')).toBe('waiting on immich');
+		expect(reasonText('pull failed')).toBe('stopped: pull failed');
+		expect(reasonText(undefined)).toBe('');
+	});
+
+	it('names the resync count only when there is one', () => {
+		expect(resyncText(0)).toBe('');
+		expect(resyncText(2)).toBe('restarted 2 times from resync');
 	});
 });

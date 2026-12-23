@@ -1,7 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { onMount } from 'svelte';
-	import { SvelteSet } from 'svelte/reactivity';
 	import Modal from './Modal.svelte';
 	import CloseButton from './CloseButton.svelte';
 	import CatalogAppCard from './CatalogAppCard.svelte';
@@ -14,6 +13,7 @@
 	import Icon from './Icon.svelte';
 	import { type CatalogApp, AppStatus } from '$lib/types';
 	import { installBrief, type BriefContext } from '$lib/utils/installBrief';
+	import { catalogCategories, filterCatalogApps } from '$lib/utils/catalogBrowse';
 	import { allApps, select, useAppActions } from '$lib/store';
 	import { fetchCatalog } from '$lib/clients/catalog';
 
@@ -95,43 +95,11 @@
 
 	let detailSections = $derived(selectedApp ? installBrief(selectedApp, briefContext) : []);
 
-	let categories = $derived.by(() => {
-		const cats = new SvelteSet<string>();
-		for (const app of catalogApps) {
-			if (app.category) cats.add(app.category);
-		}
-		return Array.from(cats).sort();
-	});
+	let categories = $derived(catalogCategories(catalogApps));
 
-	/** Case- and punctuation-insensitive, so "qBittorrent" sorts under Q, not Z. */
-	const nameCollator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
-
-	let filteredApps = $derived.by(() => {
-		let result = catalogApps;
-
-		if (selectedCategory) {
-			result = result.filter((app) => app.category === selectedCategory);
-		}
-
-		if (appliedQuery) {
-			const query = appliedQuery.toLowerCase();
-			result = result.filter(
-				(app) =>
-					app.catalogId.toLowerCase().includes(query) ||
-					app.displayName?.toLowerCase().includes(query) ||
-					app.description?.toLowerCase().includes(query)
-			);
-		}
-
-		/* The catalog arrives in app-id order, and ids do not sort where their labels
-		   do: `ha-mcp` sorts before `hermes` and `homeassistant` sorts after
-		   `hindsight`, so "Home Assistant MCP" and "Home Assistant" land at opposite
-		   ends of the H block. The copy is a new array because an unfiltered result is
-		   the store's own array. */
-		return [...result].sort((a, b) =>
-			nameCollator.compare(a.displayName ?? a.catalogId, b.displayName ?? b.catalogId)
-		);
-	});
+	let filteredApps = $derived(
+		filterCatalogApps(catalogApps, { query: appliedQuery, category: selectedCategory })
+	);
 
 	/**
 	 * The filter runs on a delay, not on every keystroke.

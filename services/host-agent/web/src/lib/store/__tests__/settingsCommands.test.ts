@@ -246,6 +246,18 @@ describe('the user list', () => {
 	const ada: ManagedUser = { id: 1, username: 'ada', name: 'Ada', is_admin: true, is_active: true };
 	const bob: ManagedUser = { id: 2, username: 'bob', name: 'Bob', is_admin: false, is_active: true };
 
+	it('keeps the previous list and records the error when a read fails', async () => {
+		dispatch(settingsLoaded({ field: 'users', value: [ada], at: 1 }));
+		server.fail('GET /api/admin/users', 503, 'identity provider unavailable');
+
+		const result = await commands.loadUsers();
+
+		expect(result.ok).toBe(false);
+		expect(getState().settings.users.phase).toBe('error');
+		expect(getState().settings.users.error).toBe('identity provider unavailable');
+		expect(getState().settings.users.value).toEqual([ada]);
+	});
+
 	it('shows a created member before the list is re-read', async () => {
 		dispatch(settingsLoaded({ field: 'users', value: [ada], at: 1 }));
 		server.json('POST /api/admin/users', null);

@@ -9,6 +9,8 @@
 	import type { CatalogApp } from '$lib/types';
 	import type { BriefSection } from '$lib/utils/installBrief';
 	import { getAppUrl } from '$lib/utils/appUrl';
+	import { catalogCardState } from '$lib/utils/catalogCard';
+	import { formatAppName } from '$lib/utils/format';
 	import { isAdmin, select } from '$lib/store';
 
 	const admin = select(isAdmin);
@@ -53,9 +55,10 @@
 
 	let { app, status = null, sections = [], onback, onclose, oninstall, onuninstall }: Props = $props();
 
-	let installed = $derived(status === 'running' || status === 'error' || status === 'failed');
-	let installing = $derived(status === 'installing' || status === 'starting');
-	let isUninstalling = $derived(status === 'uninstalling');
+	let cardState = $derived(catalogCardState(status));
+	let installed = $derived(cardState === 'installed');
+	let installing = $derived(cardState === 'installing');
+	let isUninstalling = $derived(cardState === 'uninstalling');
 	// Why this app cannot be installed yet, straight from the API. The same rule
 	// the orchestrator applies to the install, so the detail cannot offer a button
 	// the backend would refuse.
@@ -82,10 +85,6 @@
 
 	function doUninstall() {
 		onuninstall(app.catalogId);
-	}
-
-	function formatAppName(name: string): string {
-		return name.charAt(0).toUpperCase() + name.slice(1);
 	}
 </script>
 

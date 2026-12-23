@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { Handle, Position } from '@xyflow/svelte';
 	import { statusColor } from '$lib/utils/statusColor';
-	import { phaseWord, isFailure, isWorking, showsPhase } from './phase';
+	import { phaseWord, isFailure, isWorking, nodeName, reasonText, resyncText, showsPhase } from './phase';
 
 	interface NodeData {
 		displayName: string;
@@ -23,16 +23,8 @@
 	const working = $derived(isWorking(data.inFlight, phase));
 	const resync = $derived(data.resyncRestarts ?? 0);
 
-	const waiting = $derived((data.reason ?? '').startsWith('waiting on'));
 	const label = $derived(
-		[
-			data.displayName,
-			phase,
-			data.reason ? (waiting ? data.reason : `stopped: ${data.reason}`) : '',
-			resync > 0 ? `restarted ${resync} times from resync` : ''
-		]
-			.filter(Boolean)
-			.join(', ')
+		nodeName([data.displayName, phase, reasonText(data.reason), resyncText(resync)])
 	);
 </script>
 
