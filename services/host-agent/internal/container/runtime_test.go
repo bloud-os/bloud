@@ -518,6 +518,35 @@ func TestPodmanRuntimeEnsureCarriesStopTimeout(t *testing.T) {
 	assert.Equal(t, 120, client.created[0].StopTimeout)
 }
 
+func TestPodmanRuntimeEnsureCarriesLogSize(t *testing.T) {
+	client := &fakePodmanClient{}
+	runtime := newPodmanRuntime(client)
+
+	_, err := runtime.Ensure(context.Background(), Spec{
+		Name: "apps-x", Image: "img", LogSize: 10 << 20,
+	})
+	require.NoError(t, err)
+	require.Len(t, client.created, 1)
+	assert.Equal(t, int64(10<<20), client.created[0].LogSize)
+}
+
+// TestLogSizeMovesTheSpecRevision pins that the log cap is part of desired
+// state. The cap is fixed when the container is created, so a field left out
+// of the hash would keep every container created before the cap existed on
+// the unbounded log it first got, however long the instance runs.
+func TestLogSizeMovesTheSpecRevision(t *testing.T) {
+	base := Spec{Name: "apps-x", Image: "img"}
+	before, err := base.Revision()
+	require.NoError(t, err)
+
+	capped := base
+	capped.LogSize = 10 << 20
+	after, err := capped.Revision()
+	require.NoError(t, err)
+
+	assert.NotEqual(t, before, after, "the log cap is part of desired state")
+}
+
 // TestStopTimeoutMovesTheSpecRevision pins that a grace change reaches an install
 // that already has the container. The grace is fixed when the container is created,
 // so a field left out of the hash would leave every existing container on the grace

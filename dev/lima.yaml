@@ -92,7 +92,9 @@ provision:
       #!/bin/bash
       set -eux
 
-      # Rootless podman on Lima: cgroupfs manager + k8s-file logging
+      # Rootless podman on Lima: cgroupfs manager + k8s-file logging with a
+      # log cap, the same cap Bloud sets on every managed container at create
+      # time (container.DefaultLogSize), so dev and production agree.
       mkdir -p ~/.config/containers
       cat > ~/.config/containers/containers.conf << 'CONF'
       [engine]
@@ -100,4 +102,5 @@ provision:
 
       [containers]
       log_driver = "k8s-file"
+      log_size_max = 10485760
       CONF
