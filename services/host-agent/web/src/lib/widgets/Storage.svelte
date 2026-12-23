@@ -8,6 +8,7 @@
 		free: number;
 		percentage: number;
 		path: string;
+		stores?: { name: string; path: string; used: number }[];
 	}
 
 	const REFRESH_MS = 30_000;
@@ -64,6 +65,16 @@
 			<span>{formatPercent(used)} used</span>
 			<span>{formatBytes(storage.free)} free</span>
 		</div>
+		{#if storage.stores && storage.stores.length > 0}
+			<ul class="stores">
+				{#each storage.stores as store (store.name)}
+					<li title={store.path}>
+						<span class="store-name">{store.name}</span>
+						<span class="store-used">{formatBytes(store.used)}</span>
+					</li>
+			{/each}
+			</ul>
+		{/if}
 		{#if storage.path}
 			<span class="path" title={storage.path}>{storage.path}</span>
 		{/if}
@@ -127,6 +138,35 @@
 		white-space: nowrap;
 		overflow: hidden;
 		text-overflow: ellipsis;
+	}
+
+	.stores {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+	}
+
+	.stores li {
+		display: flex;
+		justify-content: space-between;
+		gap: var(--space-sm);
+		font-family: var(--font-sans);
+		font-size: 0.75rem;
+		color: var(--color-text-secondary);
+		font-variant-numeric: tabular-nums;
+	}
+
+	.store-name {
+		white-space: nowrap;
+		overflow: hidden;
+		text-overflow: ellipsis;
+	}
+
+	.store-used {
+		color: var(--color-text-muted);
 	}
 
 	.notice {
