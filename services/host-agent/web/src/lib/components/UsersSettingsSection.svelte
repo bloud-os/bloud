@@ -113,6 +113,10 @@
 				<div class="form-row">
 					<div class="form-field">
 						<label for="new-username">Username</label>
+						<!-- The server rejects a username shorter than 3, longer than 30, or
+						     holding anything but letters, numbers and underscores
+						     (validateCreateUserRequest), so the form carries the same limits
+						     and the browser says so before a request leaves. -->
 						<input
 							id="new-username"
 							type="text"
@@ -120,6 +124,9 @@
 							autocapitalize="none"
 							bind:value={newUsername}
 							required
+							minlength={3}
+							maxlength={30}
+							pattern="[a-zA-Z0-9_]+"
 						/>
 					</div>
 					<div class="form-field">
@@ -133,6 +140,7 @@
 							autocomplete="new-password"
 							bind:value={newPassword}
 							required
+							minlength={8}
 						/>
 					</div>
 					<div class="form-field">
