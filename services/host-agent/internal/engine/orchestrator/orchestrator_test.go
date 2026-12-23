@@ -880,6 +880,24 @@ func TestContainerSpecFromDef_CollectsAllNetworks(t *testing.T) {
 	assert.Equal(t, "http://apps-authentik-server:9000", spec.Environment["AUTHENTIK_HOST"])
 }
 
+func TestContainerNetworks_PreservesSingularBeforePlural(t *testing.T) {
+	cases := []struct {
+		name string
+		def  catalog.ContainerDef
+		want []string
+	}{
+		{name: "singular before plural", def: catalog.ContainerDef{Network: "a", Networks: []string{"a", "b"}}, want: []string{"a", "b"}},
+		{name: "plural order kept", def: catalog.ContainerDef{Networks: []string{"b", "a"}}, want: []string{"b", "a"}},
+		{name: "singular only", def: catalog.ContainerDef{Network: "a"}, want: []string{"a"}},
+		{name: "none", def: catalog.ContainerDef{}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			assert.Equal(t, c.want, containerNetworks(c.def))
+		})
+	}
+}
+
 func TestContainerSpecFromDef_SingularNetworkOnly(t *testing.T) {
 	def := catalog.ContainerDef{
 		Name:    "apps-jellyfin",

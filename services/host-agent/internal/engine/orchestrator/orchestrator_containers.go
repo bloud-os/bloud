@@ -210,6 +210,22 @@ func (o *Orchestrator) SyncRoutes() error {
 	return o.traefikGen.Generate(apps)
 }
 
+// containerNetworks returns the container's networks, preserving the singular
+// Network (if set) before the plural Networks list and skipping an equal
+// plural entry.
+func containerNetworks(def catalog.ContainerDef) []string {
+	var networks []string
+	if def.Network != "" {
+		networks = append(networks, def.Network)
+	}
+	for _, n := range def.Networks {
+		if n != def.Network {
+			networks = append(networks, n)
+		}
+	}
+	return networks
+}
+
 // ContainerSpecFromDef builds a container spec from a ContainerDef.
 // appCatalogID is the owning app's catalog ID, used for the io.bloud.app label
 // and for resolving {{appDataDir}}.
@@ -232,17 +248,7 @@ func ContainerSpecFromDef(def catalog.ContainerDef, appCatalogID string, dataDir
 		return value
 	}
 
-	// Collect all networks the container should attach to, preserving the
-	// singular Network (if set) before the plural Networks list.
-	var networks []string
-	if def.Network != "" {
-		networks = append(networks, def.Network)
-	}
-	for _, n := range def.Networks {
-		if n != def.Network {
-			networks = append(networks, n)
-		}
-	}
+	networks := containerNetworks(def)
 
 	env := make(map[string]string, len(def.Environment))
 	for k, v := range def.Environment {

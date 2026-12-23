@@ -176,6 +176,7 @@ var (
 	_ Intent = InstallAppIntent{}
 	_ Intent = UninstallAppIntent{}
 	_ Intent = RenameAppIntent{}
+	_ Intent = RevokeClientSessionsIntent{}
 	_ Intent = ReconcileIntent{}
 	_ Intent = AddExternalAppIntent{}
 	_ Intent = UpdateExternalAppIntent{}

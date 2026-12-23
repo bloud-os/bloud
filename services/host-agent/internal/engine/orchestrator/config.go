@@ -2,10 +2,9 @@
 
 package orchestrator
 
-// config.go declares the outbound dependency interfaces the orchestrator
-// package requires from the outside world. All of these are fields of
-// OrchestratorConfig (defined in orchestrator.go) and are set once at
-// construction time via NewOrchestrator.
+// config.go declares the SSO provisioner interface the orchestrator requires
+// from the outside world. Its field lives in SSOConfig (defined in
+// subsystems.go) and is set once at construction time via NewOrchestrator.
 
 import (
 	"context"

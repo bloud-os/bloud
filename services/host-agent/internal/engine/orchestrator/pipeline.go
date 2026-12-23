@@ -107,7 +107,7 @@ func (o *Orchestrator) applyInstallIntent(intent InstallAppIntent) {
 			continue
 		}
 		o.logger.Info("recording required provider", "app", appName, "provider", provider.Source)
-		if err := o.recordIntent(provider.Source, nil); err != nil {
+		if err := o.recordIntent(provider.Source); err != nil {
 			o.logger.Error("failed to record required provider", "app", appName, "provider", provider.Source, "error", err)
 			return
 		}
@@ -115,7 +115,7 @@ func (o *Orchestrator) applyInstallIntent(intent InstallAppIntent) {
 
 	// Record the target app. It carries no recorded integration config: the
 	// wiring is the declared compatible set, not a value chosen at install.
-	if err := o.recordIntent(appName, nil); err != nil {
+	if err := o.recordIntent(appName); err != nil {
 		o.logger.Error("failed to record app", "app", appName, "error", err)
 		return
 	}
@@ -173,7 +173,7 @@ func (o *Orchestrator) applyUninstallIntent(intent UninstallAppIntent, pendingCl
 }
 
 // recordIntent writes an app to the store if it's not already running.
-func (o *Orchestrator) recordIntent(appName string, integrations map[string]string) error {
+func (o *Orchestrator) recordIntent(appName string) error {
 	if o.appStore == nil || o.catalog == nil {
 		return nil
 	}
@@ -191,8 +191,8 @@ func (o *Orchestrator) recordIntent(appName string, integrations map[string]stri
 	if err != nil {
 		return err
 	}
-	o.logger.Info("recording app in store", "app", appName, "integrations", len(integrations))
-	return o.appStore.Install(app.CatalogID, app.DisplayName, app.Version, integrations, &store.InstallOptions{
+	o.logger.Info("recording app in store", "app", appName)
+	return o.appStore.Install(app.CatalogID, app.DisplayName, app.Version, nil, &store.InstallOptions{
 		Port:     app.Port,
 		IsSystem: app.IsSystem,
 	})
