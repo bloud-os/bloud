@@ -475,6 +475,30 @@ func TestBuildContainerSpec_StopTimeout(t *testing.T) {
 	assert.Equal(t, 120, spec["stop_timeout"])
 }
 
+// TestBuildContainerSpec_LogSize names the key podman reads for the log cap.
+// Checked against a live podman 5.4.2 API: `log_configuration.size` in the
+// create body, in bytes, lands in HostConfig.LogConfig.Size as reported by
+// `podman inspect`, and a made-up key leaves the cap unset with no error to
+// show for it, because podman decodes the body with unknown fields allowed.
+func TestBuildContainerSpec_LogSize(t *testing.T) {
+	spec := buildContainerSpec(ContainerConfig{
+		Name:    "apps-x",
+		Image:   "img",
+		LogSize: 10 << 20,
+	})
+	logConfig, ok := spec["log_configuration"].(map[string]any)
+	require.True(t, ok, "the create body carries a log_configuration object")
+	assert.Equal(t, int64(10<<20), logConfig["size"], "bytes, under podman's own specgen key")
+}
+
+// TestBuildContainerSpec_OmitsUnsetLogSize keeps an undeclared cap out of the
+// body. Zero is "leave the host default", and sending 0 would ask for no logs
+// at all rather than an absence of request.
+func TestBuildContainerSpec_OmitsUnsetLogSize(t *testing.T) {
+	spec := buildContainerSpec(ContainerConfig{Name: "apps-x", Image: "img"})
+	assert.NotContains(t, spec, "log_configuration")
+}
+
 // TestBuildContainerSpec_OmitsUnsetStopTimeout keeps an undeclared grace out of the
 // body. Zero is "leave the default", and sending 0 would ask for no grace at all.
 func TestBuildContainerSpec_OmitsUnsetStopTimeout(t *testing.T) {

@@ -60,7 +60,21 @@ type Spec struct {
 	// hashes, so canonicalising here makes "256m" and "268435456" the same
 	// desired state instead of a spurious recreate.
 	ShmSize int64
+	// LogSize is the maximum size in bytes of the container's log. Zero
+	// leaves the host default. The cap is fixed when the container is
+	// created, so it belongs to the spec revision like StopTimeout: a change
+	// has to recreate the container to take effect. Every managed container
+	// carries DefaultLogSize, set where the spec is built.
+	LogSize int64
 }
+
+// DefaultLogSize is the log cap every managed container carries. It is 10 MiB:
+// small enough that a chatty app cannot fill a home server's disk, and large
+// enough to hold a debuggable window of recent logs. Podman enforces the cap
+// by truncating the log file when it is exceeded, on the k8s-file and
+// json-file drivers; on a journald host the journal stays under systemd's own
+// retention, which Bloud neither sets nor reads.
+const DefaultLogSize int64 = 10 << 20
 
 type Port struct {
 	Host      int
@@ -479,6 +493,7 @@ func toPodmanConfig(spec Spec, revision string) podman.ContainerConfig {
 		RestartPolicy: spec.RestartPolicy,
 		StopTimeout:   spec.StopTimeout,
 		ShmSize:       spec.ShmSize,
+		LogSize:       spec.LogSize,
 	}
 	for _, port := range spec.Ports {
 		config.Ports = append(config.Ports, podman.PortMapping{

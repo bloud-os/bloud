@@ -931,6 +931,21 @@ func TestContainerSpecFromDef_MapsShmSize(t *testing.T) {
 	assert.Contains(t, err.Error(), `container "apps-x"`)
 }
 
+// TestComputeContainerSpec_SetsDefaultLogSize pins that every managed
+// container carries a log cap. The cap is a platform guarantee applied where
+// the spec is computed, next to the instance clock, and it lands in the spec
+// so the revision carries it: a cap applied only at create time would leave
+// every container created before the cap existed on the unbounded log it
+// first got.
+func TestComputeContainerSpec_SetsDefaultLogSize(t *testing.T) {
+	orch, _, _ := newTimezoneOrchestrator(t, "", nil)
+	def := catalog.ContainerDef{Name: "apps-demo", Image: "alpine:3.20"}
+
+	spec, err := orch.computeContainerSpec(&def, "demo")
+	require.NoError(t, err)
+	assert.Equal(t, containerruntime.DefaultLogSize, spec.LogSize)
+}
+
 // ============================================================================
 // S9: framework-owned AppPhaseBudget + shutdown-interrupt semantics
 // ============================================================================

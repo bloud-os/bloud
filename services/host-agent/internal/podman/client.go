@@ -51,6 +51,13 @@ type ContainerConfig struct {
 	// at 64MB. Checked against podman 5.4, where `shm_size` lands in
 	// HostConfig.ShmSize and a made-up key leaves it at the 65536000 default.
 	ShmSize int64 `json:"shm_size,omitempty"`
+	// LogSize is the maximum size in bytes of the container's log. Zero leaves
+	// the host default, which carries no cap of its own.
+	//
+	// Checked against podman 5.4.2: `log_configuration.size` in the create
+	// body, in bytes, lands in HostConfig.LogConfig.Size as `podman inspect`
+	// reports it, and a made-up key leaves the cap unset without an error.
+	LogSize int64 `json:"log_size,omitempty"`
 }
 
 // PortMapping maps container port to host
@@ -548,6 +555,13 @@ func buildContainerSpec(config ContainerConfig) map[string]any {
 	// included) ever notices. See catalog.ContainerDef.ShmSize.
 	if config.ShmSize > 0 {
 		spec["shm_size"] = config.ShmSize
+	}
+	// Log size cap. Without it a chatty app fills the disk it writes to, and
+	// the symptom is a container that cannot write, far from any cause. Podman
+	// enforces the cap by truncating the log file when it is exceeded, on the
+	// k8s-file and json-file drivers. See container.DefaultLogSize.
+	if config.LogSize > 0 {
+		spec["log_configuration"] = map[string]any{"size": config.LogSize}
 	}
 
 	return spec
