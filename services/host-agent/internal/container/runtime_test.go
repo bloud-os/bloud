@@ -235,6 +235,26 @@ func TestPodmanRuntimeEnsureRefusesUnmanagedContainer(t *testing.T) {
 	assert.Empty(t, client.created)
 }
 
+// Ensure must refuse any unmanaged container even when its labels happen to
+// match the desired revision: the start fast path still mutates the container.
+func TestPodmanRuntimeEnsureRefusesUnmanagedContainerWithMatchingRevision(t *testing.T) {
+	spec := Spec{Name: "apps-jellyfin", Image: "jellyfin:1"}
+	revision, err := spec.Revision()
+	require.NoError(t, err)
+	client := &fakePodmanClient{
+		current: &podman.ContainerDetails{
+			Name:   "apps-jellyfin",
+			State:  "created",
+			Labels: map[string]string{SpecRevisionLabel: revision},
+		},
+	}
+	runtime := newPodmanRuntime(client)
+
+	_, err = runtime.Ensure(context.Background(), spec)
+	require.ErrorContains(t, err, "unmanaged")
+	assert.Empty(t, client.started, "an unmanaged container must never be started")
+}
+
 // A registry outage during a spec change must leave the running container
 // exactly where it was. The old order removed first and pulled second, so
 // this was the scenario that took the app down with no rollback.
@@ -253,6 +273,35 @@ func TestPodmanRuntimePullFailureLeavesExistingContainerUntouched(t *testing.T) 
 	_, err := runtime.Ensure(context.Background(), Spec{Name: "apps-jellyfin", Image: "jellyfin:2"})
 	require.Error(t, err, "the pull failure must surface")
 	assert.Empty(t, client.removed, "a failed pull must not cost the running container")
+	assert.Empty(t, client.created)
+	require.NotNil(t, client.current, "the existing container must still be there")
+	assert.Equal(t, "running", client.current.State)
+}
+
+// An env file that cannot be read is a config error, not a reason to destroy
+// the container that is still serving. Config construction must run before the
+// current container is removed.
+func TestPodmanRuntimeEnvFileFailureOnRecreateLeavesExistingContainerUntouched(t *testing.T) {
+	missing := t.TempDir() + "/absent-env"
+	client := &fakePodmanClient{
+		current: &podman.ContainerDetails{
+			ID:     "old",
+			Name:   "apps-dav-mcp",
+			State:  "running",
+			Labels: map[string]string{ManagedLabel: "true"},
+		},
+	}
+	runtime := newPodmanRuntime(client)
+
+	_, err := runtime.Ensure(context.Background(), Spec{
+		Name:    "apps-dav-mcp",
+		Image:   "img:2",
+		EnvFile: missing,
+	})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "read env file")
+	assert.Empty(t, client.stopped, "a bad env file must not stop the running container")
+	assert.Empty(t, client.removed, "a bad env file must not remove the running container")
 	assert.Empty(t, client.created)
 	require.NotNil(t, client.current, "the existing container must still be there")
 	assert.Equal(t, "running", client.current.State)
