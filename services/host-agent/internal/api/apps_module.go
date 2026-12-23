@@ -73,6 +73,10 @@ type appsModule struct {
 	// imageSizeResolver returns the on-disk size (bytes) of a locally
 	// present image. Nil disables the catalog size fallback.
 	imageSizeResolver func(ctx context.Context, image string) (int64, bool)
+	// freeBytes reports the free bytes on the filesystem an install writes
+	// to. Nil reads the data directory filesystem, falling back to the root
+	// filesystem. Tests replace it with SetFreeBytes.
+	freeBytes func() (uint64, error)
 	// plans answers what an install or uninstall would do before it is
 	// committed. Nil means no plan source was wired, which the handlers
 	// report as 503 rather than as an empty plan: "nothing to install" and
@@ -142,25 +146,7 @@ func (m *appsModule) GetCatalog(ctx context.Context) ([]*catalog.App, error) {
 		return apps, nil
 	}
 	for _, app := range apps {
-		if app.EstimatedSizeMB > 0 || len(app.Containers) == 0 {
-			continue
-		}
-		var total int64
-		seen := make(map[string]bool, len(app.Containers))
-		for _, def := range app.Containers {
-			if seen[def.Image] {
-				continue // shared images (e.g. server+worker) pull once
-			}
-			seen[def.Image] = true
-			if size, ok := m.imageSizeResolver(ctx, def.Image); ok {
-				total += size
-			}
-		}
-		if total > 0 {
-			// Mutates the cached entry: the size is stable for the lifetime
-			// of the local image and re-resolution is cheap when absent.
-			app.EstimatedSizeMB = int(total / (1024 * 1024))
-		}
+		m.estimateSizeMB(ctx, app)
 	}
 	return apps, nil
 }
@@ -205,7 +191,9 @@ func (m *appsModule) AppMetadata(name string) (*catalog.App, error) {
 	return app, nil
 }
 
-// Install submits an install intent and answers 202. The orchestrator is the
+// Install submits an install intent and answers 202. It refuses first when
+// the app's size estimate does not fit the free space minus the safety floor,
+// answering the refusal as a 400 that names both numbers. The orchestrator is the
 // only store writer, so no row exists yet when the intent is only enqueued:
 // the response carries the current record when one exists (a reinstall of a
 // running app), and a record synthesized from the catalog with status
@@ -225,6 +213,24 @@ func (m *appsModule) Install(name string) (*IntentRef, *installedAppResponse, er
 	// its polling budget on, and the reason only ever reaches the log.
 	if blockers := catalog.SettingRequirementBlockers(def, m.isConfiguredContract); len(blockers) > 0 {
 		return nil, nil, &installBlockedError{app: name, blockers: blockers}
+	}
+	// Refuse an install that cannot fit: the estimate against the free space
+	// minus the safety floor. A 5 GB app onto a full disk fails later as a
+	// container that will not start, so the refusal names both numbers here.
+	if estimateMB := m.estimateSizeMB(context.Background(), def); estimateMB > 0 {
+		free, err := m.readFreeBytes()
+		if err != nil {
+			// A failed read must not block an install: log and let the
+			// pull itself surface the real error if the disk is full.
+			m.logger.Warn("install disk check skipped", "app", name, "error", err)
+		} else if estimate := uint64(estimateMB) * 1024 * 1024; free+installSpaceFloorBytes < estimate {
+			return nil, nil, &insufficientSpaceError{
+				app:        name,
+				estimateMB: estimateMB,
+				freeMB:     int(free / (1024 * 1024)),
+				floorMB:    int(installSpaceFloorBytes / (1024 * 1024)),
+			}
+		}
 	}
 	intent := orchestrator.NewInstallAppIntent(name)
 	m.orch.Submit(intent)
@@ -262,7 +268,8 @@ func (m *appsModule) Install(name string) (*IntentRef, *installedAppResponse, er
 }
 
 // isConfiguredContract and installBlockedError live in apps_blockers.go, next to
-// the other half of the same question.
+// the other half of the same question. The install disk check lives in
+// apps_disk.go.
 
 func (m *appsModule) Uninstall(name string, clearData bool) (*IntentRef, error) {
 	if m.orch == nil {
@@ -545,6 +552,15 @@ func (m *appsModule) InstallHandler() http.HandlerFunc {
 				respondJSON(w, http.StatusConflict, map[string]any{
 					"error":    blocked.Error(),
 					"blockers": blocked.Blockers(),
+				})
+				return
+			}
+			var space *insufficientSpaceError
+			if errors.As(err, &space) {
+				respondJSON(w, http.StatusBadRequest, map[string]any{
+					"error":      space.Error(),
+					"estimateMB": space.estimateMB,
+					"freeMB":     space.freeMB,
 				})
 				return
 			}
