@@ -10,11 +10,25 @@ function user(username: string, isAdmin: boolean): ManagedUser {
 const admin = user('daniel', true);
 const member = user('sam', false);
 const otherAdmin = user('robin', true);
+// The store gives a pending member id 0 until the create confirms.
+const pendingMember: ManagedUser = {
+	id: 0,
+	username: 'kim',
+	name: 'kim',
+	is_admin: false,
+	is_active: true
+};
 
 describe('guardUserRow', () => {
 	it('leaves an ordinary row unguarded', () => {
 		const guard = guardUserRow(member, [admin, member], 'daniel');
-		expect(guard).toEqual({ lastAdmin: false, isSelf: false, reason: '' });
+		expect(guard).toEqual({ lastAdmin: false, isSelf: false, pending: false, reason: '' });
+	});
+
+	it('flags a row whose create has not confirmed yet', () => {
+		const guard = guardUserRow(pendingMember, [admin, pendingMember], 'daniel');
+		expect(guard.pending).toBe(true);
+		expect(guard.reason).toContain('still creating');
 	});
 
 	it('flags the only admin when somebody else is around', () => {
@@ -69,6 +83,10 @@ describe('demoteBlocked', () => {
 	it('never blocks a promotion', () => {
 		expect(demoteBlocked(guardUserRow(member, [admin], 'robin'))).toBe(false);
 	});
+
+	it('blocks a role change while the row is still being created', () => {
+		expect(demoteBlocked(guardUserRow(pendingMember, [admin, pendingMember], 'daniel'))).toBe(true);
+	});
 });
 
 describe('deleteBlocked', () => {
@@ -83,5 +101,11 @@ describe('deleteBlocked', () => {
 	it('allows a member and a non-last admin', () => {
 		expect(deleteBlocked(guardUserRow(member, [admin, member], 'robin'))).toBe(false);
 		expect(deleteBlocked(guardUserRow(admin, [admin, otherAdmin], 'robin'))).toBe(false);
+	});
+
+	it('blocks deleting a row whose create has not confirmed yet', () => {
+		// A delete that lands before the create finishes leaves the new user
+		// standing in the identity provider, so the deleted row comes back.
+		expect(deleteBlocked(guardUserRow(pendingMember, [admin, pendingMember], 'daniel'))).toBe(true);
 	});
 });
