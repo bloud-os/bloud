@@ -27,6 +27,31 @@
 	let drawerFor = $state<string | null>(null);
 	const mobileNavOpen = $derived(drawerFor === currentPath);
 
+	// The drawer owns the keyboard: Escape closes it, and when it closes the
+	// focus goes back to the button that opened it, not to whatever the drawer
+	// covered. The hamburger is the trigger, so it is the landing place.
+	let menuBtnEl = $state<HTMLButtonElement | null>(null);
+	let drawerWasOpen = false;
+
+	$effect(() => {
+		if (mobileNavOpen) {
+			drawerWasOpen = true;
+			return;
+		}
+		if (!drawerWasOpen) return;
+		drawerWasOpen = false;
+		menuBtnEl?.focus();
+	});
+
+	$effect(() => {
+		if (!mobileNavOpen) return;
+		const closeOnEscape = (event: KeyboardEvent) => {
+			if (event.key === 'Escape') drawerFor = null;
+		};
+		window.addEventListener('keydown', closeOnEscape);
+		return () => window.removeEventListener('keydown', closeOnEscape);
+	});
+
 	// The session read and the stream are the store's business now. This page only
 	// says when the dashboard starts and stops, and renders the four states the
 	// session slice can be in: not asked yet, anonymous, needs setup, ready.
@@ -83,6 +108,7 @@
 				type="button"
 				aria-label="Open navigation"
 				aria-expanded={mobileNavOpen}
+				bind:this={menuBtnEl}
 				onclick={() => (drawerFor = currentPath)}
 			>
 				<Icon name="menu" size={22} />

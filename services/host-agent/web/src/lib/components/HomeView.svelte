@@ -506,4 +506,14 @@
 		line-height: 1.3;
 		color: var(--color-text-muted);
 	}
+
+	/* Below 640px the header stacks and the Add button sits on the left, so a
+	   menu anchored to its right edge opens off the left of the screen. Anchor
+	   the left edge to the button instead: 300px fits a 320px-wide phone. */
+	@media (max-width: 640px) {
+		.add-menu-list {
+			left: 0;
+			right: auto;
+		}
+	}
 </style>
