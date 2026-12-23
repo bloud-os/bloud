@@ -4,6 +4,7 @@ package api
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -196,6 +197,34 @@ type sessionStoreInterface interface {
 	Create(userID, username string, role store.Role) (*store.Session, error)
 	Get(sessionID string) (*store.Session, error)
 	Delete(sessionID string) error
+}
+
+// errSessionNotFound reports a session the store has no row for.
+var errSessionNotFound = errors.New("session not found")
+
+// errSessionExpired reports a session past its expiry or with no role. The row
+// of an expired or role-less session is deleted on the way out so the browser
+// stops presenting it.
+var errSessionExpired = errors.New("session expired")
+
+// lookupValidSession loads a session and refuses a missing, expired, or
+// role-less one. It is the single session rule for the auth middleware and
+// /auth/me, so both surfaces accept and reject the same rows.
+func lookupValidSession(sessionStore sessionStoreInterface, sessionID string, logger *slog.Logger) (*store.Session, error) {
+	session, err := sessionStore.Get(sessionID)
+	if err != nil {
+		return nil, err
+	}
+	if session == nil {
+		return nil, errSessionNotFound
+	}
+	if time.Now().After(session.ExpiresAt) || session.Role == "" {
+		if err := sessionStore.Delete(session.ID); err != nil && logger != nil {
+			logger.Warn("failed to delete refused session", "error", err)
+		}
+		return nil, errSessionExpired
+	}
+	return session, nil
 }
 
 // AuthentikClientInterface abstracts the Authentik OIDC client so we can

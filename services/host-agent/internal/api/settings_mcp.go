@@ -3,8 +3,6 @@
 package api
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 
@@ -53,8 +51,7 @@ func (m *settingsModule) SetMCPWriteEnabledHandler() http.HandlerFunc {
 		var req struct {
 			Enabled bool `json:"enabled"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeJSONBody(w, r, &req) {
 			return
 		}
 		value := "false"
@@ -62,14 +59,7 @@ func (m *settingsModule) SetMCPWriteEnabledHandler() http.HandlerFunc {
 			value = "true"
 		}
 		if err := m.SetMCPWriteEnabled(value); err != nil {
-			switch {
-			case errors.Is(err, errSettingsUnavailable):
-				respondError(w, http.StatusServiceUnavailable, err.Error())
-			case errors.Is(err, errSettingStoreFailed):
-				respondError(w, http.StatusInternalServerError, "could not store the setting")
-			default:
-				respondError(w, http.StatusBadRequest, err.Error())
-			}
+			respondSettingsWriteError(w, err, "could not store the setting")
 			return
 		}
 		respondJSON(w, http.StatusOK, mcpWriteEnabledResponse{Enabled: m.mcpWriteEnabled()})

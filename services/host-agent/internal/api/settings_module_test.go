@@ -5,6 +5,8 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -595,3 +597,53 @@ var _ store.PreferencesStoreInterface = (*FakePreferencesStore)(nil)
 
 // Suppress unused
 var _ = strings.NewReader
+
+func TestRespondSettingsWriteError(t *testing.T) {
+	cases := []struct {
+		name       string
+		err        error
+		wantStatus int
+		wantError  string
+	}{
+		{"unavailable is 503", errSettingsUnavailable, http.StatusServiceUnavailable, errSettingsUnavailable.Error()},
+		{"store failure is 500 with caller message", fmt.Errorf("%w: disk full", errSettingStoreFailed), http.StatusInternalServerError, "could not store it"},
+		{"validation is 400 with its own text", errors.New("bad value"), http.StatusBadRequest, "bad value"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			respondSettingsWriteError(w, tc.err, "could not store it")
+			assert.Equal(t, tc.wantStatus, w.Code)
+
+			var body map[string]string
+			require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
+			assert.Equal(t, tc.wantError, body["error"])
+		})
+	}
+}
+
+func TestDecodeJSONBody(t *testing.T) {
+	t.Run("valid body decodes", func(t *testing.T) {
+		var body struct {
+			Value string `json:"value"`
+		}
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"value":"ok"}`))
+		assert.True(t, decodeJSONBody(w, r, &body))
+		assert.Equal(t, "ok", body.Value)
+	})
+
+	t.Run("malformed body answers 400", func(t *testing.T) {
+		var body struct {
+			Value string `json:"value"`
+		}
+		w := httptest.NewRecorder()
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{not json`))
+		assert.False(t, decodeJSONBody(w, r, &body))
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+
+		var resp map[string]string
+		require.NoError(t, json.NewDecoder(w.Body).Decode(&resp))
+		assert.Equal(t, "invalid request body", resp["error"])
+	})
+}

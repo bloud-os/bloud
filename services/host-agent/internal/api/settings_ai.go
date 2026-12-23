@@ -120,8 +120,7 @@ func (m *aiSettingsModule) GetAIHandler() http.HandlerFunc {
 func (m *aiSettingsModule) CreateEndpointHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req endpointWriteRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeJSONBody(w, r, &req) {
 			return
 		}
 		ep, ok := parseEndpointOr400(w, req.BaseURL, req.Name)
@@ -168,8 +167,7 @@ func (m *aiSettingsModule) UpdateEndpointHandler() http.HandlerFunc {
 			return
 		}
 		var req endpointWriteRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeJSONBody(w, r, &req) {
 			return
 		}
 		ep, ok := parseEndpointOr400(w, req.BaseURL, req.Name)
@@ -274,8 +272,7 @@ func (m *aiSettingsModule) SetCapabilityHandler() http.HandlerFunc {
 			return
 		}
 		var req capabilityWriteRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeJSONBody(w, r, &req) {
 			return
 		}
 		previous := m.ai.Selection(capability)

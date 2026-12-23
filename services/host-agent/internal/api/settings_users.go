@@ -4,7 +4,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -56,8 +55,7 @@ func (m *settingsModule) CreateManagedUserHandler() http.HandlerFunc {
 		}
 
 		var req createUserRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeJSONBody(w, r, &req) {
 			return
 		}
 
@@ -288,8 +286,7 @@ func (m *settingsModule) SetUserRoleHandler() http.HandlerFunc {
 // roles the product has are accepted.
 func decodeUserRoleRequest(w http.ResponseWriter, r *http.Request) (setUserRoleRequest, bool) {
 	var req setUserRoleRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body")
+	if !decodeJSONBody(w, r, &req) {
 		return setUserRoleRequest{}, false
 	}
 	if req.Role != store.RoleAdmin && req.Role != store.RoleMember {

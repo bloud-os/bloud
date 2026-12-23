@@ -3,7 +3,6 @@
 package api
 
 import (
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -248,8 +247,7 @@ func (m *homeModuleSimple) SetLayoutHandler() http.HandlerFunc {
 		}
 
 		var positions []store.Position
-		if err := json.NewDecoder(r.Body).Decode(&positions); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeJSONBody(w, r, &positions) {
 			return
 		}
 

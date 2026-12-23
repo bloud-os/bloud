@@ -4,7 +4,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -332,60 +331,22 @@ func (m *appsModule) ClearData(name string) (*IntentRef, error) {
 	return nil, fmt.Errorf("app %q not installed and no data directory found", name)
 }
 
-// buildLaunchPaths builds a map of catalog ID → SSO launch path.
+// buildLaunchPaths builds a map of catalog ID → SSO launch path through the
+// shared catalog lookup so the installed-app read and the home payload agree.
 func (m *appsModule) buildLaunchPaths() map[string]string {
-	apps, err := m.catalog.GetAll()
-	if err != nil {
-		return nil
-	}
-	paths := make(map[string]string)
-	for _, a := range apps {
-		if a.SSO.LaunchPath != "" {
-			paths[a.CatalogID] = a.SSO.LaunchPath
-		}
-	}
-	return paths
+	return catalogLaunchPathIndex(m.catalog)
 }
 
-// buildHeadlessSet indexes the catalog ids of apps that declare no browser UI,
-// so every installed-app read can mark them without re-walking the catalog per
-// app. A nil catalog (the catalog-less test wiring) yields an empty set.
+// buildHeadlessSet indexes the catalog ids of apps that declare no browser UI.
 func (m *appsModule) buildHeadlessSet() map[string]bool {
-	headless := make(map[string]bool)
-	if m.catalog == nil {
-		return headless
-	}
-	apps, err := m.catalog.GetAll()
-	if err != nil {
-		return headless
-	}
-	for _, a := range apps {
-		if a.Headless {
-			headless[a.CatalogID] = true
-		}
-	}
-	return headless
+	return catalogHeadlessIndex(m.catalog)
 }
 
 // buildClientAccessSet indexes the catalog ids of apps that publish a
 // clientAccess credential, so the dashboard's right-click menu can offer the
-// reveal surface only where it is declared. Same nil-catalog tolerance as
-// buildHeadlessSet: an empty set is the safe answer, not an error.
+// reveal surface only where it is declared.
 func (m *appsModule) buildClientAccessSet() map[string]bool {
-	set := make(map[string]bool)
-	if m.catalog == nil {
-		return set
-	}
-	apps, err := m.catalog.GetAll()
-	if err != nil {
-		return set
-	}
-	for _, a := range apps {
-		if a.HasClientAccess() {
-			set[a.CatalogID] = true
-		}
-	}
-	return set
+	return catalogClientAccessIndex(m.catalog)
 }
 
 // ---- HTTP handler methods (on concrete type, not interface) ----
@@ -582,8 +543,7 @@ func (m *appsModule) UninstallHandler() http.HandlerFunc {
 			ClearData bool `json:"clearData"`
 		}
 		if r.ContentLength > 0 {
-			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-				respondError(w, http.StatusBadRequest, "invalid request body")
+			if !decodeJSONBody(w, r, &req) {
 				return
 			}
 		}
@@ -602,8 +562,7 @@ func (m *appsModule) RenameHandler() http.HandlerFunc {
 		var req struct {
 			DisplayName string `json:"displayName"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeJSONBody(w, r, &req) {
 			return
 		}
 		if req.DisplayName == "" {

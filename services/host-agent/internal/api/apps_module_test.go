@@ -729,3 +729,36 @@ func TestAppsHTTP_Icon_ServesAValidCatalogID(t *testing.T) {
 	require.Equal(t, http.StatusOK, w.Code)
 	assert.Equal(t, "icon-bytes", w.Body.String())
 }
+
+// catalog index helpers are shared by the home payload and the installed-app
+// read, so both report the same launch path, headless, and clientAccess flags.
+func TestCatalogIndexHelpers(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	addAppToCache(cache, &catalog.App{
+		CatalogID:   "hermes-webui",
+		DisplayName: "Hermes",
+		Headless:    false,
+		SSO:         catalog.SSO{LaunchPath: "/chat"},
+		Provides: map[string]catalog.ContractProvides{
+			"chat": {ClientAccess: &catalog.ClientAccess{Secret: "token", Reveal: catalog.ClientRevealOnce, Rotate: catalog.ClientRotateBloud}},
+		},
+	})
+	addAppToCache(cache, &catalog.App{CatalogID: "headless-app", DisplayName: "Headless", Headless: true})
+
+	paths := catalogLaunchPathIndex(cache)
+	assert.Equal(t, "/chat", paths["hermes-webui"])
+	assert.NotContains(t, paths, "headless-app")
+
+	headless := catalogHeadlessIndex(cache)
+	assert.True(t, headless["headless-app"])
+	assert.False(t, headless["hermes-webui"])
+
+	clientAccess := catalogClientAccessIndex(cache)
+	assert.True(t, clientAccess["hermes-webui"])
+	assert.False(t, clientAccess["headless-app"])
+
+	// A nil cache yields empty indexes rather than panicking.
+	assert.Empty(t, catalogLaunchPathIndex(nil))
+	assert.Empty(t, catalogHeadlessIndex(nil))
+	assert.Empty(t, catalogClientAccessIndex(nil))
+}

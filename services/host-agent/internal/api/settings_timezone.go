@@ -3,8 +3,6 @@
 package api
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -60,20 +58,12 @@ type setTimezoneRequest struct {
 func (m *settingsModule) SetTimezoneHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req setTimezoneRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeJSONBody(w, r, &req) {
 			return
 		}
 		zone, err := m.SetTimezone(req.Zone)
 		if err != nil {
-			switch {
-			case errors.Is(err, errSettingsUnavailable):
-				respondError(w, http.StatusServiceUnavailable, err.Error())
-			case errors.Is(err, errSettingStoreFailed):
-				respondError(w, http.StatusInternalServerError, "could not store the timezone")
-			default:
-				respondError(w, http.StatusBadRequest, err.Error())
-			}
+			respondSettingsWriteError(w, err, "could not store the timezone")
 			return
 		}
 

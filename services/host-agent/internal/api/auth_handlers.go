@@ -3,9 +3,9 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
-	"time"
 )
 
 // LogoutHandler clears the session and redirects to Authentik for SSO invalidation.
@@ -42,39 +42,21 @@ func (m *authModule) LogoutHandler() http.HandlerFunc {
 func (m *authModule) GetCurrentUserHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(sessionCookieName)
-		if err != nil || cookie.Value == "" {
-			respondJSON(w, http.StatusUnauthorized, map[string]string{
-				"error": "Not authenticated",
-			})
+		if err != nil || cookie.Value == "" || m.sessionStore == nil {
+			respondError(w, http.StatusUnauthorized, "Not authenticated")
 			return
 		}
 
-		if m.sessionStore == nil {
-			respondJSON(w, http.StatusUnauthorized, map[string]string{
-				"error": "Not authenticated",
-			})
-			return
-		}
-
-		session, err := m.sessionStore.Get(cookie.Value)
-		if err != nil || session == nil {
-			respondJSON(w, http.StatusUnauthorized, map[string]string{
-				"error": "Not authenticated",
-			})
-			return
-		}
-
-		// An expired session or one with no role must not answer as a user:
-		// delete the row and clear the cookie, so the browser stops presenting
-		// a session this endpoint has just refused.
-		if time.Now().After(session.ExpiresAt) || session.Role == "" {
-			if err := m.sessionStore.Delete(session.ID); err != nil {
-				m.logger.Warn("failed to delete refused session", "error", err)
+		session, err := lookupValidSession(m.sessionStore, cookie.Value, m.logger)
+		if err != nil {
+			// An expired session or one with no role must not answer as a user:
+			// clear the cookie, so the browser stops presenting a session this
+			// endpoint has just refused. A missing row already has no session
+			// to clear.
+			if errors.Is(err, errSessionExpired) {
+				http.SetCookie(w, clearSessionCookie(m.cookieSecure()))
 			}
-			http.SetCookie(w, clearSessionCookie(m.cookieSecure()))
-			respondJSON(w, http.StatusUnauthorized, map[string]string{
-				"error": "Not authenticated",
-			})
+			respondError(w, http.StatusUnauthorized, "Not authenticated")
 			return
 		}
 
