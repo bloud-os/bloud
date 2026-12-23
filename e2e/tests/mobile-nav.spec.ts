@@ -16,11 +16,17 @@ import { test, expect } from '../lib/fixtures';
 
 const PHONE = { width: 390, height: 844 };
 
+/** The dashboard waits for one of its two settled states: the tile grid, or
+ *  the empty state a grid with no apps and no launchers shows. The framework
+ *  leg of the e2e suite installs no app, so the empty state is the normal
+ *  one there, and a wait that names only `.app-slot` times out on it. */
+const DASHBOARD_SETTLED = '.app-slot, .empty-state';
+
 test.describe('mobile nav', () => {
   test('the closed drawer is not in the tab order', async ({ authenticatedPage: page }) => {
     await page.setViewportSize(PHONE);
     await page.goto('/');
-    await page.waitForSelector('.app-slot', { timeout: 60_000 });
+    await page.waitForSelector(DASHBOARD_SETTLED, { timeout: 60_000 });
 
     await page.getByRole('button', { name: 'Open navigation' }).focus();
     await page.keyboard.press('Tab');
@@ -31,7 +37,7 @@ test.describe('mobile nav', () => {
   test('the drawer takes focus, and Escape gives it back', async ({ authenticatedPage: page }) => {
     await page.setViewportSize(PHONE);
     await page.goto('/');
-    await page.waitForSelector('.app-slot', { timeout: 60_000 });
+    await page.waitForSelector(DASHBOARD_SETTLED, { timeout: 60_000 });
 
     await page.getByRole('button', { name: 'Open navigation' }).click();
     await expect
@@ -48,7 +54,7 @@ test.describe('mobile nav', () => {
   test('the Add menu fits on a phone', async ({ authenticatedPage: page }) => {
     await page.setViewportSize(PHONE);
     await page.goto('/');
-    await page.waitForSelector('.app-slot', { timeout: 60_000 });
+    await page.waitForSelector(DASHBOARD_SETTLED, { timeout: 60_000 });
 
     await page.getByRole('button', { name: 'Add' }).click();
     await page.waitForSelector('.add-menu-list');
