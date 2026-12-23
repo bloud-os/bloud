@@ -20,12 +20,18 @@ import (
 // spaceTestModule builds an apps module with one app that declares a 5 GB
 // estimate and a stubbed free-space reader.
 func spaceTestModule(t *testing.T, freeBytes uint64) (*appsModule, *FakeOrchestrator) {
+	return spaceTestModuleWithEstimate(t, freeBytes, 5120)
+}
+
+// spaceTestModuleWithEstimate builds an apps module with one app that declares
+// estimateMB and a stubbed free-space reader.
+func spaceTestModuleWithEstimate(t *testing.T, freeBytes uint64, estimateMB int) (*appsModule, *FakeOrchestrator) {
 	t.Helper()
 	cache := NewFakeCatalogCache()
 	addAppToCache(cache, &catalog.App{
 		CatalogID:       "jellyfin",
 		DisplayName:     "Jellyfin",
-		EstimatedSizeMB: 5120,
+		EstimatedSizeMB: estimateMB,
 	})
 	orch := newFakeOrchestrator()
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
@@ -56,6 +62,22 @@ func TestAppsModule_Install_SpaceEnoughProceeds(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, ref.ID)
 	assert.Equal(t, 1, orch.IntentCount())
+}
+
+// The safety floor comes off the free space, not onto it. An estimate that
+// fits the raw free space but not the free space minus the floor must be
+// refused, so an install never drives the disk below the floor.
+func TestAppsModule_Install_FloorComesOffTheFreeSpace(t *testing.T) {
+	// 6 GiB free minus the 1 GiB floor leaves 5 GiB. A 5.5 GiB estimate fits
+	// the raw free space but not the free space minus the floor.
+	mod, orch := spaceTestModuleWithEstimate(t, 6<<30, 5632)
+
+	_, _, err := mod.Install("jellyfin")
+	var space *insufficientSpaceError
+	require.ErrorAs(t, err, &space, "an estimate over free space minus the floor must be refused")
+	assert.Equal(t, 5632, space.estimateMB)
+	assert.Equal(t, 6144, space.freeMB)
+	assert.Equal(t, 0, orch.IntentCount(), "a refused install must not submit an intent")
 }
 
 func TestAppsModule_Install_NoEstimateSkipsCheck(t *testing.T) {

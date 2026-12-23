@@ -223,7 +223,7 @@ func (m *appsModule) Install(name string) (*IntentRef, *installedAppResponse, er
 			// A failed read must not block an install: log and let the
 			// pull itself surface the real error if the disk is full.
 			m.logger.Warn("install disk check skipped", "app", name, "error", err)
-		} else if estimate := uint64(estimateMB) * 1024 * 1024; free+installSpaceFloorBytes < estimate {
+		} else if estimate := uint64(estimateMB) * 1024 * 1024; estimate+installSpaceFloorBytes > free {
 			return nil, nil, &insufficientSpaceError{
 				app:        name,
 				estimateMB: estimateMB,
