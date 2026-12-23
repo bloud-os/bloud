@@ -279,6 +279,7 @@ e2e:
   framework:
     - a11y.spec.ts
     - app-loading.spec.ts
+    - chat.spec.ts
     - launcher.spec.ts
     - layout.spec.ts
     - mobile-nav.spec.ts
