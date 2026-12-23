@@ -292,8 +292,11 @@ function check(listFlag) {
 
   if (stale.length > 0) {
     // A stale entry is an improvement, not a regression: the baseline is now
-    // looser than the tree. The CI ratchet job lowers it after merge, so the
-    // build does not fail for a cleanup.
+    // looser than the tree. No job can rewrite the baseline after merge: the
+    // repository ruleset lets every change to main arrive as a pull request
+    // only. The author runs the update command and commits the rewritten
+    // baseline with the change, so the tightening stays a reviewed part of
+    // the diff.
     console.log(`\nfile-length: ${stale.length} baseline entr(ies) can ratchet:`);
     for (const s of stale) {
       if (s.kind === 'missing') {
@@ -304,7 +307,8 @@ function check(listFlag) {
         console.log(`  ${s.path}: ceiling ${s.recorded} lines, now ${s.now}`);
       }
     }
-    console.log('\n  The CI ratchet job updates the baseline after merge. No action is needed.');
+    console.log('  Run `npm run check:file-length:update` and commit the rewritten');
+    console.log('  scripts/file-length.mjs baseline block to ratchet the baseline down.');
   }
 
   if (failed) process.exit(1);
