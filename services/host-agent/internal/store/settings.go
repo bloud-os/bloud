@@ -36,22 +36,8 @@ const SettingSSOProvisionedURL = "sso_provisioned_url"
 // SettingsStore holds instance-level scalar settings as key/value rows.
 //
 // This is where an admin-editable single value goes, so one setting does not
-// have to earn its own table. The keys are declared next to the code that owns
-// them (see schema.SettingPublicURL) rather than here, because what a key means
-// is that code's business.
-type SettingsStoreInterface interface {
-	// Get returns the value stored under key, or "" when the key is unset.
-	Get(key string) (string, error)
-	// Set stores value under key, replacing any previous value. An empty
-	// string clears the key, which returns resolution to whatever the
-	// fallback source is.
-	Set(key, value string) error
-}
-
-// Compile-time assertion that SettingsStore implements SettingsStoreInterface
-var _ SettingsStoreInterface = (*SettingsStore)(nil)
-
-// SettingsStore manages instance settings in the database.
+// have to earn its own table. The keys are declared here as constants; callers
+// use those names rather than string literals.
 type SettingsStore struct {
 	db *sql.DB
 }

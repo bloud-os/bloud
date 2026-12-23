@@ -18,9 +18,9 @@ type InstalledApp struct {
 	Version     string    `json:"version"`
 	Status      AppStatus `json:"status"`
 	LastError   string    `json:"last_error,omitempty"`
-	// Operation is the current-or-last lifecycle drive for this app
-	//. Read-side join; writes
-	// belong to the orchestrator's operation recorder only.
+	// Operation is the current-or-last lifecycle drive for this app.
+	// It is a read-side projection; writes belong to the orchestrator's
+	// operation recorder only.
 	Operation         *Operation        `json:"operation,omitempty"`
 	Port              int               `json:"port,omitempty"`
 	IsSystem          bool              `json:"is_system"`
@@ -58,6 +58,15 @@ func (s *AppStore) notify(ch Change) {
 	if s.onChange != nil {
 		s.onChange(ch)
 	}
+}
+
+// requireAppRow turns a zero-row write into the store's app-not-found error.
+func requireAppRow(result sql.Result, catalogID string) error {
+	rows, _ := result.RowsAffected()
+	if rows == 0 {
+		return fmt.Errorf("app not found: %s", catalogID)
+	}
+	return nil
 }
 
 func (s *AppStore) GetAll() ([]*InstalledApp, error) {
@@ -126,6 +135,9 @@ func (s *AppStore) GetInstalledCatalogIDs() ([]string, error) {
 		}
 		ids = append(ids, id)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("failed to query app catalog IDs: %w", err)
+	}
 
 	return ids, nil
 }
@@ -186,9 +198,8 @@ func (s *AppStore) SetLastError(catalogID, lastError string) error {
 		return fmt.Errorf("failed to set app last_error: %w", err)
 	}
 
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		return fmt.Errorf("app not found: %s", catalogID)
+	if err := requireAppRow(result, catalogID); err != nil {
+		return err
 	}
 
 	s.notify(Change{Kind: ChangeError, ID: catalogID})
@@ -205,9 +216,8 @@ func (s *AppStore) UpdateStatus(catalogID string, status AppStatus) error {
 		return fmt.Errorf("failed to update status: %w", err)
 	}
 
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		return fmt.Errorf("app not found: %s", catalogID)
+	if err := requireAppRow(result, catalogID); err != nil {
+		return err
 	}
 
 	s.notify(Change{Kind: ChangeStatus, ID: catalogID, Status: status})
@@ -220,14 +230,14 @@ func (s *AppStore) UpdateStatus(catalogID string, status AppStatus) error {
 func (s *AppStore) EnsureSystemApp(catalogID, displayName string, port int) error {
 	_, err := s.db.Exec(`
 		INSERT INTO apps (catalog_id, display_name, version, status, port, is_system, integration_config, config)
-		VALUES (?, ?, '', 'running', ?, 1, '{}', '{}')
+		VALUES (?, ?, '', ?, ?, 1, '{}', '{}')
 		ON CONFLICT(catalog_id) DO UPDATE SET
 			display_name = excluded.display_name,
-			status = 'running',
+			status = excluded.status,
 			port = excluded.port,
 			is_system = 1,
 			updated_at = datetime('now')
-	`, catalogID, displayName, port)
+	`, catalogID, displayName, AppStatusRunning, port)
 	if err != nil {
 		return fmt.Errorf("failed to ensure system app: %w", err)
 	}
@@ -246,9 +256,8 @@ func (s *AppStore) UpdateDisplayName(catalogID, displayName string) error {
 		return fmt.Errorf("failed to update display name: %w", err)
 	}
 
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		return fmt.Errorf("app not found: %s", catalogID)
+	if err := requireAppRow(result, catalogID); err != nil {
+		return err
 	}
 
 	s.notify(Change{Kind: ChangeRename, ID: catalogID})
@@ -309,12 +318,7 @@ func (s *AppStore) UpdateIntegrationConfig(catalogID string, config map[string]s
 		return fmt.Errorf("failed to update integration config: %w", err)
 	}
 
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		return fmt.Errorf("app not found: %s", catalogID)
-	}
-
-	return nil
+	return requireAppRow(result, catalogID)
 }
 
 // SetAppConfig stores the operator's values for one app's declared config
@@ -337,12 +341,7 @@ func (s *AppStore) SetAppConfig(catalogID string, values map[string]any) error {
 		return fmt.Errorf("failed to update app config: %w", err)
 	}
 
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		return fmt.Errorf("app not found: %s", catalogID)
-	}
-
-	return nil
+	return requireAppRow(result, catalogID)
 }
 
 // GetAppConfig returns the stored operator values for one app's config
@@ -384,9 +383,8 @@ func (s *AppStore) Uninstall(catalogID string) error {
 		return fmt.Errorf("failed to delete app: %w", err)
 	}
 
-	rows, _ := result.RowsAffected()
-	if rows == 0 {
-		return fmt.Errorf("app not found: %s", catalogID)
+	if err := requireAppRow(result, catalogID); err != nil {
+		return err
 	}
 
 	s.notify(Change{Kind: ChangeRemove, ID: catalogID})
@@ -509,26 +507,15 @@ func (s *AppStore) attachOperations(apps []*InstalledApp) error {
 		return nil
 	}
 
-	rows, err := s.db.Query(`
-		SELECT app_name, node, id, type, phase, status, retryable, cause, started_at, updated_at
-		FROM operations`)
+	rows, err := s.db.Query(operationSelect)
 	if err != nil {
 		return fmt.Errorf("failed to query operations: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	best := map[string]*Operation{}
-	for rows.Next() {
-		op, err := scanOperation(rows)
-		if err != nil {
-			return fmt.Errorf("failed to scan operation: %w", err)
-		}
-		if cur, ok := best[op.AppName]; !ok || ranksAbove(op, cur) {
-			best[op.AppName] = op
-		}
-	}
-	if err := rows.Err(); err != nil {
-		return fmt.Errorf("failed to query operations: %w", err)
+	best, err := bestOperations(rows)
+	if err != nil {
+		return fmt.Errorf("failed to load operations: %w", err)
 	}
 
 	for name, op := range best {

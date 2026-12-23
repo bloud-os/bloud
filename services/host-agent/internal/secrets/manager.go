@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+
+	"github.com/bloud-os/bloud/pkg/managedfile"
 )
 
 // Manager handles generation and persistence of deployment secrets.
@@ -149,32 +151,32 @@ func (m *Manager) Load() error {
 	if updated {
 		return m.saveLocked()
 	}
-
-	return nil
+	return m.writeAPITokenLocked()
 }
 
-// secretField is one Secrets field paired with the length Bloud issues it at.
+// secretField is one Secrets field paired with the name callers read it by
+// and the length Bloud issues it at.
 type secretField struct {
+	name   string
 	field  *string
 	length int
 }
 
 // secretTable lists every secret Bloud issues and how long it is. The
-// fresh-deployment path and the migration path both read this table, so a new
-// secret is added in exactly one place and the two can never disagree about a
-// length.
+// fresh-deployment path, the migration path, and named reads all use this
+// table, so a new secret is added in exactly one place.
 func secretTable(s *Secrets) []secretField {
 	return []secretField{
-		{&s.PostgresPassword, 32},
-		{&s.AuthentikSecretKey, 64},
-		{&s.AuthentikBootstrapPassword, 32},
-		{&s.AuthentikBootstrapToken, 48},
-		{&s.LDAPOutpostToken, 48},
-		{&s.LDAPBindPassword, 32},
-		{&s.CalDAVServicePassword, 32},
-		{&s.CalendarServicePassword, 32},
-		{&s.SSOHostSecret, 64},
-		{&s.APIToken, 48},
+		{"postgresPassword", &s.PostgresPassword, 32},
+		{"authentikSecretKey", &s.AuthentikSecretKey, 64},
+		{"authentikBootstrapPassword", &s.AuthentikBootstrapPassword, 32},
+		{"authentikBootstrapToken", &s.AuthentikBootstrapToken, 48},
+		{"ldapOutpostToken", &s.LDAPOutpostToken, 48},
+		{"ldapBindPassword", &s.LDAPBindPassword, 32},
+		{"caldavServicePassword", &s.CalDAVServicePassword, 32},
+		{"calendarServicePassword", &s.CalendarServicePassword, 32},
+		{"ssoHostSecret", &s.SSOHostSecret, 64},
+		{"apiToken", &s.APIToken, 48},
 	}
 }
 
@@ -216,18 +218,26 @@ func (m *Manager) saveLocked() error {
 		return fmt.Errorf("marshaling secrets: %w", err)
 	}
 
-	// Write JSON with restrictive permissions (owner read/write only)
-	if err := os.WriteFile(m.path, data, 0600); err != nil {
+	// Write JSON with restrictive permissions (owner read/write only). The
+	// managedfile helper writes a temp file and renames it over the target, so
+	// a crash cannot leave a truncated secrets file.
+	if _, err := managedfile.Write(m.path, data, managedfile.ModeHostOnly); err != nil {
 		return fmt.Errorf("writing secrets file: %w", err)
 	}
 
-	// Write the API token as a standalone owner-only file. The CLI reads it with
-	// a plain `cat` inside the guest, so it never has to parse secrets.json or
-	// carry the other secrets around.
-	if err := os.WriteFile(filepath.Join(dir, APITokenFileName), []byte(m.secrets.APIToken+"\n"), 0600); err != nil {
+	return m.writeAPITokenLocked()
+}
+
+// writeAPITokenLocked writes the API token as a standalone owner-only file
+// when it is missing or stale. The CLI reads it with a plain `cat` inside the
+// guest, so it never has to parse secrets.json or carry the other secrets
+// around. Caller must hold the lock.
+func (m *Manager) writeAPITokenLocked() error {
+	tokenPath := filepath.Join(filepath.Dir(m.path), APITokenFileName)
+	data := []byte(m.secrets.APIToken + "\n")
+	if _, err := managedfile.Write(tokenPath, data, managedfile.ModeHostOnly); err != nil {
 		return fmt.Errorf("writing api token file: %w", err)
 	}
-
 	return nil
 }
 
@@ -239,31 +249,12 @@ func (m *Manager) Get(name string) string {
 	if m.secrets == nil {
 		return ""
 	}
-
-	switch name {
-	case "postgresPassword":
-		return m.secrets.PostgresPassword
-	case "authentikSecretKey":
-		return m.secrets.AuthentikSecretKey
-	case "authentikBootstrapPassword":
-		return m.secrets.AuthentikBootstrapPassword
-	case "authentikBootstrapToken":
-		return m.secrets.AuthentikBootstrapToken
-	case "ldapOutpostToken":
-		return m.secrets.LDAPOutpostToken
-	case "ldapBindPassword":
-		return m.secrets.LDAPBindPassword
-	case "caldavServicePassword":
-		return m.secrets.CalDAVServicePassword
-	case "calendarServicePassword":
-		return m.secrets.CalendarServicePassword
-	case "ssoHostSecret":
-		return m.secrets.SSOHostSecret
-	case "apiToken":
-		return m.secrets.APIToken
-	default:
-		return ""
+	for _, f := range secretTable(m.secrets) {
+		if f.name == name {
+			return *f.field
+		}
 	}
+	return ""
 }
 
 func (m *Manager) GetPostgresPassword() string {
