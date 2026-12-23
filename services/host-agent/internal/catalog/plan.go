@@ -55,7 +55,7 @@ func (g *AppGraph) PlanInstall(appName string) (*InstallPlan, error) {
 	}
 
 	for intName, integration := range app.Integrations {
-		installed, _ := g.GetCompatibleApps(appName, intName)
+		installed := g.installedProviders(integration)
 
 		if len(installed) == 0 {
 			if !integration.Required {
@@ -85,10 +85,10 @@ func (g *AppGraph) PlanInstall(appName string) (*InstallPlan, error) {
 
 		// The set model: every installed compatible provider is wired. Nothing
 		// is picked among them.
-		for _, opt := range installed {
+		for _, provider := range installed {
 			plan.AutoConfig = append(plan.AutoConfig, ConfigTask{
 				Target:      appName,
-				Source:      opt.App,
+				Source:      provider,
 				Integration: intName,
 			})
 		}
@@ -111,27 +111,26 @@ func SettingRequirementBlockers(app *App, isConfigured func(contract string) boo
 	}
 	var out []string
 	for name, integration := range app.Integrations {
-		if !integration.Required {
-			continue
-		}
-		// A required integration with a default app provider installs that provider
-		// along with itself, so an empty Settings row is not what stops it.
-		if defaultProvider(integration) != "" {
-			continue
-		}
 		out = append(out, settingRequirementBlockers(name, integration, isConfigured)...)
 	}
 	slices.Sort(out)
 	return out
 }
 
-// settingRequirementBlockers is the one-arm form the planner calls, where the
-// integration has already been found required and unresolvable by an app.
+// settingRequirementBlockers is the one rule for a required contract that no
+// app default can satisfy. The planner and the catalog read both call it, so
+// an app-served requirement is never a blocker and a setting-served one blocks
+// until the operator fills its row.
 func settingRequirementBlockers(
 	name string,
 	integration Integration,
 	isConfigured func(contract string) bool,
 ) []string {
+	// A required integration with a default app provider installs that provider
+	// along with itself, so an empty Settings row is not what stops it.
+	if !integration.Required || defaultProvider(integration) != "" {
+		return nil
+	}
 	if !declaresSettingProvider(integration) || isConfigured(name) {
 		return nil
 	}
@@ -141,8 +140,8 @@ func settingRequirementBlockers(
 // declaresSettingProvider reports whether an integration names the instance
 // as a provider, which has no catalog app to install for it.
 func declaresSettingProvider(integration Integration) bool {
-	for _, compat := range integration.Compatible {
-		if compat.Source == SettingProviderSource {
+	for _, provider := range DeclaredProviders(integration) {
+		if provider.IsSetting() {
 			return true
 		}
 	}
@@ -183,9 +182,7 @@ func (g *AppGraph) PlanRemove(appName string) (*RemovePlan, error) {
 		integration := depApp.Integrations[dep.Integration]
 
 		// Are there other installed apps that could fill this slot?
-		alternatives := g.findAlternatives(dep.Target, dep.Integration, appName)
-
-		if integration.Required && len(alternatives) == 0 {
+		if integration.Required && !g.hasAlternative(integration, appName) {
 			plan.CanRemove = false
 			plan.Blockers = append(plan.Blockers,
 				fmt.Sprintf("%s requires a %s", dep.Target, dep.Integration))
@@ -195,22 +192,4 @@ func (g *AppGraph) PlanRemove(appName string) (*RemovePlan, error) {
 	}
 
 	return plan, nil
-}
-
-// findAlternatives finds other installed apps that can fill an integration slot
-func (g *AppGraph) findAlternatives(appName, integrationName, excluding string) []string {
-	app := g.Apps[appName]
-	integration := app.Integrations[integrationName]
-
-	var alternatives []string
-	for _, compat := range integration.Compatible {
-		if compat.App == excluding {
-			continue
-		}
-		if g.installedSet[compat.App] {
-			alternatives = append(alternatives, compat.App)
-		}
-	}
-
-	return alternatives
 }

@@ -290,4 +290,9 @@ func TestSettingRequirementBlockers_SkipsAppServedRequirements(t *testing.T) {
 	if got := SettingRequirementBlockers(settingServedApp(true), func(string) bool { return true }); len(got) != 0 {
 		t.Fatalf("a configured requirement is not a blocker, got %v", got)
 	}
+	if got := SettingRequirementBlockers(&App{CatalogID: "radarr", Integrations: map[string]Integration{
+		"downloadClient": {Required: true, Compatible: []CompatibleApp{{App: "qbittorrent"}}},
+	}}, none); len(got) != 0 {
+		t.Fatalf("a required integration with no default and no setting source is not a blocker, got %v", got)
+	}
 }

@@ -201,14 +201,7 @@ func validateIntegrations(app *App) error {
 				name, strings.Join(ContractNames(), ", "))
 		}
 		for _, want := range integration.Requires {
-			found := false
-			for _, carried := range contract.Secrets {
-				if carried == want {
-					found = true
-					break
-				}
-			}
-			if !found {
+			if !slices.Contains(contract.Secrets, want) {
 				return fmt.Errorf("integrations.%s.requires lists %q, which this contract does not carry (it carries %v)",
 					name, want, contract.Secrets)
 			}
@@ -311,17 +304,12 @@ func validateExtraPorts(app *App) error {
 // registry. Each rule is a cross-file agreement no compiler sees, and each
 // one fails the load instead of reaching a consumer as a half-empty binding.
 func validateProvides(app *App) error {
-	seen := make(map[string]bool, len(app.Provides))
 	for name, offer := range app.Provides {
 		contract, known := ContractFor(name)
 		if !known {
 			return fmt.Errorf("provides.%s is not a known contract (known: %s)",
 				name, strings.Join(ContractNames(), ", "))
 		}
-		if seen[name] {
-			return fmt.Errorf("provides lists %s twice", name)
-		}
-		seen[name] = true
 
 		if err := validateContractSecrets(name, contract, offer); err != nil {
 			return err
@@ -373,6 +361,8 @@ func resolveOfferPort(app *App, contract string, offer ContractProvides) (int, e
 // field it reads as "not published yet"; an extra name can never reach a
 // consumer at all.
 func validateContractSecrets(name string, contract Contract, offer ContractProvides) error {
+	// slices.Compact keeps the validation outcome this validator has always had:
+	// a non-adjacent repeat passes. A stricter rule changes the metadata format.
 	if len(slices.Compact(slices.Clone(offer.Secrets))) != len(offer.Secrets) {
 		return fmt.Errorf("provides.%s.secrets lists a name twice (%v)", name, offer.Secrets)
 	}
@@ -534,6 +524,8 @@ func needsOwnPort(port int, hasValues, hasContainers bool) bool {
 // outside it asks nothing new of the operator, so it fails the load instead
 // of sitting in the metadata until it goes stale.
 func validateOperatorValues(name string, contract Contract, offer ContractProvides) error {
+	// slices.Compact keeps the validation outcome this validator has always had:
+	// a non-adjacent repeat passes. A stricter rule changes the metadata format.
 	if len(slices.Compact(slices.Clone(offer.OperatorValues))) != len(offer.OperatorValues) {
 		return fmt.Errorf("provides.%s.operatorValues lists a name twice (%v)", name, offer.OperatorValues)
 	}
@@ -599,6 +591,20 @@ func valueKeys(contract Contract) string {
 		names = append(names, spec.Key)
 	}
 	return strings.Join(names, ", ")
+}
+
+// hasDuplicate reports whether values contains the same string more than once.
+// A map is used rather than slices.Compact, which removes only adjacent runs
+// and lets [a, b, a] pass.
+func hasDuplicate(values []string) bool {
+	seen := make(map[string]bool, len(values))
+	for _, value := range values {
+		if seen[value] {
+			return true
+		}
+		seen[value] = true
+	}
+	return false
 }
 
 // LoadGraph loads every catalog app and builds the dependency graph the

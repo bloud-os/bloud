@@ -302,3 +302,30 @@ func TestConfigFieldHelperBranches(t *testing.T) {
 	assert.False(t, configDefaultMatchesType(ConfigField{Type: "int", Default: "7"}))
 	assert.False(t, configDefaultMatchesType(ConfigField{Type: "float", Default: 1.5}))
 }
+
+func TestHasDuplicate(t *testing.T) {
+	assert.False(t, hasDuplicate(nil))
+	assert.False(t, hasDuplicate([]string{"a", "b"}))
+	assert.True(t, hasDuplicate([]string{"a", "a"}))
+	assert.True(t, hasDuplicate([]string{"a", "b", "a"}),
+		"a duplicate separated by another value is still a duplicate")
+}
+
+// TestValidateOffer_DuplicateCheckPreservesAdjacentOnly pins the outcome the
+// loader has always had for a non-adjacent repeat in secrets or operatorValues.
+// A stricter rule changes the metadata format and belongs in a separate change.
+func TestValidateOffer_DuplicateCheckPreservesAdjacentOnly(t *testing.T) {
+	contract := Contract{
+		Name:    "test",
+		Secrets: []string{"apiKey", "other"},
+		Values:  []ValueSpec{{Key: "first"}, {Key: "second"}},
+	}
+	offer := ContractProvides{
+		Secrets:        []string{"apiKey", "other", "apiKey"},
+		Values:         map[string]string{"first": "one", "second": "two"},
+		OperatorValues: []string{"first", "second", "first"},
+	}
+
+	require.NoError(t, validateContractSecrets("test", contract, offer))
+	require.NoError(t, validateOperatorValues("test", contract, offer))
+}

@@ -21,18 +21,11 @@ type AppGraph struct {
 // NewGraph creates a new AppGraph from a slice of app definitions
 func NewGraph(apps []*App) *AppGraph {
 	g := &AppGraph{
-		Apps:                make(map[string]*App),
 		Installed:           []string{},
-		dependents:          make(map[string][]IntegrationRef),
 		installedSet:        make(map[string]bool),
 		configuredContracts: make(map[string]bool),
 	}
-
-	for _, app := range apps {
-		g.Apps[app.CatalogID] = app
-		g.buildDependents(app)
-	}
-
+	g.replaceApps(apps)
 	return g
 }
 
@@ -44,6 +37,12 @@ func NewGraph(apps []*App) *AppGraph {
 // contracts do not come from the definitions, so they stay; the caller
 // refreshes them right after a sync.
 func (g *AppGraph) SyncApps(apps []*App) {
+	g.replaceApps(apps)
+}
+
+// replaceApps builds both the app map and the reverse index from one slice,
+// so NewGraph and SyncApps cannot drift.
+func (g *AppGraph) replaceApps(apps []*App) {
 	next := make(map[string]*App, len(apps))
 	dependents := make(map[string][]IntegrationRef)
 	for _, app := range apps {
@@ -54,17 +53,16 @@ func (g *AppGraph) SyncApps(apps []*App) {
 	g.dependents = dependents
 }
 
-// buildDependents populates the reverse index for an app
-func (g *AppGraph) buildDependents(app *App) {
-	indexDependents(app, g.dependents)
-}
-
-// indexDependents records every app that integrates with this one's
-// compatible set into the reverse index.
+// indexDependents records every app that integrates with each declared
+// provider into the reverse index. DeclaredProviders owns the provider rule,
+// so a setting source is skipped and a repeated declaration adds one edge.
 func indexDependents(app *App, into map[string][]IntegrationRef) {
 	for intName, integration := range app.Integrations {
-		for _, compat := range integration.Compatible {
-			into[compat.App] = append(into[compat.App], IntegrationRef{
+		for _, provider := range DeclaredProviders(integration) {
+			if provider.App == "" {
+				continue
+			}
+			into[provider.App] = append(into[provider.App], IntegrationRef{
 				App:         app.CatalogID,
 				Integration: intName,
 			})
@@ -140,6 +138,29 @@ func (g *AppGraph) GetCompatibleApps(appName string, integrationName string) (in
 	}
 
 	return installed, available
+}
+
+// installedProviders returns the declared catalog providers of an integration
+// that are installed now, in declaration order.
+func (g *AppGraph) installedProviders(integration Integration) []string {
+	var providers []string
+	for _, provider := range DeclaredProviders(integration) {
+		if provider.App != "" && g.installedSet[provider.App] {
+			providers = append(providers, provider.App)
+		}
+	}
+	return providers
+}
+
+// hasAlternative reports whether an installed app other than excluding can
+// fill the integration slot.
+func (g *AppGraph) hasAlternative(integration Integration, excluding string) bool {
+	for _, provider := range DeclaredProviders(integration) {
+		if provider.App != "" && provider.App != excluding && g.installedSet[provider.App] {
+			return true
+		}
+	}
+	return false
 }
 
 func (g *AppGraph) GetApps() map[string]*App {

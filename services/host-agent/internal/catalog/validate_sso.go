@@ -20,17 +20,19 @@ func validateSSO(app *App) error {
 		return fmt.Errorf("sso.bypassPaths is only valid for strategy: forward-auth (got %q)", app.SSO.Strategy)
 	}
 	if app.SSO.Strategy != "native-oidc" {
-		if len(app.SSO.Scopes) > 0 {
-			return fmt.Errorf("sso.scopes is only valid for strategy: native-oidc (got %q)", app.SSO.Strategy)
+		nativeOnly := []struct {
+			name string
+			set  bool
+		}{
+			{"sso.scopes", len(app.SSO.Scopes) > 0},
+			{"sso.accessTokenMinutes", app.SSO.AccessTokenMinutes != 0},
+			{"sso.extraCallbackPaths", len(app.SSO.ExtraCallbackPaths) > 0},
+			{"sso.extraRedirectURIs", len(app.SSO.ExtraRedirectURIs) > 0},
 		}
-		if app.SSO.AccessTokenMinutes != 0 {
-			return fmt.Errorf("sso.accessTokenMinutes is only valid for strategy: native-oidc (got %q)", app.SSO.Strategy)
-		}
-		if len(app.SSO.ExtraCallbackPaths) > 0 {
-			return fmt.Errorf("sso.extraCallbackPaths is only valid for strategy: native-oidc (got %q)", app.SSO.Strategy)
-		}
-		if len(app.SSO.ExtraRedirectURIs) > 0 {
-			return fmt.Errorf("sso.extraRedirectURIs is only valid for strategy: native-oidc (got %q)", app.SSO.Strategy)
+		for _, field := range nativeOnly {
+			if field.set {
+				return fmt.Errorf("%s is only valid for strategy: native-oidc (got %q)", field.name, app.SSO.Strategy)
+			}
 		}
 	}
 	if app.SSO.AccessTokenMinutes < 0 {
