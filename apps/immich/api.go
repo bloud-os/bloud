@@ -87,15 +87,17 @@ func (a *immichAPI) login(ctx context.Context, email, password string) (string, 
 // global /api prefix plus the controller's own name: Immich mounts this
 // controller at /api/api-keys, and /api-keys answers 404. The secret is
 // returned exactly once: Immich stores only its hash, so a lost secret is a
-// lost key and the caller must store what comes back here.
-func (a *immichAPI) createApiKey(ctx context.Context, sessionToken, name string, permissions []string) (id, secret string, err error) {
+// lost key and the caller must store what comes back here. The name and the
+// permission set are this app's one key policy (companion.go), not a choice
+// of the caller.
+func (a *immichAPI) createApiKey(ctx context.Context, sessionToken string) (id, secret string, err error) {
 	var out struct {
 		ID     string `json:"id"`
 		Secret string `json:"secret"`
 	}
 	err = a.cl.POST("/api/api-keys").
 		Header("Authorization", "Bearer "+sessionToken).
-		JSON(map[string]any{"name": name, "permissions": permissions}).
+		JSON(map[string]any{"name": companionKeyName, "permissions": companionKeyPermissions}).
 		OK(http.StatusCreated).
 		DoInto(ctx, &out)
 	if err != nil {
@@ -123,4 +125,82 @@ func (a *immichAPI) apiKeyValid(ctx context.Context, key string) (valid bool, er
 		return false, nil
 	}
 	return false, callErr
+}
+
+// adminUser is one row of GET /api/admin/users, narrowed to the fields the
+// legacy-admin migration reads. Immich excludes deleted users from that list
+// unless the caller asks for them, which the migration never does.
+type adminUser struct {
+	ID      string `json:"id"`
+	Email   string `json:"email"`
+	IsAdmin bool   `json:"isAdmin"`
+}
+
+// listAdminUsers returns the users the server knows. The session must
+// belong to an admin account; Immich rejects anyone else.
+func (a *immichAPI) listAdminUsers(ctx context.Context, sessionToken string) ([]adminUser, error) {
+	var out []adminUser
+	err := a.cl.GET("/api/admin/users").
+		Header("Authorization", "Bearer "+sessionToken).
+		OK(http.StatusOK).
+		DoInto(ctx, &out)
+	return out, err
+}
+
+// setMyEmail changes the session user's email. It reports false, nil when
+// Immich refuses the address because another account holds it: the migration
+// then converges the account that holds it instead of forcing the change.
+// Any other failure is an error.
+func (a *immichAPI) setMyEmail(ctx context.Context, sessionToken, email string) (bool, error) {
+	err := a.cl.PUT("/api/users/me").
+		Header("Authorization", "Bearer "+sessionToken).
+		JSON(map[string]string{"email": email}).
+		OK(http.StatusOK).
+		Exec(ctx)
+	if err == nil {
+		return true, nil
+	}
+	if appclient.StatusOf(err) == http.StatusBadRequest {
+		return false, nil
+	}
+	return false, err
+}
+
+// setUserPassword sets a password on an existing user. Only an admin session
+// may call it, and the account then carries a second credential next to its
+// SSO identity. Immich hashes the password before it stores it.
+func (a *immichAPI) setUserPassword(ctx context.Context, sessionToken, userID, password string) error {
+	return a.cl.PUT("/api/admin/users/"+userID).
+		Header("Authorization", "Bearer "+sessionToken).
+		JSON(map[string]string{"password": password}).
+		OK(http.StatusOK).
+		Exec(ctx)
+}
+
+// apiKeyID returns the id of the key an API key authenticates with, the id
+// DELETE /api/api-keys/:id needs. The key must still be accepted.
+func (a *immichAPI) apiKeyID(ctx context.Context, key string) (string, error) {
+	var out struct {
+		ID string `json:"id"`
+	}
+	err := a.cl.GET("/api/api-keys/me").
+		Header("x-api-key", key).
+		NoRetry().
+		Timeout(15*time.Second).
+		DoInto(ctx, &out)
+	if err != nil {
+		return "", err
+	}
+	return out.ID, nil
+}
+
+// deleteApiKey revokes a key. The caller authenticates with the key itself,
+// because Immich only lets a key be deleted by the account that owns it.
+func (a *immichAPI) deleteApiKey(ctx context.Context, key, keyID string) error {
+	return a.cl.DELETE("/api/api-keys/"+keyID).
+		Header("x-api-key", key).
+		NoRetry().
+		Timeout(15 * time.Second).
+		OK(http.StatusNoContent).
+		Exec(ctx)
 }
