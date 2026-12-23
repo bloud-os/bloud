@@ -861,12 +861,13 @@ per-slice plan for it. Closed items move to
 [`docs/operations/archive/tech-debt-history.md`](docs/operations/archive/tech-debt-history.md).
 [`docs/reviews/`](docs/reviews/) holds every dated review, oldest first.
 
-Two open P1s, both from the resource-lifecycle review: nothing in the product can
-remove a container image, so the store grows on every catalog bump. The data half
-now has a surface: the uninstall dialog offers a delete-data choice that the
-orchestrator honours for container and container-less apps alike (ledger item 54
-is partly closed), but data a keep-data uninstall leaves behind still has no
-reclaim surface. Read the ledger before you add a third.
+The image half of the resource-lifecycle review's P1 line is closed: a
+catalog-aware GC owned by the orchestrator reclaims the tagged images no
+installed app declares any more (ledger item 53). The data half still has no
+reclaim surface for the data a keep-data uninstall leaves behind: the uninstall
+dialog offers a delete-data choice that the orchestrator honours for container
+and container-less apps alike (ledger item 54 is partly closed). Read the
+ledger before you add a third.
 
 ## Environment conventions (by design)
 
