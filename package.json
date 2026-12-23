@@ -41,6 +41,7 @@
     "check:no-component-commands": "node scripts/no-component-commands.mjs",
     "check:no-legacy-store": "node scripts/no-legacy-store.mjs",
     "check:no-harness-attribution": "node scripts/no-harness-attribution.mjs",
+    "check:backup-keep": "sh scripts/backup-keep-check.sh",
     "test": "npm run test:unit",
     "test:go": "cd services/host-agent && go run gotest.tools/gotestsum --format testdox ./...",
     "test:go:apps": "cd apps && go run gotest.tools/gotestsum --format testdox ./...",
