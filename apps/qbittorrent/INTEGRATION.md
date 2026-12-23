@@ -78,6 +78,7 @@ and key ordering are not).
 | `[Preferences]` | `Downloads\SavePath` | `/downloads/` | Completed downloads land on the mounted volume. |
 | `[Preferences]` | `Downloads\TempPath` | `/downloads/incomplete/` | Directory Bloud pre-creates for incomplete downloads. qBittorrent only uses it when the operator enables "keep incomplete torrents in" (`Downloads\TempPathEnabled`, left at the app's default); the path is set so that switching it on cannot point off the mounted volume. |
 | `[Preferences]` | `Connection\UPnP` | `false` | No port-punching through the VM's NAT; the peer port is published explicitly. |
+| `[Preferences]` | `Queueing\QueueingEnabled` | `true` or `false` | Download queueing toggle. This is the one config-driven key: `PreStart` reads the app config `queueing_enabled` (bool, schema default `true`) and writes the value it finds. The key is not a static entry of `managedPreferences`, so Bloud stays the only writer. |
 
 ### `WebUI\HostHeaderValidation` must be `false`
 
@@ -115,7 +116,7 @@ outbound-only torrenting works without it but is far slower.
 | Phase | Action |
 |-------|--------|
 | `PreStart` | Creates `<appDataDir>/config/qBittorrent`, `<dataDir>/downloads` and `<dataDir>/downloads/incomplete`, makes each of them (and the conf file, when it exists) writable by the daemon's user *and* by the host agent, then merges the managed keys above. Returns `changed=true` only when the conf content changed. |
-| `PostStart` | `GET /api/v2/app/version` (anonymous) must answer **200**. It answers 403 while the requesting address is not whitelisted, so this is the behavioral proof that the running process loaded the bypass, not just that the file on disk says so. Retried on a constant cadence (~30 attempts at 2 s, inside the orchestrator's 150 s PostStart budget). |
+| `PostStart` | `GET /api/v2/app/version` (anonymous) must answer **200**. It answers 403 while the requesting address is not whitelisted, so this is the behavioral proof that the running process loaded the bypass, not just that the file on disk says so. Retried on a constant cadence (~30 attempts at 2 s, inside the orchestrator's 150 s PostStart budget). It then reads `GET /api/v2/app/preferences` (anonymous) and compares the app's effective `queueing_enabled` with the configured value. A mismatch is applied through `POST /api/v2/app/setPreferences` and read back, because qBittorrent owns the conf file and rewrites it on its own timer, so a conf write alone cannot move a running app. Only a mismatch that survives the application is an error, and it names the expected and the actual value. |
 | `Remove` | No-op; container and data removal are the orchestrator's job. |
 
 `PreStart` runs on the host and writes as the host-agent's own user; the daemon
@@ -135,9 +136,12 @@ config subdirectory and conf file as `abc` with a narrower mode (0755 and 0644):
 the host cannot chmod a path a subordinate uid owns, and does not need to, since
 the owner is the process that writes there. Nothing is written in that case
 either, because `PreStart` returns as soon as the managed keys already hold their
-values, so a restart converges on the file the daemon left behind. It is only a
-*drifted* conf the host cannot rewrite, and that fails with EACCES naming the
-file rather than with a puzzling chmod error.
+values, so a restart converges on the file the daemon left behind. A
+*drifted* conf the host cannot rewrite in place is replaced instead:
+`PreStart` removes the file, because the config directory is world-writable,
+and saves a fresh agent-owned copy at 0666. The running process keeps its
+open file descriptor, and the reported restart recreates the container on
+the new file.
 
 ## Files
 
@@ -146,7 +150,7 @@ file rather than with a puzzling chmod error.
 | `apps/qbittorrent/metadata.yaml` | Container, ports (8081 tcp, 6881 tcp+udp), volumes, healthcheck, forward-auth SSO |
 | `apps/qbittorrent/configurator.go` | Managed conf keys + PostStart API verification |
 | `apps/qbittorrent/registration.go` | Node registration (`apps-qbittorrent`) |
-| `apps/qbittorrent/configurator_test.go` | Unit tests for the conf merge, idempotency, and the API probe |
+| `apps/qbittorrent/configurator_test.go` | Unit tests for the conf merge, idempotency, the per-app config key, and the API probe |
 | `apps/qbittorrent/icon.png` | Catalog icon |
 
 ## Verification
@@ -159,6 +163,19 @@ The tests cover: a fresh conf receiving every managed key (including the port
 and the whitelist), an existing conf keeping keys Bloud does not own while the
 managed ones are corrected, a second `PreStart` reporting no change, and
 `PostStart` succeeding on 200 / failing with the observed status on 403.
+They also cover the per-app config key: a stored `false` writes
+`Queueing\QueueingEnabled=false`, a non-bool value falls back to the schema
+default `true`, a second `PreStart` with the same config changes nothing, and
+`PostStart` passes when the app reports the desired value, applies a mismatch
+through the preferences API, and names the expected and the actual value when
+the app keeps the opposite one.
+
+Delivery run d13ad251 ran the live behavioral check on a native dev instance.
+It set `queueing_enabled` to `false` and then to `true` through
+`bloud_set_app_config`. The running app reported the new value through
+`GET /api/v2/app/preferences` after the next reconcile pass, about 30 s and
+about 10 s respectively. A steady-state pass changed nothing and restarted
+nothing. The instance was torn down after the check.
 
 ## Troubleshooting
 
@@ -171,3 +188,4 @@ managed ones are corrected, a second `PreStart` reporting no change, and
 | Slow first boot | Expected: LSIO's init chowns the config tree (and the downloads mount root) before the daemon starts. The healthcheck window covers ~60 s. |
 | Downloads fail to start with a permission error | `Downloads\TempPath` (`/downloads/incomplete/`) is enabled but that directory is not writable by the daemon: it must be `0777`, which is what `PreStart` enforces; check that `PreStart` ran (a mode an operator tightened is re-applied on the next pass). |
 | The WebUI auth keys come back after an operator changed them | Expected: `PreStart` owns them. The reconcile writes the file and reports `changed`, which recreates the container so the daemon loads them. |
+| The node errors with `queueing_enabled mismatch: expected ... app reports ...` | The app kept its own value and the preferences API did not take the new one. Check the stored config value for `queueing_enabled`; `PostStart` re-applies it and re-reads on every pass. |
