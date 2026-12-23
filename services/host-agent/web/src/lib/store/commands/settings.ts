@@ -34,6 +34,7 @@ import {
 	setTimezone,
 	updateAIEndpoint,
 	type AICapability,
+	type AICapabilitySetting,
 	type AIEndpoint,
 	type AIEndpointRequest,
 	type AISettings,
@@ -46,7 +47,8 @@ import {
 import { settingsLoaded, settingsReadFailed, settingsReadStarted } from '../actions';
 import type { SettingsField, SettingsLoadedPayload } from '../reducers/settings';
 import { dispatch, getState } from '../kernel';
-import { INSTANCE_KEY } from '../overlay';
+import { INSTANCE_KEY, pendingOverlay, project } from '../overlay';
+import type { AIWriteKind } from '../overlay';
 import { commandKey } from '../reducers/commands';
 import { messageOf, runCommand } from '../runner';
 import type { CommandResult } from '../runner';
@@ -117,12 +119,23 @@ const refreshAI = (): Promise<void> => readInto(fetchAISettings, aiLoaded).then(
  * The pool as it will look before the server answers.
  *
  * A write returns one endpoint or one capability, not the whole pool, so the claim
- * is the last confirmed pool with that one piece replaced. `models` and
- * `modelsError` come from discovery, so a claim carries them only from the
- * response that discovery produced.
+ * is the pool with that one piece replaced. `models` and `modelsError` come from
+ * discovery, so a claim carries them only from the response that discovery
+ * produced.
+ *
+ * The base is the pool the screen shows, not the last confirmed read: a write's
+ * read lands after the response, and a second write dispatched before that read
+ * would otherwise claim a pool the operator never saw and empty the list under
+ * them. The newest pending patch is exactly what the selector projects.
  */
-function claimPool(confirmed: AISettings | null): AISettings {
-	return confirmed ?? { endpoints: [], capabilities: { inference: {}, transcription: {}, embeddings: {}, tts: {} } };
+function displayedPool(): AISettings {
+	const state = getState();
+	const patch = pendingOverlay(state.commands, 'settings.ai', INSTANCE_KEY);
+	const confirmed = state.settings.ai.value;
+	const shown = patch ? project('settings.ai', patch.value, confirmed) : confirmed;
+	return (
+		shown ?? { endpoints: [], capabilities: { inference: {}, transcription: {}, embeddings: {}, tts: {} } }
+	);
 }
 
 function withEndpoint(pool: AISettings, endpoint: AIEndpoint): AISettings {
@@ -142,6 +155,20 @@ function withoutEndpoint(pool: AISettings, id: string): AISettings {
 	return { ...pool, endpoints: pool.endpoints.filter((e) => e.id !== id), capabilities };
 }
 
+/**
+ * One capability row as the server renders it on read: an empty id, an empty
+ * model, and an empty served list are omitted fields. A claim that kept the
+ * empty strings would never JSON-equal the read that confirms it, and the
+ * settle poll would run to its cap.
+ */
+function capabilitySetting(endpointId: string, model: string, servedTo?: string[]): AICapabilitySetting {
+	const setting: AICapabilitySetting = {};
+	if (endpointId !== '') setting.endpointId = endpointId;
+	if (model !== '') setting.model = model;
+	if (servedTo && servedTo.length > 0) setting.servedTo = servedTo;
+	return setting;
+}
+
 function withCapability(
 	pool: AISettings,
 	capability: AICapability,
@@ -153,13 +180,17 @@ function withCapability(
 	const servedTo = pool.capabilities[capability]?.servedTo;
 	return {
 		...pool,
-		capabilities: { ...pool.capabilities, [capability]: { ...value, servedTo } }
+		capabilities: {
+			...pool.capabilities,
+			[capability]: capabilitySetting(value.endpointId, value.model, servedTo)
+		}
 	};
 }
 
 /** One AI write, shown at once and confirmed by a full pool read. */
 function runAIWrite<T>(
 	name: string,
+	write: AIWriteKind,
 	claim: AISettings,
 	failure: string,
 	run: () => Promise<T>,
@@ -168,14 +199,14 @@ function runAIWrite<T>(
 	return runCommand({
 		key: commandKey('settings', `ai:${name}`),
 		repeat: 'replace',
-		optimistic: { kind: 'settings.ai', key: INSTANCE_KEY, value: { settings: claim } },
+		optimistic: { kind: 'settings.ai', key: INSTANCE_KEY, value: { settings: claim, write } },
 		failure,
 		unconfirmed: 'The AI settings are not live yet',
 		run,
 		refine: (res) => ({
 			kind: 'settings.ai',
 			key: INSTANCE_KEY,
-			value: { settings: refine(res, claim) }
+			value: { settings: refine(res, claim), write }
 		}),
 		read: refreshAI
 	});
@@ -195,9 +226,10 @@ export function loadAISettings(): Promise<CommandResult<AISettings>> {
 export function addAIEndpoint(
 	input: AIEndpointRequest
 ): Promise<CommandResult<AIEndpoint>> {
-	const pool = claimPool(getState().settings.ai.value);
+	const pool = displayedPool();
 	return runAIWrite(
 		'add',
+		'endpoints',
 		pool,
 		'Could not add the AI endpoint',
 		() => createAIEndpoint(input),
@@ -209,9 +241,10 @@ export function editAIEndpoint(
 	id: string,
 	input: AIEndpointRequest
 ): Promise<CommandResult<AIEndpoint>> {
-	const pool = claimPool(getState().settings.ai.value);
+	const pool = displayedPool();
 	return runAIWrite(
 		`edit:${id}`,
+		'endpoints',
 		pool,
 		'Could not save the AI endpoint',
 		() => updateAIEndpoint(id, input),
@@ -227,9 +260,10 @@ export function editAIEndpoint(
  * selection that resolves to nothing.
  */
 export function removeAIEndpoint(id: string): Promise<CommandResult<void>> {
-	const pool = withoutEndpoint(claimPool(getState().settings.ai.value), id);
+	const pool = withoutEndpoint(displayedPool(), id);
 	return runAIWrite(
 		`remove:${id}`,
+		'endpoints',
 		pool,
 		'Could not remove the AI endpoint',
 		() => deleteAIEndpoint(id),
@@ -242,9 +276,10 @@ export function selectAICapability(
 	capability: AICapability,
 	input: SetAICapabilityRequest
 ): Promise<CommandResult<SetAICapabilityRequest>> {
-	const pool = withCapability(claimPool(getState().settings.ai.value), capability, input);
+	const pool = withCapability(displayedPool(), capability, input);
 	return runAIWrite(
 		`capability:${capability}`,
+		'capabilities',
 		pool,
 		'Could not save that capability',
 		() => setAICapability(capability, input),
