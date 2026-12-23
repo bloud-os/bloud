@@ -25,6 +25,7 @@ export {
 	homeSummary,
 	installedApp,
 	isAdmin,
+	isLaunchable,
 	opensProgressInsteadOfLaunching,
 	publicUrlView,
 	timezoneView,

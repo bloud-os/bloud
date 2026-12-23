@@ -3,7 +3,9 @@
 	import AppIcon from './AppIcon.svelte';
 	import IconButton from './IconButton.svelte';
 	import TileShell from './TileShell.svelte';
-	import { appView, homeLoading, select } from '$lib/store';
+	import { appView, homeLoading, isLaunchable, opensProgressInsteadOfLaunching, select } from '$lib/store';
+	import { getAppUrl } from '$lib/utils/appUrl';
+	import { browser } from '$app/environment';
 	import { type App } from '$lib/types';
 
 	interface Props {
@@ -27,6 +29,11 @@
 	// carries the loading animation (a spinning accent ring). Live phase
 	// detail lives in the install detail modal, not on the tile.
 	let isStopped = $derived(status === 'stopped');
+
+	// A tile the browser can open is a real link: the hover address, middle-click,
+	// and "Copy link address" come from the element itself. The states that open
+	// the install view instead keep the div and the custom handler.
+	let href = $derived(browser && isLaunchable(app) ? getAppUrl(app.catalog_id) : undefined);
 
 	let state = $derived<'installing' | 'failed' | 'degraded' | 'stopped' | undefined>(
 		isInstalling
@@ -54,7 +61,7 @@
 	}
 </script>
 
-<TileShell {displayName} {state} onactivate={activate} oncontextmenu={(event) => openMenu(event)}>
+<TileShell {displayName} {state} {href} onactivate={activate} oncontextmenu={(event) => openMenu(event)}>
 	{#snippet icon()}
 		<AppIcon appName={itemId} {displayName} size="lg" transparent={isInstalling} />
 		{#if isInstalling}

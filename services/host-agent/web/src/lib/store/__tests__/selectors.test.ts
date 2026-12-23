@@ -12,9 +12,41 @@
 import { describe, it, expect } from 'vitest';
 import { createStore } from 'redux';
 import { rootReducer } from '../reducers';
-import { appView, gridApps, homeSummary } from '../selectors';
+import { appView, gridApps, homeSummary, isLaunchable } from '../selectors';
 import { appsUpserted, commandStarted, homeSnapshot } from '../actions';
-import type { HomeData } from '$lib/types';
+import type { App, HomeData } from '$lib/types';
+
+function appRecord(status: App['status']): App {
+	return {
+		id: 1,
+		catalog_id: 'jellyfin',
+		display_name: 'Jellyfin',
+		version: '1',
+		status,
+		is_system: false,
+		installed_at: '2026-01-01',
+		updated_at: '2026-01-01'
+	};
+}
+
+describe('isLaunchable', () => {
+	it('is a real link for an app the browser can open', () => {
+		expect(isLaunchable(appRecord('running'))).toBe(true);
+		expect(isLaunchable(appRecord('stopped'))).toBe(true);
+	});
+
+	it('is not a link for an app still coming up or broken', () => {
+		expect(isLaunchable(appRecord('installing'))).toBe(false);
+		expect(isLaunchable(appRecord('starting'))).toBe(false);
+		expect(isLaunchable(appRecord('error'))).toBe(false);
+		expect(isLaunchable(appRecord('failed'))).toBe(false);
+	});
+
+	it('is not a link for an app on its way out or for no app at all', () => {
+		expect(isLaunchable(appRecord('uninstalling'))).toBe(false);
+		expect(isLaunchable(undefined)).toBe(false);
+	});
+});
 
 function home(...ids: string[]): HomeData {
 	return {
