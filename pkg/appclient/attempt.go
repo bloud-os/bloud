@@ -5,7 +5,6 @@ package appclient
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -51,23 +50,11 @@ func (x *Call) requestContext(caller context.Context) (context.Context, context.
 // changes only how the response body is read (see readBody); the request itself
 // is identical either way.
 func (x *Call) attemptOnce(ctx context.Context, attempt int, ready ReadyFunc) (result, error) {
-	reqCtx, cancel := x.requestContext(ctx)
-	defer cancel()
-
-	req, err := x.buildRequest(reqCtx)
+	req, resp, cancel, err := x.sendAttempt(ctx, attempt)
 	if err != nil {
 		return result{}, err
 	}
-
-	resp, err := x.c.http.Do(req)
-	if err != nil {
-		// Transport-level failure: transient (retried) unless opted out.
-		if ctxErr := ctx.Err(); ctxErr != nil {
-			return result{}, ctxErr
-		}
-		x.logAttempt("", 0, attempt, "transport-error")
-		return result{}, x.httpError(req, 0, transportErrorBody(err), attempt)
-	}
+	defer cancel()
 	defer func() { _ = resp.Body.Close() }()
 
 	body, readErr := x.readBody(resp, ready)
@@ -88,10 +75,7 @@ func (x *Call) attemptOnce(ctx context.Context, attempt int, ready ReadyFunc) (r
 		return result{}, x.httpError(req, resp.StatusCode, capBody([]byte("read body: "+readErr.Error())), attempt)
 	}
 
-	// 401 with a managed token: invalidate, refetch once, retry once.
-	if resp.StatusCode == http.StatusUnauthorized && x.c.spec.Tokens != nil && !x.anonymous && !x.tokenRetried {
-		x.tokenRetried = true
-		x.c.spec.Tokens.Source.Invalidate()
+	if x.retryUnauthorized(resp.StatusCode) {
 		return x.attemptOnce(ctx, attempt, ready)
 	}
 
@@ -176,30 +160,51 @@ func retryAfterOf(err error) time.Duration {
 	return 0
 }
 
-// attemptStream performs one request and, on a 2xx outcome, streams the body
-// through consume. Classification is status-only (no body predicates).
-func (x *Call) attemptStream(ctx context.Context, attempt int, consume func(io.Reader) error) error {
+// sendAttempt builds and sends one request. A transport failure becomes an
+// *HTTPError, and caller cancellation returns ctx.Err directly. The caller must
+// call the returned cancel function.
+func (x *Call) sendAttempt(ctx context.Context, attempt int) (*http.Request, *http.Response, context.CancelFunc, error) {
 	reqCtx, cancel := x.requestContext(ctx)
-	defer cancel()
-
 	req, err := x.buildRequest(reqCtx)
 	if err != nil {
-		return err
+		cancel()
+		return nil, nil, nil, err
 	}
 	resp, err := x.c.http.Do(req)
 	if err != nil {
+		cancel()
+		// Transport-level failure: transient (retried) unless opted out.
 		if ctxErr := ctx.Err(); ctxErr != nil {
-			return ctxErr
+			return nil, nil, nil, ctxErr
 		}
 		x.logAttempt("", 0, attempt, "transport-error")
-		return &HTTPError{Name: x.c.name, Method: x.method, URL: req.URL.String(), Status: 0, Body: transportErrorBody(err), Attempt: attempt}
+		return nil, nil, nil, x.httpError(req, 0, transportErrorBody(err), attempt)
 	}
+	return req, resp, cancel, nil
+}
+
+// retryUnauthorized invalidates and refetches a managed token once when a
+// request answers 401. The retry is bounded per call by tokenRetried.
+func (x *Call) retryUnauthorized(status int) bool {
+	if status != http.StatusUnauthorized || x.c.spec.Tokens == nil || x.anonymous || x.tokenRetried {
+		return false
+	}
+	x.tokenRetried = true
+	x.c.spec.Tokens.Source.Invalidate()
+	return true
+}
+
+// attemptStream performs one request and, on a 2xx outcome, streams the body
+// through consume. Classification is status-only (no body predicates).
+func (x *Call) attemptStream(ctx context.Context, attempt int, consume func(io.Reader) error) error {
+	req, resp, cancel, err := x.sendAttempt(ctx, attempt)
+	if err != nil {
+		return err
+	}
+	defer cancel()
 	defer func() { _ = resp.Body.Close() }()
 
-	// 401 with a managed token: invalidate, refetch once, retry once.
-	if resp.StatusCode == http.StatusUnauthorized && x.c.spec.Tokens != nil && !x.anonymous && !x.tokenRetried {
-		x.tokenRetried = true
-		x.c.spec.Tokens.Source.Invalidate()
+	if x.retryUnauthorized(resp.StatusCode) {
 		return x.attemptStream(ctx, attempt, consume)
 	}
 
@@ -208,51 +213,15 @@ func (x *Call) attemptStream(ctx context.Context, attempt int, consume func(io.R
 	if oc == outcomeSuccess || oc == outcomeAlreadyDone {
 		return consume(resp.Body)
 	}
-	return &HTTPError{
-		Name:       x.c.name,
-		Method:     x.method,
-		URL:        req.URL.String(),
-		Status:     resp.StatusCode,
-		Body:       capBody([]byte(resp.Status)),
-		Attempt:    attempt,
-		retryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), nowFunc()),
-	}
+	he := x.httpError(req, resp.StatusCode, capBody([]byte(resp.Status)), attempt)
+	he.retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), nowFunc())
+	return he
 }
 
-// runStream drives attemptStream with the retry policy.
+// runStream drives attemptStream with the shared retry policy.
 func (x *Call) runStream(ctx context.Context, consume func(io.Reader) error) error {
-	if x.buildErr != nil {
-		return x.buildErr
-	}
-	policy := x.effectivePolicy()
-	start := time.Now()
-	attempt := 0
-	var lastErr error
-	for {
-		if err := ctx.Err(); err != nil {
-			if lastErr != nil {
-				return fmt.Errorf("%s: %w (last: %v)", x.c.name, err, lastErr)
-			}
-			return err
-		}
-		attempt++
-		err := x.attemptStream(ctx, attempt, consume)
-		if err == nil {
-			return nil
-		}
-		lastErr = err
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
-		}
-		if !isTransientErr(err) || !x.retriesAllowed() {
-			return err
-		}
-		if policy.MaxAttempts > 0 && attempt >= policy.MaxAttempts {
-			return fmt.Errorf("%s: exhausted %d attempts: %w", x.c.name, attempt, err)
-		}
-		if policy.Deadline > 0 && time.Since(start) >= policy.Deadline {
-			return fmt.Errorf("%s: retry deadline exceeded after %d attempts: %w", x.c.name, attempt, err)
-		}
-		x.c.sleeper(x.nextDelay(policy, attempt, err))
-	}
+	_, err := x.withRetry(ctx, func(ctx context.Context, attempt int) (result, error) {
+		return result{}, x.attemptStream(ctx, attempt, consume)
+	})
+	return err
 }

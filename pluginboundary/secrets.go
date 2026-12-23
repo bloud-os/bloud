@@ -19,7 +19,6 @@ import (
 type secretsServer struct {
 	provider configurator.AppSecretsProvider
 	app      string
-	logger   *slog.Logger
 }
 
 func (s *secretsServer) GenerateAppAdminPassword(_ Empty, resp *string) error {

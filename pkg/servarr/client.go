@@ -15,9 +15,11 @@ import (
 )
 
 const (
-	// apiKeyHeader is the header every Servarr API request authenticates with
-	// (?apikey= works too; the header keeps the key out of URLs and logs).
-	apiKeyHeader = "X-Api-Key"
+	// APIKeyHeader is the header every Servarr API request authenticates with.
+	// The API also accepts ?apikey=, but the header keeps the key out of URLs
+	// and logs. Consumers that make their own calls through pkg/appclient send
+	// the same header through this name.
+	APIKeyHeader = "X-Api-Key"
 
 	// authMethodField and authRequiredField name the /config/host JSON fields.
 	// The API is camel-case with string enums, unlike the PascalCase enum names
@@ -77,7 +79,7 @@ func (c *Client) EnsureExternalAuth(ctx context.Context, apiKey string) (bool, e
 	// come back populated from the GET above, which is why the full document
 	// is round-tripped instead of posting a minimal body.
 	err = c.api.PUT(c.hostConfigPath()).
-		Header(apiKeyHeader, apiKey).
+		Header(APIKeyHeader, apiKey).
 		JSON(host).
 		OK(http.StatusOK).
 		Exec(ctx)
@@ -103,7 +105,7 @@ func (c *Client) EnsureExternalAuth(ctx context.Context, apiKey string) (bool, e
 // the app and status; an unparseable body is reported with the same framing.
 func (c *Client) getHostConfig(ctx context.Context, apiKey string) (map[string]any, error) {
 	body, err := c.api.GET(c.hostConfigPath()).
-		Header(apiKeyHeader, apiKey).
+		Header(APIKeyHeader, apiKey).
 		OK(http.StatusOK).
 		Do(ctx)
 	if err != nil {

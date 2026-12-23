@@ -72,10 +72,11 @@ func New(spec Spec) *Client {
 	} else {
 		c.timeout = 15 * time.Second
 	}
-	c.retry = spec.Retry.withDefaults()
-	if isZeroPolicy(spec.Retry) {
-		c.retry = DefaultRetry.withDefaults()
+	retry := spec.Retry
+	if retry == (RetryPolicy{}) {
+		retry = DefaultRetry
 	}
+	c.retry = retry.withDefaults()
 
 	transport := spec.Transport
 	if transport == nil {
@@ -140,10 +141,4 @@ func (c *Client) resolveBaseURL() string {
 		return c.spec.BaseURLFn()
 	}
 	return c.spec.BaseURL
-}
-
-// isZeroPolicy reports whether a RetryPolicy is the untouched zero value (so
-// New can substitute DefaultRetry rather than a degenerate no-retry policy).
-func isZeroPolicy(p RetryPolicy) bool {
-	return p == RetryPolicy{}
 }

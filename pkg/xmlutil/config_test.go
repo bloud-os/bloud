@@ -281,3 +281,32 @@ func TestSetStringArray_EmptyArray(t *testing.T) {
 		t.Errorf("Expected empty EmptyArray element, got: %s", content)
 	}
 }
+
+// Both entry points share one parser, so both reject malformed XML and a
+// document with no root element with the same errors.
+func TestOpen_RejectsBadDocumentsThroughBothEntryPoints(t *testing.T) {
+	cases := []struct {
+		name    string
+		content string
+		want    string
+	}{
+		{"malformed", "<Config><ApiKey>", "failed to parse"},
+		{"rootless", `<?xml version="1.0" encoding="UTF-8"?>` + "\n", "no root element"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			path := filepath.Join(t.TempDir(), "config.xml")
+			if err := os.WriteFile(path, []byte(tc.content), 0644); err != nil {
+				t.Fatalf("WriteFile() error = %v", err)
+			}
+			for name, open := range map[string]func() (*ConfigFile, error){
+				"Open":         func() (*ConfigFile, error) { return Open(path, "Config") },
+				"OpenExisting": func() (*ConfigFile, error) { return OpenExisting(path) },
+			} {
+				if _, err := open(); err == nil || !strings.Contains(err.Error(), tc.want) {
+					t.Errorf("%s() error = %v, want it to contain %q", name, err, tc.want)
+				}
+			}
+		})
+	}
+}

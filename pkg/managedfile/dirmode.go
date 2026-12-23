@@ -3,7 +3,6 @@
 package managedfile
 
 import (
-	"errors"
 	"io/fs"
 	"os"
 	"syscall"
@@ -40,7 +39,7 @@ func EnsureDirMode(dir string, mode os.FileMode) (*ForeignOwner, error) {
 		return nil, nil
 	}
 	if err := os.Chmod(dir, mode); err != nil {
-		if errors.Is(err, fs.ErrPermission) && containerOwned(info) {
+		if toleratesChmodFailure(err, info) {
 			return foreignOwnerOf(info), nil
 		}
 		return nil, err

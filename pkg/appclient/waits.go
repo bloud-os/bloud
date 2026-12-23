@@ -147,13 +147,13 @@ func (w *Wait) Do(ctx context.Context) error {
 
 	for {
 		if err := ctx.Err(); err != nil {
-			return w.conclude(st.sawGood, attempt, st.lastStatus, st.lastBody, st.lastErr, err)
+			return w.conclude(st, attempt, err)
 		}
 		attempt++
 		res, err := w.call.attemptOnce(ctx, attempt, w.ready)
 		if err != nil {
-			if errorsIsContext(err) {
-				return w.conclude(st.sawGood, attempt, st.lastStatus, st.lastBody, st.lastErr, err)
+			if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+				return w.conclude(st, attempt, err)
 			}
 			st.recordFailure(err)
 		} else {
@@ -168,10 +168,10 @@ func (w *Wait) Do(ctx context.Context) error {
 		}
 
 		if policy.MaxAttempts > 0 && attempt >= policy.MaxAttempts {
-			return w.conclude(st.sawGood, attempt, st.lastStatus, st.lastBody, st.lastErr, fmt.Errorf("exhausted %d attempts", attempt))
+			return w.conclude(st, attempt, fmt.Errorf("exhausted %d attempts", attempt))
 		}
 		if policy.Deadline > 0 && time.Since(start) >= policy.Deadline {
-			return w.conclude(st.sawGood, attempt, st.lastStatus, st.lastBody, st.lastErr, fmt.Errorf("deadline exceeded: %w", context.DeadlineExceeded))
+			return w.conclude(st, attempt, fmt.Errorf("deadline exceeded: %w", context.DeadlineExceeded))
 		}
 		w.call.c.sleeper(w.call.nextDelay(policy, attempt, st.lastErr))
 	}
@@ -181,14 +181,11 @@ func (w *Wait) Do(ctx context.Context) error {
 // Defaults are applied so a policy that omits Factor cannot multiply its
 // interval by zero from the second attempt on.
 func (w *Wait) effectivePolicy() RetryPolicy {
+	p := WaitPolicy
 	if w.policy != nil {
-		p := w.policy.withDefaults()
-		if w.interval > 0 {
-			p.Initial = w.interval
-		}
-		return p
+		p = *w.policy
 	}
-	p := WaitPolicy.withDefaults()
+	p = p.withDefaults()
 	if w.interval > 0 {
 		p.Initial = w.interval
 	}
@@ -230,11 +227,11 @@ func (s *waitState) recordSuccess(res result, ready bool) {
 // conclude decides a wait's terminal return: with TolerateFailures and a prior
 // good read the wait succeeds despite the terminal condition ("keep the last
 // good read and fall through"); otherwise it errors naming the cause.
-func (w *Wait) conclude(sawGood bool, attempt, lastStatus int, lastBody []byte, lastErr, cause error) error {
-	if w.tolerateFailures && sawGood {
+func (w *Wait) conclude(st waitState, attempt int, cause error) error {
+	if w.tolerateFailures && st.sawGood {
 		return nil
 	}
-	return w.waitError(attempt, lastStatus, lastBody, lastErr, cause)
+	return w.waitError(attempt, st.lastStatus, st.lastBody, st.lastErr, cause)
 }
 
 // waitError builds the terminal wait error naming the probe, attempt count, and
@@ -251,9 +248,4 @@ func (w *Wait) waitError(attempt, lastStatus int, lastBody []byte, lastErr error
 		msg += " (timeout)"
 	}
 	return fmt.Errorf("%s: %w", msg, cause)
-}
-
-// errorsIsContext reports whether err is a context cancellation/deadline.
-func errorsIsContext(err error) bool {
-	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }

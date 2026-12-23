@@ -9,7 +9,8 @@ import (
 	"strings"
 )
 
-// INIFile represents a simple INI file that preserves formatting and comments
+// INIFile represents a simple INI file that preserves section and key order.
+// It drops comments and unrelated formatting when it writes the file.
 type INIFile struct {
 	sections map[string]*INISection
 	order    []string // Preserve section order
@@ -20,7 +21,6 @@ type INISection struct {
 	name  string
 	keys  map[string]string
 	order []string // Preserve key order
-	lines []string // Original lines for preservation
 }
 
 // NewINIFile creates a new empty INI file
@@ -53,9 +53,8 @@ func LoadINI(path string) (*INIFile, error) {
 		if strings.HasPrefix(trimmed, "[") && strings.HasSuffix(trimmed, "]") {
 			name := trimmed[1 : len(trimmed)-1]
 			currentSection = &INISection{
-				name:  name,
-				keys:  make(map[string]string),
-				lines: []string{line},
+				name: name,
+				keys: make(map[string]string),
 			}
 			ini.sections[name] = currentSection
 			ini.order = append(ini.order, name)
@@ -66,17 +65,9 @@ func LoadINI(path string) (*INIFile, error) {
 		if currentSection != nil && strings.Contains(trimmed, "=") {
 			parts := strings.SplitN(trimmed, "=", 2)
 			key := strings.TrimSpace(parts[0])
-			value := ""
-			if len(parts) > 1 {
-				value = strings.TrimSpace(parts[1])
-			}
+			value := strings.TrimSpace(parts[1])
 			currentSection.keys[key] = value
 			currentSection.order = append(currentSection.order, key)
-		}
-
-		// Preserve the line
-		if currentSection != nil {
-			currentSection.lines = append(currentSection.lines, line)
 		}
 	}
 

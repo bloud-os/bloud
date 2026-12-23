@@ -24,49 +24,37 @@ type ConfigFile struct {
 // Open reads an XML config file from disk. If the file doesn't exist,
 // it creates a new document with the specified root element name.
 func Open(path, rootElement string) (*ConfigFile, error) {
-	doc := etree.NewDocument()
-
 	data, err := os.ReadFile(path)
 	if os.IsNotExist(err) {
-		// Create new document with root element
+		doc := etree.NewDocument()
 		root := doc.CreateElement(rootElement)
 		return &ConfigFile{doc: doc, path: path, root: root}, nil
 	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to read %s: %w", path, err)
 	}
-
-	if err := doc.ReadFromBytes(data); err != nil {
-		return nil, fmt.Errorf("failed to parse %s: %w", path, err)
-	}
-
-	root := doc.Root()
-	if root == nil {
-		return nil, fmt.Errorf("no root element in %s", path)
-	}
-
-	return &ConfigFile{doc: doc, path: path, root: root}, nil
+	return parse(path, data)
 }
 
 // OpenExisting reads an XML config file from disk.
 // Returns an error if the file doesn't exist.
 func OpenExisting(path string) (*ConfigFile, error) {
-	doc := etree.NewDocument()
-
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return nil, err
 	}
+	return parse(path, data)
+}
 
+func parse(path string, data []byte) (*ConfigFile, error) {
+	doc := etree.NewDocument()
 	if err := doc.ReadFromBytes(data); err != nil {
 		return nil, fmt.Errorf("failed to parse %s: %w", path, err)
 	}
-
 	root := doc.Root()
 	if root == nil {
 		return nil, fmt.Errorf("no root element in %s", path)
 	}
-
 	return &ConfigFile{doc: doc, path: path, root: root}, nil
 }
 

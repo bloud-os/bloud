@@ -57,7 +57,7 @@ func (f *fakeHostConfig) handler() http.Handler {
 		f.requests = append(f.requests, recordedRequest{
 			method: r.Method,
 			path:   r.URL.Path,
-			apiKey: r.Header.Get(apiKeyHeader),
+			apiKey: r.Header.Get(APIKeyHeader),
 			body:   body,
 		})
 		mode, getStatus, getBody, putStatus, ignorePuts :=
@@ -159,7 +159,7 @@ func TestClientEnsureExternalAuth_AlreadyExternal(t *testing.T) {
 				t.Errorf("GET path = %q, want %q", gets[0].path, hostPath)
 			}
 			if gets[0].apiKey != testAPIKey {
-				t.Errorf("GET %s = %q, want %q", apiKeyHeader, gets[0].apiKey, testAPIKey)
+				t.Errorf("GET %s = %q, want %q", APIKeyHeader, gets[0].apiKey, testAPIKey)
 			}
 			if puts := fake.calls(http.MethodPut); len(puts) != 0 {
 				t.Errorf("PUT count = %d, want 0 for an already-external instance", len(puts))
@@ -188,7 +188,7 @@ func TestClientEnsureExternalAuth_RepairsNonExternalMode(t *testing.T) {
 		t.Fatalf("PUT count = %d, want 1", len(puts))
 	}
 	if puts[0].apiKey != testAPIKey {
-		t.Errorf("PUT %s = %q, want %q", apiKeyHeader, puts[0].apiKey, testAPIKey)
+		t.Errorf("PUT %s = %q, want %q", APIKeyHeader, puts[0].apiKey, testAPIKey)
 	}
 
 	var sent map[string]any
