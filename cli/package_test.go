@@ -291,3 +291,36 @@ func TestStagePastaVerifiesChecksumAndExtracts(t *testing.T) {
 		}
 	})
 }
+
+func TestCopyDirSkipsRejectedFilesAndKeepsDirectories(t *testing.T) {
+	src := t.TempDir()
+	dst := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(src, "sub"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	for name, content := range map[string]string{
+		"keep.txt":      "keep",
+		"skip.go":       "skip",
+		"sub/nested.go": "skip",
+		"sub/also.txt":  "also",
+	} {
+		if err := os.WriteFile(filepath.Join(src, filepath.FromSlash(name)), []byte(content), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	skipGo := func(name string) bool { return filepath.Ext(name) == ".go" }
+	if err := copyDir(src, dst, skipGo); err != nil {
+		t.Fatalf("copyDir() error = %v", err)
+	}
+	for _, want := range []string{"keep.txt", "sub/also.txt"} {
+		if _, err := os.Stat(filepath.Join(dst, filepath.FromSlash(want))); err != nil {
+			t.Errorf("expected copied file %s: %v", want, err)
+		}
+	}
+	for _, unwanted := range []string{"skip.go", "sub/nested.go"} {
+		if _, err := os.Stat(filepath.Join(dst, filepath.FromSlash(unwanted))); !os.IsNotExist(err) {
+			t.Errorf("rejected file %s exists or stat failed: %v", unwanted, err)
+		}
+	}
+}

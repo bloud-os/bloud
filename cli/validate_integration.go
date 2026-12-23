@@ -177,9 +177,7 @@ func (t *integrationTranscript) phaseLive(cmd manifestCommand, live liveFilter, 
 	}
 	reportCommand(t.flags, cmd.ID, status, phase.duration.Milliseconds(), "")
 	if phase.failed && !t.flags.json && phase.output != "" {
-		fmt.Printf("\n%s=== %s failed (exit %d, %s) ===%s\n%s\n",
-			colorRed, cmd.ID, code, phase.duration.Round(time.Millisecond), colorReset,
-			indentOutput(phase.output))
+		printFailedCommand(cmd.ID, code, phase.duration, phase.output)
 	}
 	if phase.failed {
 		return phase, errors.New(cmd.ID + " failed")

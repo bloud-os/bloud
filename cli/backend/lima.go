@@ -75,10 +75,7 @@ func (b *LimaBackend) Host() executor.Host {
 		// Only the two ports the CLI itself dials. The app debug ports come from
 		// the list the catalog derives and dev/lima.yaml publishes, not from a
 		// map here.
-		map[string]string{
-			"host-agent": "3000",
-			"traefik":    "8080",
-		},
+		cliPorts(),
 		executor.DataDirs{
 			HostAgentDir: devRemoteDir + "/host-agent",
 			DataDir:      devRemoteDir + "/data",

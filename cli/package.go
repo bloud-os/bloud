@@ -3,7 +3,6 @@
 package main
 
 import (
-	"crypto/sha256"
 	"fmt"
 	"io"
 	"io/fs"
@@ -153,7 +152,7 @@ func stagePasta(cfg packageConfig, stageDir string) error {
 	if err != nil {
 		return err
 	}
-	actual, err := sha256File(deb)
+	actual, err := fileSHA256(deb)
 	if err != nil {
 		return err
 	}
@@ -227,19 +226,6 @@ func pastaExpectedSHA256(sumsPath, name string) (string, error) {
 	return "", fmt.Errorf("no checksum recorded for %s in %s", name, sumsPath)
 }
 
-func sha256File(path string) (string, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", err
-	}
-	return fmt.Sprintf("%x", h.Sum(nil)), nil
-}
-
 // buildDeb hands the staged payload to the pinned nfpm and reports the file it
 // wrote.
 func buildDeb(cfg packageConfig, configPath string) error {
@@ -293,26 +279,7 @@ func renderPackageConfig(cfg packageConfig) (string, error) {
 // runtime assets) into the payload, skipping Go sources (configurators are
 // compiled into the host-agent binary) and editor cruft.
 func stageCatalog(src, dst string) error {
-	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		rel, err := filepath.Rel(src, path)
-		if err != nil {
-			return err
-		}
-		if rel == "." {
-			return os.MkdirAll(dst, 0755)
-		}
-		if !d.IsDir() && skipCatalogFile(d.Name()) {
-			return nil
-		}
-		target := filepath.Join(dst, rel)
-		if d.IsDir() {
-			return os.MkdirAll(target, 0755)
-		}
-		return copyFile(path, target)
-	})
+	return copyDir(src, dst, skipCatalogFile)
 }
 
 // skipCatalogFile drops files the runtime never reads from the catalog dir:
@@ -332,6 +299,14 @@ func skipCatalogFile(name string) bool {
 // copyTree recursively copies a directory tree, skipping dotfiles and the
 // generated Go source the frontend build leaves in its output.
 func copyTree(src, dst string) error {
+	return copyDir(src, dst, func(name string) bool {
+		return strings.HasPrefix(name, ".") || filepath.Ext(name) == ".go"
+	})
+}
+
+// copyDir recursively copies src into dst, skipping files the predicate
+// rejects. Directories are always created, including skipped names.
+func copyDir(src, dst string, skip func(string) bool) error {
 	return filepath.WalkDir(src, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -340,8 +315,10 @@ func copyTree(src, dst string) error {
 		if err != nil {
 			return err
 		}
-		name := d.Name()
-		if !d.IsDir() && (strings.HasPrefix(name, ".") || filepath.Ext(name) == ".go") {
+		if rel == "." {
+			return os.MkdirAll(dst, 0755)
+		}
+		if !d.IsDir() && skip != nil && skip(d.Name()) {
 			return nil
 		}
 		target := filepath.Join(dst, rel)

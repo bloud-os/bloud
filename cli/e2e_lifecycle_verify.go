@@ -2,10 +2,6 @@
 
 package main
 
-import (
-	"encoding/json"
-)
-
 // runInstallFlow installs Jellyfin through the host-local API in --host-only
 // mode, or through the browser (ensure user + Playwright install/login flow)
 // otherwise.
@@ -14,12 +10,7 @@ func (r *lifecycle) runInstallFlow() error {
 		r.step("Installing Jellyfin through the host-local API")
 		return r.remoteRun(remoteInstallJellyfinScript, r.cfg.remoteDir)
 	}
-	r.step("Ensuring the E2E user exists")
-	payload, err := json.Marshal(map[string]string{"username": r.cfg.username, "password": r.cfg.password})
-	if err != nil {
-		return err
-	}
-	if err := r.remoteRun(remoteEnsureUserScript, string(payload)); err != nil {
+	if err := r.ensureE2EUser(); err != nil {
 		return err
 	}
 	r.step("Running Jellyfin browser install and login flow")

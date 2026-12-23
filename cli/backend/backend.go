@@ -21,3 +21,12 @@ type Backend interface {
 	// SyncProject copies the host project into the guest.
 	SyncProject(ctx context.Context) error
 }
+
+// cliPorts returns the two service ports the CLI itself dials. The app debug
+// ports come from the catalog, not from this map.
+func cliPorts() map[string]string {
+	return map[string]string{
+		"host-agent": "3000",
+		"traefik":    "8080",
+	}
+}

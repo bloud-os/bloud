@@ -25,8 +25,13 @@ import (
 func stopPreviousHostAgentCommand(apiPort, binaryPath string) string {
 	return "fuser -k " + apiPort + "/tcp >/dev/null 2>&1 || true; " +
 		"fuser -k " + binaryPath + " >/dev/null 2>&1 || true; " +
-		"for i in 1 2 3 4 5 6 7 8 9 10; do fuser -s " + binaryPath + " >/dev/null 2>&1 || break; sleep 0.5; done; " +
+		waitForFuserRelease(binaryPath) +
 		"sleep 0.5"
+}
+
+// waitForFuserRelease waits, bounded, for fuser to find no holder of target.
+func waitForFuserRelease(target string) string {
+	return "for i in 1 2 3 4 5 6 7 8 9 10; do fuser -s " + target + " >/dev/null 2>&1 || break; sleep 0.5; done; "
 }
 
 // stopPreviousViteCommand returns a shell command that frees the dashboard's
@@ -47,7 +52,7 @@ func stopPreviousHostAgentCommand(apiPort, binaryPath string) string {
 func stopPreviousViteCommand(port int) string {
 	p := strconv.Itoa(port)
 	return "fuser -k -TERM " + p + "/tcp >/dev/null 2>&1 || true; " +
-		"for i in 1 2 3 4 5 6 7 8 9 10; do fuser -s " + p + "/tcp >/dev/null 2>&1 || break; sleep 0.5; done; " +
+		waitForFuserRelease(p+"/tcp") +
 		"fuser -k -KILL " + p + "/tcp >/dev/null 2>&1 || true; " +
 		"sleep 0.5"
 }

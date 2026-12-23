@@ -3,15 +3,10 @@
 package main
 
 import (
-	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
-
-	"github.com/bloud-os/bloud/cli/backend"
 )
 
 // appE2ERunner runs a single app's E2E flow on a self-contained runtime:
@@ -143,39 +138,15 @@ func (r *appE2ERunner) run() (runErr error) {
 		}
 	}()
 
-	r.step("Checking host prerequisites")
-	home, err := r.remoteOutput("printf %s \"$HOME\"")
-	if err != nil {
+	if err := r.checkPrerequisites(); err != nil {
 		return err
-	}
-	r.cfg.remoteHome = strings.TrimSpace(home)
-	if r.cfg.remoteHome == "" {
-		return fmt.Errorf("remote HOME is empty")
-	}
-	if err := r.prepareHost(); err != nil {
-		return err
-	}
-	if err := r.prepareQEMUTarget(); err != nil {
-		return err
-	}
-	if r.cfg.native {
-		r.step("Provisioning native runtime")
-		bk := backend.NewNativeBackend(r.cfg.root)
-		if err := bk.Create(context.Background()); err != nil {
-			return fmt.Errorf("native runtime provisioning failed: %w", err)
-		}
 	}
 
 	if err := r.buildAndDeploy(); err != nil {
 		return err
 	}
 
-	r.step("Ensuring the E2E user exists")
-	payload, err := json.Marshal(map[string]string{"username": r.cfg.username, "password": r.cfg.password})
-	if err != nil {
-		return err
-	}
-	if err := r.remoteRun(remoteEnsureUserScript, string(payload)); err != nil {
+	if err := r.ensureE2EUser(); err != nil {
 		return err
 	}
 

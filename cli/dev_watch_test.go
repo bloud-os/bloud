@@ -145,36 +145,6 @@ func TestParseDevFlags(t *testing.T) {
 	}
 }
 
-func TestDescribeChangeBatch(t *testing.T) {
-	single := describeChangeBatch([]string{"/home/dev/bloud/services/host-agent/internal/api/server.go"})
-	if single == "" {
-		t.Fatal("describeChangeBatch returned an empty string")
-	}
-	if want := "services/host-agent/internal/api/server.go"; !strings.Contains(single, want) {
-		t.Errorf("describeChangeBatch = %q, want it to name %q", single, want)
-	}
-
-	multi := describeChangeBatch([]string{
-		"/home/dev/bloud/services/host-agent/internal/api/server.go",
-		"/home/dev/bloud/apps/jellyfin/configurator.go",
-	})
-	if multi == "" {
-		t.Fatal("describeChangeBatch returned an empty string for a multi-file batch")
-	}
-	// A long batch is summariized rather than dumped in full.
-	long := describeChangeBatch([]string{
-		"/a/services/host-agent/one.go",
-		"/a/services/host-agent/two.go",
-		"/a/apps/immich/three.go",
-		"/a/apps/affine/four.go",
-		"/a/apps/hermes/five.go",
-		"/a/apps/radarr/six.go",
-	})
-	if len(long) > 200 {
-		t.Errorf("a long batch should be summariized, got %d chars: %q", len(long), long)
-	}
-}
-
 func TestParseDevFlagsVerbose(t *testing.T) {
 	t.Setenv("BLOUD_DEV_VERBOSE", "")
 	for _, arg := range []string{"-v", "--verbose"} {

@@ -35,28 +35,29 @@ func (d DataDirs) APITokenPath() string {
 	return filepath.Join(d.DataDir, "host-agent-api-token")
 }
 
+// hostBase holds the accessors SSHHost and LocalHost share.
+type hostBase struct {
+	exec     Executor
+	ports    map[string]string
+	dataDirs DataDirs
+}
+
+func (h hostBase) Executor() Executor       { return h.exec }
+func (h hostBase) Ports() map[string]string { return h.ports }
+func (h hostBase) DataDirs() DataDirs       { return h.dataDirs }
+
 // SSHHost is a Host reached through a Transport (Lima VM via limactl, QEMU
 // guest via ssh). The transport owns remote execution and readiness checks.
 type SSHHost struct {
-	remote   Transport
-	ports    map[string]string
-	dataDirs DataDirs
+	hostBase
+	remote Transport
 }
 
 // NewSSHHost returns a Host backed by a Transport. remote executes on the guest
 // and answers readiness checks.
 func NewSSHHost(remote Transport, ports map[string]string, dataDirs DataDirs) *SSHHost {
-	return &SSHHost{remote: remote, ports: ports, dataDirs: dataDirs}
+	return &SSHHost{hostBase: hostBase{exec: remote, ports: ports, dataDirs: dataDirs}, remote: remote}
 }
-
-// Executor returns the executor that runs commands on the guest.
-func (h *SSHHost) Executor() Executor { return h.remote }
-
-// Ports returns the host-agent service port map.
-func (h *SSHHost) Ports() map[string]string { return h.ports }
-
-// DataDirs returns the runtime directory layout on the guest.
-func (h *SSHHost) DataDirs() DataDirs { return h.dataDirs }
 
 // Ready reports whether the guest is running and reachable.
 func (h *SSHHost) Ready() bool { return h.remote.Ready() }
@@ -70,24 +71,13 @@ func IsVMNameRunning(out, name string) bool {
 // SSH). It wraps a LocalExecutor with the same DataDirs/Ports shape as
 // SSHHost so the CLI can treat native and VM backends uniformly.
 type LocalHost struct {
-	exec     Executor
-	ports    map[string]string
-	dataDirs DataDirs
+	hostBase
 }
 
 // NewLocalHost returns a Host backed by a LocalExecutor.
 func NewLocalHost(exec Executor, ports map[string]string, dataDirs DataDirs) *LocalHost {
-	return &LocalHost{exec: exec, ports: ports, dataDirs: dataDirs}
+	return &LocalHost{hostBase: hostBase{exec: exec, ports: ports, dataDirs: dataDirs}}
 }
-
-// Executor returns the executor that runs commands on the local machine.
-func (h *LocalHost) Executor() Executor { return h.exec }
-
-// Ports returns the host-agent service port map.
-func (h *LocalHost) Ports() map[string]string { return h.ports }
-
-// DataDirs returns the runtime directory layout.
-func (h *LocalHost) DataDirs() DataDirs { return h.dataDirs }
 
 // Ready reports whether the local machine is usable (always true).
 func (h *LocalHost) Ready() bool { return true }

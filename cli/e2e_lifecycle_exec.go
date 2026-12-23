@@ -5,13 +5,15 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
-	"github.com/bloud-os/bloud/cli/backend"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/bloud-os/bloud/cli/backend"
 )
 
 // checkPrerequisites verifies the remote host (HOME, preflight script),
@@ -41,6 +43,17 @@ func (r *lifecycle) checkPrerequisites() error {
 		}
 	}
 	return nil
+}
+
+// ensureE2EUser creates or updates the browser test user in the running
+// host-agent, with the credentials the Playwright run also uses.
+func (r *lifecycle) ensureE2EUser() error {
+	r.step("Ensuring the E2E user exists")
+	payload, err := json.Marshal(map[string]string{"username": r.cfg.username, "password": r.cfg.password})
+	if err != nil {
+		return err
+	}
+	return r.remoteRun(remoteEnsureUserScript, string(payload))
 }
 
 func renderLifecycleHostAgentUnit(cfg lifecycleConfig) string {
