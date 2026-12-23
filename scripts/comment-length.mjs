@@ -11,7 +11,7 @@
 //
 // Files already over the cap are recorded in comment-length.baseline.json with
 // their current longest block as a ceiling they may not exceed, so the check is
-// green on a clean tree and tightens on its own with every cleanup.
+// green on a clean tree. The update command lowers a ceiling on every cleanup.
 
 import { execSync } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
@@ -188,11 +188,15 @@ function check(listFlag) {
     process.exit(1);
   }
   if (notices.length) {
-    // A stale entry is an improvement, not a regression. The CI ratchet job
-    // lowers it after merge, so the build does not fail for a cleanup.
+    // A stale entry is an improvement, not a regression. No job can rewrite
+    // the baseline after merge: the repository ruleset lets every change to
+    // main arrive as a pull request only. The author runs the update command
+    // and commits the rewritten baseline with the change, so the tightening
+    // stays a reviewed part of the diff.
     console.log(`comment-length: ${notices.length} entry(ies) can ratchet:`);
     for (const n of notices) console.log(`  ${n}`);
-    console.log('  The CI ratchet job updates the baseline after merge. No action is needed.');
+    console.log('  Run `npm run check:comment-length:update` and commit the rewritten');
+    console.log('  scripts/comment-length.baseline.json to ratchet the baseline down.');
   }
   const exempt = Object.keys(baseline).length;
   console.log(

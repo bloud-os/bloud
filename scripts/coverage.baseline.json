@@ -26,7 +26,7 @@
     "penpot": 83.78,
     "podly": 83.33,
     "prowlarr": 82.95,
-    "qbittorrent": 77.5,
+    "qbittorrent": 79.06,
     "radarr": 66.66,
     "radicale": 92.61,
     "seerr": 76.54,
@@ -47,27 +47,27 @@
   "host-agent": {
     "cmd/host-agent": 25.61,
     "internal/agent": 81.2,
-    "internal/api": 77.87,
+    "internal/api": 78.09,
     "internal/appconfig": 34.92,
-    "internal/catalog": 91.23,
+    "internal/catalog": 91.66,
     "internal/config": 77.17,
-    "internal/container": 74.82,
+    "internal/container": 81.45,
     "internal/containersvc": 59.52,
     "internal/db": 70,
     "internal/dirs": 100,
     "internal/endpoints": 73.77,
     "internal/engine/graph": 53.91,
-    "internal/engine/orchestrator": 81.89,
+    "internal/engine/orchestrator": 82.16,
     "internal/eventbus": 100,
     "internal/hostset": 92.46,
     "internal/inference": 76.86,
     "internal/netutil": 78,
-    "internal/podman": 72.16,
+    "internal/podman": 73.28,
     "internal/schema": 75.52,
     "internal/secrets": 82.28,
     "internal/sso": 66.26,
     "internal/store": 69.8,
-    "internal/system": 67.17,
+    "internal/system": 71.05,
     "internal/testdb": 0,
     "internal/timezone": 90.24,
     "internal/traefikgen": 96.12,
@@ -92,6 +92,6 @@
     "cmd/radarr-plugin": 0
   },
   "web": {
-    "total": 41.18
+    "total": 41.42
   }
 }

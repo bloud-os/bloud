@@ -211,14 +211,18 @@ function check(selected) {
   }
 
   // A raised floor, a new scope, or a gone scope is an improvement or a
-  // cleanup, not a regression. The CI ratchet job rewrites the baseline after
-  // merge, so the build does not fail for it.
+  // cleanup, not a regression, so the check reports it and passes. No job can
+  // rewrite the baseline after merge: the repository ruleset lets every
+  // change to main arrive as a pull request only. The author runs the update
+  // command and commits the rewritten baseline with the change, so the
+  // tightening stays a reviewed part of the diff.
   if (raised.length || fresh.length || missing.length) {
     console.log('coverage: baseline can ratchet:');
     for (const line of raised) console.log(`  raised   ${line}`);
     for (const line of fresh) console.log(`  new      ${line}`);
     for (const line of missing) console.log(`  missing  ${line}`);
-    console.log('  The CI ratchet job updates the baseline after merge. No action is needed.');
+    console.log('  Run `npm run check:coverage:update` and commit the rewritten');
+    console.log('  scripts/coverage.baseline.json to ratchet the baseline down.');
   }
 
   const scopeCount = selected.reduce((n, s) => n + Object.keys(current[s]).length, 0);
