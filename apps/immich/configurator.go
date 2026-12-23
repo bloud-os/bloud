@@ -124,9 +124,12 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 // registration page until an admin exists, so SSO login would be unreachable
 // without this step. The sequence and the failure policy live in
 // pkg/bootstrap; this only maps them onto Immich's API, after the server is
-// reachable. With a verified admin session it also mints the companion API
-// key a machine companion authenticates with (companion.go); that step is a
-// warning, not a failure, because the key serves consumers and nothing here.
+// reachable. An install whose bootstrap admin predates the operator email
+// gets the legacy-admin migration (migrate.go), which converges the companion
+// key onto the account that carries the operator email. With a verified admin
+// session it also mints the companion API key a machine companion
+// authenticates with (companion.go); that step is a warning, not a failure,
+// because the key serves consumers and nothing here.
 func (c *Configurator) PostStart(ctx context.Context, _ *configurator.AppState) error {
 	if err := c.api.waitServer(ctx); err != nil {
 		return fmt.Errorf("waiting for immich server: %w", err)
@@ -144,6 +147,22 @@ func (c *Configurator) PostStart(ctx context.Context, _ *configurator.AppState) 
 		})
 	if err != nil {
 		return err
+	}
+
+	// The migration runs when the bootstrap ended without a verified session,
+	// or when its one-shot marker is missing: a pass that failed halfway left
+	// the marker unset, and the marker is what brings it back on a pass where
+	// the bootstrap fast path already succeeds (see migrate.go).
+	if token == "" || c.secrets.GetAppSecret(appName, legacyAdminMarker) == "" {
+		result := c.migrateLegacyAdmin(ctx)
+		if result.done {
+			if err := c.secrets.SetAppSecret(appName, legacyAdminMarker, "1"); err != nil {
+				c.logger.Warn("could not record the Immich admin migration as done; the next pass checks it again", "error", err)
+			}
+		}
+		if result.token != "" {
+			token = result.token
+		}
 	}
 
 	// The token is empty when the admin account could not be verified: the

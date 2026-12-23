@@ -152,6 +152,51 @@ Immich answers 400 when an admin already exists, and the message wording
 changed across releases, so `api.go` accepts both known wordings as "already
 done".
 
+## Legacy install migration
+
+An install created before the bootstrap admin carried the operator email keeps
+its admin at the synthetic address `bloud-admin@localhost`. The companion key
+minted from that session belongs to an account that owns no photos, so the
+Immich MCP tools return an empty library, and the operator API key setting that
+PR #87 removed has no replacement path on such an install. `migrate.go` runs
+one idempotent migration for that state, from `PostStart`, whenever the
+bootstrap ends without a verified session or its one-shot marker is missing.
+
+The migration converges the companion key onto the account that carries the
+operator email, and it picks its branch from what the server reports:
+
+- **No account holds the operator email yet.** The synthetic admin adopts it:
+  the migration signs in with the old bootstrap credentials and changes the
+  account's email. The stored key stays valid, because the key belongs to the
+  user id and the user id does not change. The account still carries no OAuth
+  id, so the operator's first SSO sign-in links to it by email, and the library
+  grows under the account that owns the key.
+- **An account already holds the operator email** (the operator signed in
+  through SSO). Immich links an OAuth login to an account by email only while
+  the account has no OAuth id, so the migration must not move the synthetic
+  admin's email onto an address another account holds; it would collide, and the
+  operator's SSO sign-in would then fail. Instead it converges the account that
+  holds the address: the migration sets the bootstrap password on it, signs in
+  as the operator, mints a companion key from that session, stores it over the
+  old one, and revokes the old key so no valid credential is left on the empty
+  synthetic account. The synthetic admin stays as the internal admin.
+
+Neither branch deletes a user, a photo, or any other user data, and neither
+creates a second user or a second key. The migration runs once per install,
+marked by the `legacyAdminMigrated` app secret, and the mark is set only when
+the migration has nothing left to do. A pass that failed halfway leaves the
+mark unset, so a later pass retries even when the bootstrap fast path already
+succeeds: the converge branch can set the password and then fail to mint the
+replacement key, and without the mark that install would stay on the synthetic
+account forever.
+
+**What happened to the `immich_api_key` setting.** PR #87 removed the setting,
+its API, and the orchestrator override; nothing reads a stored value any more,
+a stale row is inert, and the migration makes the setting unnecessary: in both
+branches the companion key belongs to the operator's account after one
+reconciliation pass. No manual Settings step is required on an upgraded
+install.
+
 ## The companion API key
 
 Machine companions authenticate to the Immich API with an API key, never with
@@ -210,6 +255,12 @@ pass.
 | Every ML sub-feature defaults to enabled | `config.dto.js` in `immich-server:v3.3.3` |
 | `POST /api/api-keys` mints a key and returns the secret once | `api-key.controller.ts` and `api-key.dto.ts` in the immich source; stable since v2; the path is the global `/api` prefix plus the controller name, read off the running server 2026-12-11 |
 | `GET /api/api-keys/me` answers with the key used to access it | same controller; `permission: false`, so the key authenticates its own check |
+| `GET /api/admin/users` lists users for an admin session, deleted users excluded | `user-admin.controller.ts` and `user.repository.ts` (`getByEmail` filters `deletedAt is null`) in immich-server v3.4.2 |
+| `PUT /api/users/me` changes the session user's email; 400 "Email is not available" when another account holds it | `user.service.ts` `updateMe` in v3.4.2 |
+| `PUT /api/admin/users/:id` sets a user's password from an admin session | `user-admin.service.ts` `update` in v3.4.2 |
+| `DELETE /api/api-keys/:id` revokes a key, owner only, 204 | `api-key.controller.ts` and `api-key.service.ts` in v3.4.2 |
+| An OAuth login links by email only to an account with no OAuth id; a linked account makes it fail | `auth.service.ts` OAuth callback in v3.4.2 |
+| A login against an account with no password is rejected like a wrong password | `auth.service.ts` `login` in v3.4.2 |
 
 The health probe uses `python3` for that reason. A `curl` probe would fail on an
 image that has no curl, and the node would never promote.

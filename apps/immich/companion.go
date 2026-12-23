@@ -69,7 +69,7 @@ func (c *Configurator) ensureCompanionKey(ctx context.Context, sessionToken stri
 	if sessionToken == "" {
 		return "", fmt.Errorf("no verified Immich admin session to mint the companion key with")
 	}
-	_, secret, err := c.api.createApiKey(ctx, sessionToken, companionKeyName, companionKeyPermissions)
+	_, secret, err := c.api.createApiKey(ctx, sessionToken)
 	if err != nil {
 		return "", err
 	}

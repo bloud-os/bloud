@@ -186,7 +186,7 @@ func TestCreateApiKey_SendsTheDeclaredPayload(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":"key-9","secret":"the-secret"}`))
 	})
 
-	id, secret, err := api.createApiKey(context.Background(), "session-token", companionKeyName, companionKeyPermissions)
+	id, secret, err := api.createApiKey(context.Background(), "session-token")
 	require.NoError(t, err)
 	require.Equal(t, "key-9", id)
 	require.Equal(t, "the-secret", secret)
@@ -202,7 +202,7 @@ func TestCreateApiKey_MissingSecretIsAnError(t *testing.T) {
 		_, _ = w.Write([]byte(`{"id":"key-9"}`))
 	})
 
-	_, _, err := api.createApiKey(context.Background(), "session-token", companionKeyName, companionKeyPermissions)
+	_, _, err := api.createApiKey(context.Background(), "session-token")
 	require.Error(t, err)
 }
 
