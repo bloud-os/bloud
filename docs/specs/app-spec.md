@@ -440,9 +440,7 @@ persisted on the app row so a deferred retry makes the same choice.
 mount, is not covered by any of this.** Podman creates an anonymous volume for it
 under the rootless store, outside `BLOUD_DATA_DIR`. Nothing backs it up, nothing
 removes it when the container goes, and a recreate starts a fresh empty one. An
-app must declare a bind mount for every `VOLUME` path its image names. See
-[`2026-10-20-resource-lifecycle.md`](../reviews/2026-10-20-resource-lifecycle.md)
-§2.1 and ledger items 55 and 56.
+app must declare a bind mount for every `VOLUME` path its image names. See ledger items 55 and 56.
 
 ## App Store Model
 

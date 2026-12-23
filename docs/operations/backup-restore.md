@@ -65,8 +65,7 @@ such volumes exist on a measured instance: the `dump.rdb` of four redis
 containers, Immich's `/data`, and Radicale's `/var/lib/radicale`. A restore
 returns an empty store at those paths, and a container recreate does the same
 without a restore at all.
-See [`2026-10-20-resource-lifecycle.md`](../reviews/2026-10-20-resource-lifecycle.md)
-§2.1 and ledger item 56.
+See ledger item 56.
 
 `shared-trees/` is **not** what `--include-shared` refers to, and it is always
 archived. Those directories hold app state that two apps share by path (the

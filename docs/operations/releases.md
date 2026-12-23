@@ -208,8 +208,7 @@ local `./bloud package` run, not for a publish.
 
 The installer side of that fix is already in place: `install.sh` chooses the
 asset with `dpkg --print-architecture`. What remains is publishing both
-architectures. Item 3 of
-[the 2026-10-28 review](../reviews/2026-10-28-release-publish.md) files it.
+architectures.
 
 `collect` fails, and changes nothing, when:
 
@@ -327,8 +326,7 @@ tag_name was used by an immutable release
 Creating the tag by hand is refused the same way, while any other tag name
 succeeds. So publish, delete, and re-publish is not a recovery path: a wrong
 artifact forces the next version number. That is what a wrong architecture cost
-on 2026-10-28, and it is why the gate refuses one instead of warning. See
-[the review](../reviews/2026-10-28-release-publish.md).
+on 2026-10-28, and it is why the gate refuses one instead of warning.
 
 ## The checks, and where each one runs
 

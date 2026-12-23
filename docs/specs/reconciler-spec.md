@@ -7,9 +7,9 @@
 > **orchestrator** (`internal/engine/orchestrator/`). The intent queue, single-writer model, and
 > convergence loop described below are exactly what the orchestrator implements today.
 > Read this as the architecture-as-built, with the component name updated to *orchestrator*.
-> One deviation from this spec is now permanent and documented in
-> [../reviews/2026-09-17.md](../reviews/2026-09-17.md): the lifecycle graph uses an
-> in-memory repository rather than its SQLite backing.
+> One deviation from this spec is permanent: the lifecycle graph uses an
+> in-memory repository (`internal/engine/graph` `MapRepository`) rather than its
+> SQLite backing.
 
 ## Motivation
 
@@ -253,9 +253,7 @@ empty `ReconcileIntent` above. See
 > submitter gets a `WARN` and no effect, and no route reaches a clear-data handler.
 > The dashboard posts an uninstall with no body, so `clearData` is always false and
 > the data directory an uninstalled app leaves behind is never reclaimed. Ledger
-> items 16 and 54, and
-> [`2026-10-20-resource-lifecycle.md`](../reviews/2026-10-20-resource-lifecycle.md)
-> §3.1.
+> items 16 and 54.
 >
 > **Update (2026-12-21).** `ClearAppDataIntent` is deleted from the sealed set and
 > ledger item 16 is closed; a drain test proves no intent type falls through to the
