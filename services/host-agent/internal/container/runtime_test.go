@@ -43,6 +43,12 @@ type fakePodmanClient struct {
 	pullErr error
 	// listed is the set of containers ListContainers returns.
 	listed []podman.Container
+	// images is the set of images ListImages returns, and removeImageErr
+	// makes every image removal fail, so a test can pin that the error
+	// reaches the caller unchanged.
+	images         []podman.Image
+	removedImages  []string
+	removeImageErr error
 	// events is the chronological log across all mutating calls, so a test
 	// can pin ordering and not just the final set of calls.
 	events []string
@@ -131,6 +137,16 @@ func (f *fakePodmanClient) RemoveHostPath(_ context.Context, path string) error 
 	f.record("remove-host-path")
 	f.removed = append(f.removed, path)
 	return nil
+}
+
+func (f *fakePodmanClient) ListImages(_ context.Context) ([]podman.Image, error) {
+	return f.images, nil
+}
+
+func (f *fakePodmanClient) RemoveImage(_ context.Context, reference string) error {
+	f.record("remove-image")
+	f.removedImages = append(f.removedImages, reference)
+	return f.removeImageErr
 }
 
 func TestPodmanRuntimeRemoveHostPathDelegates(t *testing.T) {
@@ -624,4 +640,55 @@ func TestPodmanRuntimeEnsureStopsTheContainerItReplaces(t *testing.T) {
 		}
 	}
 	assert.True(t, stopped, "a replaced container is asked to stop, not killed")
+}
+
+// TestPodmanRuntimeImageStoreDelegates pins the ImageStore capability the
+// image collector runs on: listing reaches the client, a removal reaches the
+// client, and a client failure reaches the caller unchanged instead of being
+// swallowed.
+func TestPodmanRuntimeImageStoreDelegates(t *testing.T) {
+	client := &fakePodmanClient{
+		images: []podman.Image{
+			{ID: "aaa111", RepoTags: []string{"docker.io/library/postgres:18"}, Digest: "sha256:1111", Size: 482},
+			{ID: "bbb222", RepoTags: []string{}, Digest: "sha256:2222", Size: 20},
+		},
+	}
+	runtime := newPodmanRuntime(client)
+
+	images, err := runtime.ListImages(context.Background())
+	require.NoError(t, err)
+	require.Len(t, images, 2)
+	assert.Equal(t, "aaa111", images[0].ID)
+	assert.Equal(t, []string{"docker.io/library/postgres:18"}, images[0].Tags)
+	assert.Equal(t, int64(482), images[0].Size)
+
+	require.NoError(t, runtime.RemoveImage(context.Background(), "docker.io/library/postgres:17"))
+	assert.Equal(t, []string{"remove-image"}, client.events)
+	assert.Equal(t, []string{"docker.io/library/postgres:17"}, client.removedImages)
+
+	failure := errors.New("image is in use by a container")
+	client.removeImageErr = failure
+	assert.ErrorIs(t, runtime.RemoveImage(context.Background(), "docker.io/library/postgres:16"), failure)
+}
+
+// TestPodmanRuntimeListContainersCarriesTheImage pins the two image fields
+// the collector checks before it considers an image for removal.
+func TestPodmanRuntimeListContainersCarriesTheImage(t *testing.T) {
+	client := &fakePodmanClient{
+		listed: []podman.Container{
+			{
+				ID: "c1", Names: []string{"/apps-authentik-redis"},
+				Image: "docker.io/redis:7-alpine", ImageID: "bbb222full",
+				Labels: map[string]string{ManagedLabel: "true"},
+			},
+		},
+	}
+	runtime := newPodmanRuntime(client)
+
+	infos, err := runtime.ListContainers(context.Background())
+	require.NoError(t, err)
+	require.Len(t, infos, 1)
+	assert.Equal(t, "apps-authentik-redis", infos[0].Name)
+	assert.Equal(t, "docker.io/redis:7-alpine", infos[0].Image)
+	assert.Equal(t, "bbb222full", infos[0].ImageID)
 }

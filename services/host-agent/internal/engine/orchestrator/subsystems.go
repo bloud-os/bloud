@@ -43,6 +43,11 @@ type TuningConfig struct {
 	// pass (a hand-built orchestrator stays quiet); wire.Build always supplies
 	// DefaultSelfHealInterval unless BLOUD_RECONCILE_INTERVAL was set.
 	SelfHealInterval time.Duration
+	// ImageGCGrace is how long an image must have been an undeclared removal
+	// candidate before the image collector removes it. Zero means
+	// DefaultImageGCGrace; a negative value disables the collector. See
+	// image_gc.go.
+	ImageGCGrace time.Duration
 	// Events is the bus used to broadcast lifecycle transitions and activity
 	// to API subscribers (SSE). Nil disables event publishing.
 	Events *eventbus.Bus

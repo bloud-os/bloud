@@ -48,6 +48,13 @@ type Config struct {
 	// A negative value disables the periodic pass; the literal "off" is the
 	// spelling for it, so nobody has to type "-1s" to mean "never".
 	ReconcileInterval time.Duration
+	// ImageGCGrace is how long an image must have been an undeclared removal
+	// candidate before the image collector removes it
+	// (BLOUD_IMAGE_GC_GRACE, Go duration syntax: "72h", "7d"). Zero means "not
+	// configured": the framework default (orchestrator.DefaultImageGCGrace)
+	// applies. A negative value disables the collector; the literal "off" is
+	// the spelling for it.
+	ImageGCGrace time.Duration
 	// SSO configuration
 	SSOHostSecret string // Master secret for deriving client secrets
 	// APIToken is the bearer credential for the admin API surface from a trusted
@@ -150,6 +157,7 @@ func LoadWithLogger(logger *slog.Logger) (*Config, error) {
 		TrustedProxyNets:        splitNets(getEnv("BLOUD_TRUSTED_PROXY_NETS", "")),
 		PublicScheme:            getEnv("BLOUD_PUBLIC_SCHEME", ""),
 		ReconcileInterval:       getEnvDuration("BLOUD_RECONCILE_INTERVAL", 0),
+		ImageGCGrace:            getEnvDuration("BLOUD_IMAGE_GC_GRACE", 0),
 		SSOHostSecret:           sec.ssoHostSecret,
 		SSOBaseURL:              getEnv("BLOUD_SSO_BASE_URL", "http://localhost:8080"),
 		SSOAuthentikURL:         getEnv("BLOUD_SSO_AUTHENTIK_URL", "http://localhost:8080"),

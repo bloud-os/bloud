@@ -70,9 +70,11 @@ type VolumeMount struct {
 
 // Container represents a running or stopped container
 type Container struct {
-	ID      string            `json:"Id"`
-	Names   []string          `json:"Names"`
-	Image   string            `json:"Image"`
+	ID    string   `json:"Id"`
+	Names []string `json:"Names"`
+	Image string   `json:"Image"`
+	// ImageID is the full ID of the image the container was created from.
+	ImageID string            `json:"ImageID"`
 	State   string            `json:"State"`
 	Status  string            `json:"Status"`
 	Created string            `json:"Created"`

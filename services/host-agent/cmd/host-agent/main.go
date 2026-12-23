@@ -438,6 +438,7 @@ func (st *agentStack) wireInput() wire.Input {
 		TraefikDynamicDir: cfg.TraefikDynamicDir,
 		TraefikPort:       cfg.TraefikPort,
 		ReconcileInterval: cfg.ReconcileInterval,
+		ImageGCGrace:      cfg.ImageGCGrace,
 		LDAPOutput:        cfg.LDAPOutput(),
 		TemplateVars:      st.vars,
 		SSOBaseURL:        cfg.SSOBaseURL,
