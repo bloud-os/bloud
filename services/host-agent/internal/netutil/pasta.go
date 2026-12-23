@@ -27,53 +27,65 @@ import (
 // (0.0~git20261002) does not contain the fix.
 const PastaMinimumVersion = "0.0~git20261204.a39d958-1"
 
-// BundledPastaPath is where bloud.deb ships the fixed pasta binary. The
+// bundledPastaPath is where bloud.deb ships the fixed pasta binary. The
 // postinstall script puts it in podman's path only when the distro
 // version is below PastaMinimumVersion.
-const BundledPastaPath = "/usr/lib/bloud/pasta"
+const bundledPastaPath = "/usr/lib/bloud/pasta"
 
-// DivertStatePath records that bloud's postinstall replaced the distro
+// divertStatePath records that bloud's postinstall replaced the distro
 // pasta. Its presence tells the agent that the bundled binary, not the
 // distro package, serves the backend.
-const DivertStatePath = "/var/lib/bloud/.pasta-divert"
+const divertStatePath = "/var/lib/bloud/.pasta-divert"
 
-// The system containers.conf podman merges with the user's.
-var systemContainersConf = "/etc/containers/containers.conf"
+// systemContainersConf is the system containers.conf podman merges with the
+// user's.
+const systemContainersConf = "/etc/containers/containers.conf"
 
-// Seams: each wraps one external fact the check reads, so unit tests
-// swap in a value without touching the host.
-var (
-	readFile = os.ReadFile
-	lookPath = exec.LookPath
+// pastaHost holds every host fact the check reads. One value is the seam
+// between the check and the operating system, so tests describe a host
+// without mutating separate package globals.
+type pastaHost struct {
+	readFile       func(string) ([]byte, error)
+	lookPath       func(string) (string, error)
+	userHomeDir    func() (string, error)
+	binaryVersion  func(string) (string, error)
+	distroVersion  func() (string, error)
+	versionAtLeast func(string, string) bool
+}
 
-	// distroPassVersion is the installed passt package version. The
-	// buggy trixie build prints nothing for --version, so the package
-	// database is the only version source for a distro pasta.
-	distroPassVersion = func() (string, error) {
-		out, err := exec.Command("dpkg-query", "-W", "-f=${Version}", "passt").Output()
-		if err != nil {
-			return "", err
-		}
-		return strings.TrimSpace(string(out)), nil
+// systemPastaHost reads the host through the real filesystem, PATH, and dpkg.
+func systemPastaHost() pastaHost {
+	return pastaHost{
+		readFile:    os.ReadFile,
+		lookPath:    exec.LookPath,
+		userHomeDir: os.UserHomeDir,
+		// binaryVersion runs <path> --version and returns the version it
+		// prints. The fixed build prints "pasta 0.0~git20261204.a39d958-1";
+		// an empty result is a version the check cannot trust.
+		binaryVersion: func(path string) (string, error) {
+			out, err := exec.Command(path, "--version").CombinedOutput()
+			if err != nil {
+				return "", err
+			}
+			return versionFromOutput(string(out)), nil
+		},
+		// distroVersion is the installed passt package version. The buggy
+		// trixie build prints nothing for --version, so the package database
+		// is the only version source for a distro pasta.
+		distroVersion: func() (string, error) {
+			out, err := exec.Command("dpkg-query", "-W", "-f=${Version}", "passt").Output()
+			if err != nil {
+				return "", err
+			}
+			return strings.TrimSpace(string(out)), nil
+		},
+		// versionAtLeast compares two Debian versions with dpkg's own
+		// semantics; the comparison rules are not worth reimplementing.
+		versionAtLeast: func(installed, minimum string) bool {
+			return exec.Command("dpkg", "--compare-versions", installed, "ge", minimum).Run() == nil
+		},
 	}
-
-	// versionAtLeast compares two Debian versions with dpkg's own
-	// semantics; the comparison rules are not worth reimplementing.
-	versionAtLeast = func(installed, minimum string) bool {
-		return exec.Command("dpkg", "--compare-versions", installed, "ge", minimum).Run() == nil
-	}
-
-	// binaryVersion runs <path> --version and returns the version it
-	// prints. The fixed build prints "pasta 0.0~git20261204.a39d958-1";
-	// an empty result is a version the check cannot trust.
-	binaryVersion = func(path string) (string, error) {
-		out, err := exec.Command(path, "--version").CombinedOutput()
-		if err != nil {
-			return "", err
-		}
-		return versionFromOutput(string(out)), nil
-	}
-)
+}
 
 // versionFromOutput pulls the version out of a --version line. The fixed
 // build prints the program name and the version; a bare version is kept
@@ -93,8 +105,8 @@ func versionFromOutput(out string) string {
 
 // userContainersConf is the bloud user's containers.conf, the second file
 // podman merges. host-agent runs as the bloud user, so this is that home.
-func userContainersConf() string {
-	home, err := os.UserHomeDir()
+func (h pastaHost) userContainersConf() string {
+	home, err := h.userHomeDir()
 	if err != nil || home == "" {
 		return ""
 	}
@@ -107,13 +119,13 @@ func userContainersConf() string {
 // nothing sets it, podman 5 uses pasta when it is on PATH and falls back
 // to slirp4netns when only that is installed. An empty result means no
 // backend is installed; the runtime reports that loudly itself.
-func effectiveNetworkBackend() string {
+func (h pastaHost) effectiveNetworkBackend() string {
 	backend := ""
-	for _, path := range []string{systemContainersConf, userContainersConf()} {
+	for _, path := range []string{systemContainersConf, h.userContainersConf()} {
 		if path == "" {
 			continue
 		}
-		data, err := readFile(path)
+		data, err := h.readFile(path)
 		if err != nil {
 			continue
 		}
@@ -124,10 +136,10 @@ func effectiveNetworkBackend() string {
 	if backend != "" {
 		return backend
 	}
-	if _, err := lookPath("pasta"); err == nil {
+	if _, err := h.lookPath("pasta"); err == nil {
 		return "pasta"
 	}
-	if _, err := lookPath("slirp4netns"); err == nil {
+	if _, err := h.lookPath("slirp4netns"); err == nil {
 		return "slirp4netns"
 	}
 	return ""
@@ -215,26 +227,21 @@ func decideHealth(backend string, diverted, bundledRead, distroRead bool, bundle
 	}
 }
 
-// inspectBackend gathers the facts through the seams and decides. The
-// warnings are warn-only: the check never changes behavior, it makes the
+// inspectBackend gathers the facts through the host seam and decides. A
+// backend that is not pasta returns before the check runs external commands.
+// The warnings are warn-only: the check never changes behavior, it makes the
 // condition visible at install time and at every agent start.
-func inspectBackend() backendHealth {
-	backend := effectiveNetworkBackend()
-	diverted := false
-	if _, err := readFile(DivertStatePath); err == nil {
-		diverted = true
+func (h pastaHost) inspectBackend() backendHealth {
+	backend := h.effectiveNetworkBackend()
+	if backend != "pasta" {
+		return backendHealth{}
 	}
-	bundledVersion, bundledErr := binaryVersion(BundledPastaPath)
-	distroVersion, distroErr := distroPassVersion()
-	return decideHealth(
-		backend,
-		diverted,
-		bundledErr == nil,
-		distroErr == nil,
-		bundledVersion,
-		distroVersion,
-		versionAtLeast,
-	)
+	if _, err := h.readFile(divertStatePath); err == nil {
+		bundledVersion, err := h.binaryVersion(bundledPastaPath)
+		return decideHealth(backend, true, err == nil, false, bundledVersion, "", h.versionAtLeast)
+	}
+	distroVersion, err := h.distroVersion()
+	return decideHealth(backend, false, false, err == nil, "", distroVersion, h.versionAtLeast)
 }
 
 // CheckRootlessNetwork warns once at startup when the rootless network
@@ -243,8 +250,12 @@ func inspectBackend() backendHealth {
 // says it at install time and at every agent start instead. See
 // docs/operations/network-backend.md.
 func CheckRootlessNetwork(logger *slog.Logger) {
-	h := inspectBackend()
-	if h.warn {
-		logger.Warn(h.message, h.facts...)
+	systemPastaHost().check(logger)
+}
+
+func (h pastaHost) check(logger *slog.Logger) {
+	health := h.inspectBackend()
+	if health.warn {
+		logger.Warn(health.message, health.facts...)
 	}
 }

@@ -3,9 +3,13 @@
 package appconfig
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -399,4 +403,40 @@ func TestBaseAndAuthentikRoutesStayBelowAppRoutes(t *testing.T) {
 				"router %s must stay below the app routers at priority 200", name)
 		}
 	}
+}
+
+func TestPreStartWritesConfigAndRecreatesOnlyOnChange(t *testing.T) {
+	dir := t.TempDir()
+	c := NewTraefikConfigurator(nil, 80, 3000, 9001, dir, nil)
+
+	first, err := c.PreStart(context.Background(), nil)
+	require.NoError(t, err)
+	require.True(t, first.RestartNeeded, "the first pass creates the config files")
+
+	paths := []string{
+		filepath.Join(dir, "traefik", "traefik.yml"),
+		filepath.Join(dir, "traefik", "dynamic", "base.yml"),
+		filepath.Join(dir, "traefik", "dynamic", "authentik-routes.yml"),
+	}
+	before := make(map[string]time.Time, len(paths))
+	for _, name := range paths {
+		info, err := os.Stat(name)
+		require.NoError(t, err, "PreStart must create %s", name)
+		before[name] = info.ModTime()
+	}
+
+	time.Sleep(50 * time.Millisecond)
+	second, err := c.PreStart(context.Background(), nil)
+	require.NoError(t, err)
+	require.False(t, second.RestartNeeded, "an unchanged pass must not rewrite the files")
+	for _, name := range paths {
+		info, err := os.Stat(name)
+		require.NoError(t, err)
+		require.Equal(t, before[name], info.ModTime(), "an unchanged pass must leave %s untouched", name)
+	}
+
+	changed := NewTraefikConfigurator(nil, 9090, 3000, 9001, dir, nil)
+	third, err := changed.PreStart(context.Background(), nil)
+	require.NoError(t, err)
+	require.True(t, third.RestartNeeded, "a changed static config must report a rewrite")
 }

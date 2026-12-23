@@ -31,18 +31,6 @@ func DetectLocalIPs() []string {
 	return ips
 }
 
-// GetPrimaryIP returns the IP address used for outbound traffic to the internet.
-// This is the host's primary non-loopback IP (i.e. eth0, not container bridges).
-// It works by connecting a UDP socket to an external address; no traffic is sent.
-func GetPrimaryIP() string {
-	conn, err := net.Dial("udp", "1.1.1.1:80")
-	if err != nil {
-		return ""
-	}
-	defer func() { _ = conn.Close() }()
-	return conn.LocalAddr().(*net.UDPAddr).IP.String()
-}
-
 // PortSuffix renders an entrypoint port for a URL, or "" when the port is the
 // http default. 0 means "no statement about the port" and also renders as "",
 // so a caller that does not know the port still produces a valid URL rather

@@ -9,25 +9,27 @@ import (
 	"testing"
 )
 
-// stubSeams replaces the filesystem and PATH seams with a map-backed
-// pair, so the check runs against a described host instead of the real
-// one. The originals are restored when the test ends.
-func stubSeams(t *testing.T, files map[string]string, onPath map[string]bool) {
-	t.Helper()
-	oldRead, oldLook := readFile, lookPath
-	readFile = func(path string) ([]byte, error) {
-		if data, ok := files[path]; ok {
-			return []byte(data), nil
-		}
-		return nil, os.ErrNotExist
+// stubHost describes a host to the check through the pastaHost seam, so the
+// test needs no real files, PATH entries, or dpkg.
+func stubHost(files map[string]string, onPath map[string]bool) pastaHost {
+	return pastaHost{
+		readFile: func(path string) ([]byte, error) {
+			if data, ok := files[path]; ok {
+				return []byte(data), nil
+			}
+			return nil, os.ErrNotExist
+		},
+		lookPath: func(name string) (string, error) {
+			if onPath[name] {
+				return "/usr/bin/" + name, nil
+			}
+			return "", exec.ErrNotFound
+		},
+		userHomeDir:    func() (string, error) { return "/home/bloud", nil },
+		binaryVersion:  func(string) (string, error) { return "", os.ErrNotExist },
+		distroVersion:  func() (string, error) { return "", os.ErrNotExist },
+		versionAtLeast: stubVersionCompare,
 	}
-	lookPath = func(name string) (string, error) {
-		if onPath[name] {
-			return "/usr/bin/" + name, nil
-		}
-		return "", exec.ErrNotFound
-	}
-	t.Cleanup(func() { readFile, lookPath = oldRead, oldLook })
 }
 
 // stubVersionCompare is the dpkg comparison for the test versions, which
@@ -213,9 +215,8 @@ func TestEffectiveNetworkBackend(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("HOME", "/home/bloud")
-			stubSeams(t, tc.files, tc.onPath)
-			if got := effectiveNetworkBackend(); got != tc.want {
+			host := stubHost(tc.files, tc.onPath)
+			if got := host.effectiveNetworkBackend(); got != tc.want {
 				t.Errorf("effectiveNetworkBackend() = %q, want %q", got, tc.want)
 			}
 		})
@@ -227,38 +228,61 @@ func TestEffectiveNetworkBackend(t *testing.T) {
 // package database.
 func TestInspectBackendSelectsPath(t *testing.T) {
 	const sysConf = "/etc/containers/containers.conf"
-	oldBinary, oldDistro, oldCompare := binaryVersion, distroPassVersion, versionAtLeast
-	t.Cleanup(func() { binaryVersion, distroPassVersion, versionAtLeast = oldBinary, oldDistro, oldCompare })
-	binaryVersion = func(string) (string, error) { return PastaMinimumVersion, nil }
-	distroPassVersion = func() (string, error) { return "0.0~git20250503.587980c-2+deb13u1", nil }
-	versionAtLeast = stubVersionCompare
+	const buggy = "0.0~git20250503.587980c-2+deb13u1"
 
 	t.Run("divert state present reads the bundled binary", func(t *testing.T) {
-		stubSeams(t, map[string]string{
+		host := stubHost(map[string]string{
 			sysConf:         "[network]\nnetwork_backend = \"pasta\"\n",
-			DivertStatePath: "distro 0.0~git20250503.587980c-2+deb13u1 replaced\n",
+			divertStatePath: "distro " + buggy + " replaced\n",
 		}, map[string]bool{})
-		if h := inspectBackend(); h.warn {
+		host.binaryVersion = func(string) (string, error) { return PastaMinimumVersion, nil }
+		host.distroVersion = func() (string, error) {
+			t.Fatal("diverted host must not read the distro package version")
+			return "", nil
+		}
+		if h := host.inspectBackend(); h.warn {
 			t.Errorf("bundled binary at the minimum warned: %q", h.message)
 		}
 	})
 
 	t.Run("no divert state reads the distro version", func(t *testing.T) {
-		stubSeams(t, map[string]string{
+		host := stubHost(map[string]string{
 			sysConf: "[network]\nnetwork_backend = \"pasta\"\n",
 		}, map[string]bool{})
-		h := inspectBackend()
+		host.distroVersion = func() (string, error) { return buggy, nil }
+		host.binaryVersion = func(string) (string, error) {
+			t.Fatal("distro host must not read the bundled binary version")
+			return "", nil
+		}
+		h := host.inspectBackend()
 		if !h.warn {
 			t.Fatal("buggy distro pasta with no divert did not warn")
 		}
 		found := false
 		for i := 0; i+1 < len(h.facts); i += 2 {
-			if h.facts[i] == "installed" && h.facts[i+1] == "0.0~git20250503.587980c-2+deb13u1" {
+			if h.facts[i] == "installed" && h.facts[i+1] == buggy {
 				found = true
 			}
 		}
 		if !found {
 			t.Errorf("warning does not name the installed distro version: %v", h.facts)
+		}
+	})
+
+	t.Run("non-pasta backend does not probe version tools", func(t *testing.T) {
+		host := stubHost(map[string]string{
+			sysConf: "[network]\nnetwork_backend = \"slirp4netns\"\n",
+		}, map[string]bool{})
+		host.binaryVersion = func(string) (string, error) {
+			t.Fatal("non-pasta backend must not run the bundled binary")
+			return "", nil
+		}
+		host.distroVersion = func() (string, error) {
+			t.Fatal("non-pasta backend must not run dpkg-query")
+			return "", nil
+		}
+		if h := host.inspectBackend(); h.warn {
+			t.Errorf("non-pasta backend warned: %q", h.message)
 		}
 	})
 }
