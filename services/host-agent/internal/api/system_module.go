@@ -46,7 +46,12 @@ type systemModule struct {
 	// rather than a hardcoded word for one network path. Unwired, the graph
 	// falls back to the default address every unconfigured install starts on.
 	hostState *hostset.Resolver
-	logger    *slog.Logger
+	// dataDir and imageStoreDir name the stores the storage read breaks down:
+	// the data directory and the podman image store. Empty means the store is
+	// unknown and the read reports the root filesystem alone.
+	dataDir       string
+	imageStoreDir string
+	logger        *slog.Logger
 }
 
 func NewSystemModule(
@@ -192,11 +197,18 @@ func (m *systemModule) SystemStatusStreamHandler() http.HandlerFunc {
 	}
 }
 
+// SetStoragePaths names the stores the storage read breaks down by: the data
+// directory and the image store. Empty values skip their rows.
+func (m *systemModule) SetStoragePaths(dataDir, imageStore string) {
+	m.dataDir = dataDir
+	m.imageStoreDir = imageStore
+}
+
 // ---- Storage ----
 
 func (m *systemModule) StorageHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		storage, err := system.GetStorageStats()
+		storage, err := system.GetStorageStats(m.dataDir, m.imageStoreDir)
 		if err != nil {
 			m.logger.Error("failed to get storage stats", "error", err)
 			respondError(w, http.StatusInternalServerError, "failed to get storage stats")

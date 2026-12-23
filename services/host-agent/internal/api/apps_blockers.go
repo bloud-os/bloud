@@ -3,6 +3,7 @@
 package api
 
 import (
+	"fmt"
 	"strings"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
@@ -96,3 +97,20 @@ func (e *installBlockedError) Error() string { return strings.Join(e.blockers, "
 
 // Blockers returns the reasons, for the response body.
 func (e *installBlockedError) Blockers() []string { return e.blockers }
+
+// insufficientSpaceError is an install refused because its size estimate
+// exceeds the free space minus the safety floor. The handler answers 400 and
+// names both numbers, so the operator can see what did not fit.
+type insufficientSpaceError struct {
+	app        string
+	estimateMB int
+	freeMB     int
+	floorMB    int
+}
+
+func (e *insufficientSpaceError) Error() string {
+	return fmt.Sprintf(
+		"not enough disk space to install %s: estimate %d MB, free %d MB, safety floor %d MB",
+		e.app, e.estimateMB, e.freeMB, e.floorMB,
+	)
+}

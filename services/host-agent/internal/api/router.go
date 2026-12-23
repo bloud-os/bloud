@@ -27,6 +27,7 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/podman"
 	"github.com/bloud-os/bloud/services/host-agent/internal/sso"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
+	"github.com/bloud-os/bloud/services/host-agent/internal/system"
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
@@ -354,6 +355,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		systemOrch = deps.realOrch
 	}
 	systemMod := NewSystemModule(deps.appStore, deps.catalogCache, systemOrch, logger)
+	systemMod.SetStoragePaths(cfg.DataDir, system.ImageStoreDir())
 	// The health endpoint answers from the same check main.go runs, so a dead
 	// intent loop cannot read healthy over HTTP.
 	systemMod.SetHealthCheck(func() error {
@@ -369,9 +371,6 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// The ingress node is labelled with the address the operator configured,
 	// so the graph reads the same live host set the address setting writes.
 	systemMod.SetHostSet(cfg.Hosts)
-
-	// The container service serves the chat log tool and the terminal
-	// sessions; the default was resolved in buildRouterDeps.
 
 	mods := &routerModules{
 		apps: appsMod,

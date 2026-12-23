@@ -335,6 +335,46 @@ func TestSystemHTTP_Storage(t *testing.T) {
 	assert.Equal(t, http.StatusOK, w.Code)
 }
 
+// The storage read breaks down by store: the data directory and the image
+// store each get a row, and the top-level shape stays the root filesystem.
+func TestSystemHTTP_Storage_StoreBreakdown(t *testing.T) {
+	mod := newSystemModule(t, systemModuleOpts{})
+	dataDir := t.TempDir()
+	imageStore := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "bloud.db"), make([]byte, 1024), 0o644))
+	mod.SetStoragePaths(dataDir, imageStore)
+
+	r := chi.NewRouter()
+	NewSystemRouter(mod, r)
+
+	req := httptest.NewRequest(http.MethodGet, "/system/storage", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var body struct {
+		Used   uint64 `json:"used"`
+		Total  uint64 `json:"total"`
+		Free   uint64 `json:"free"`
+		Path   string `json:"path"`
+		Stores []struct {
+			Name string `json:"name"`
+			Path string `json:"path"`
+			Used uint64 `json:"used"`
+		} `json:"stores"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.NotZero(t, body.Total)
+	assert.Equal(t, "/", body.Path)
+
+	names := map[string]uint64{}
+	for _, s := range body.Stores {
+		names[s.Name] = s.Used
+	}
+	assert.Equal(t, uint64(1024), names["data"], "the data directory row reports its size")
+	assert.Contains(t, names, "image store", "the image store row is present")
+}
+
 // ---- Developer graph tests ----
 
 func TestSystemHTTP_DeveloperGraph_Empty(t *testing.T) {

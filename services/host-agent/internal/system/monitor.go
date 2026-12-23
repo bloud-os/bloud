@@ -5,7 +5,10 @@ package system
 import (
 	"context"
 	"fmt"
+	"io/fs"
 	"math"
+	"os"
+	"path/filepath"
 	"sync"
 	"time"
 
@@ -104,25 +107,80 @@ func GetStats() (*Stats, error) {
 }
 
 type StorageStats struct {
-	Used       uint64 `json:"used"`
-	Total      uint64 `json:"total"`
-	Free       uint64 `json:"free"`
-	Percentage int    `json:"percentage"`
-	Path       string `json:"path"`
+	Used       uint64       `json:"used"`
+	Total      uint64       `json:"total"`
+	Free       uint64       `json:"free"`
+	Percentage int          `json:"percentage"`
+	Path       string       `json:"path"`
+	Stores     []StoreUsage `json:"stores,omitempty"`
 }
 
-// GetStorageStats returns detailed disk storage information
-func GetStorageStats() (*StorageStats, error) {
+// StoreUsage is the directory footprint of one storage store, such as the
+// podman image store or the data directory. The top-level StorageStats
+// describe the root filesystem; each store adds what its own tree occupies.
+type StoreUsage struct {
+	Name string `json:"name"`
+	Path string `json:"path"`
+	Used uint64 `json:"used"`
+}
+
+// GetStorageStats returns detailed disk storage information: the root
+// filesystem, plus a row for each store whose path is set. An empty or
+// missing store path skips its row.
+func GetStorageStats(dataDir, imageStore string) (*StorageStats, error) {
 	diskStats, err := disk.Usage("/")
 	if err != nil {
 		return nil, fmt.Errorf("failed to get disk usage: %w", err)
 	}
 
-	return &StorageStats{
+	stats := &StorageStats{
 		Used:       diskStats.Used,
 		Total:      diskStats.Total,
 		Free:       diskStats.Free,
 		Percentage: int(math.Round(diskStats.UsedPercent)),
 		Path:       "/",
-	}, nil
+	}
+	if dataDir != "" {
+		stats.Stores = append(stats.Stores, StoreUsage{Name: "data", Path: dataDir, Used: dirSize(dataDir)})
+	}
+	if imageStore != "" {
+		stats.Stores = append(stats.Stores, StoreUsage{Name: "image store", Path: imageStore, Used: dirSize(imageStore)})
+	}
+	return stats, nil
+}
+
+// dirSize sums the sizes of the regular files under path. Unreadable entries
+// are skipped rather than failing the walk: a partial number beats a 500.
+func dirSize(path string) uint64 {
+	var total uint64
+	_ = filepath.WalkDir(path, func(_ string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return nil
+		}
+		if info, err := d.Info(); err == nil && info.Mode().IsRegular() {
+			total += uint64(info.Size())
+		}
+		return nil
+	})
+	return total
+}
+
+// ImageStoreDir returns the local podman image store directory: the rootless
+// store under the user home when it exists, otherwise the rootful store.
+// It returns "" when neither exists, and the caller omits the row.
+func ImageStoreDir() string {
+	if home, err := os.UserHomeDir(); err == nil {
+		if p := filepath.Join(home, ".local", "share", "containers", "storage"); isDir(p) {
+			return p
+		}
+	}
+	if isDir("/var/lib/containers/storage") {
+		return "/var/lib/containers/storage"
+	}
+	return ""
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
 }
