@@ -220,6 +220,7 @@ func (o *Orchestrator) runResyncPostStart(ctx context.Context, id, appID string,
 		return
 	}
 	o.healOp(appID, id)
+	o.clearUpstreamHealth(appID)
 	o.logger.Info("resync: PostStart complete", "app", id)
 }
 
@@ -541,6 +542,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 		return false
 	}
 
+	o.clearUpstreamHealth(owner)
 	o.logger.Info("lifecycle phases complete, will mark RUNNING after route generation", "app", id)
 	return true
 }
@@ -638,6 +640,7 @@ func (o *Orchestrator) runPostStartPhase(ctx context.Context, id, owner string, 
 		o.failNode(id, owner, store.OpPhasePoststart, err, "PostStart failed")
 		return false
 	}
+	o.clearUpstreamHealth(owner)
 	o.logger.Info("lifecycle phase: PostStart complete", "app", id)
 	return true
 }

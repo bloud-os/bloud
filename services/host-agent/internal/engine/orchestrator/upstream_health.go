@@ -91,3 +91,16 @@ func (o *Orchestrator) annotateUpstreamFailure(appID string, err error) error {
 	}
 	return fmt.Errorf("%s: %w", strings.Join(notes, "; "), err)
 }
+
+// clearUpstreamHealth clears a failed or suspect signal on the endpoints an app
+// consumes once its lifecycle or resync succeeds, so a recovered endpoint does
+// not stay red or yellow until the operator triggers discovery.
+func (o *Orchestrator) clearUpstreamHealth(appID string) {
+	for _, use := range o.upstreamEndpointsForApp(appID) {
+		health, _ := o.ai.Health(use.endpoint.ID)
+		if health != endpoints.HealthFailed && health != endpoints.HealthSuspect {
+			continue
+		}
+		_ = o.ai.SetHealth(use.endpoint.ID, endpoints.HealthHealthy, "")
+	}
+}

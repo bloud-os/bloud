@@ -196,7 +196,11 @@ func (r *Reader) Probe(ctx context.Context, id string) (string, string) {
 		return HealthFailed, cause
 	}
 	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20))
+	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
+		cause := probeErrorCause(probeCtx, err)
+		_ = r.SetHealth(id, HealthFailed, cause)
+		return HealthFailed, cause
+	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		cause := fmt.Sprintf("HTTP %s", resp.Status)
 		_ = r.SetHealth(id, HealthFailed, cause)

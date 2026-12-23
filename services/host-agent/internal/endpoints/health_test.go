@@ -61,6 +61,33 @@ func TestProbeRecordsTimeout(t *testing.T) {
 	assert.Contains(t, cause, "timeout")
 }
 
+func TestProbeRecordsBodyTimeout(t *testing.T) {
+	block := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		w.(http.Flusher).Flush()
+		<-block
+	}))
+	defer func() {
+		close(block)
+		upstream.Close()
+	}()
+
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "stall", Name: "Stall", BaseURL: upstream.URL + "/v1"}))
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	health, cause := r.Probe(ctx, "stall")
+	assert.Equal(t, HealthFailed, health)
+	assert.Contains(t, cause, "timeout")
+
+	got, ok := r.Find("stall")
+	require.True(t, ok)
+	assert.Equal(t, HealthFailed, got.Health)
+	assert.Contains(t, got.HealthError, "timeout")
+}
+
 func TestMarkSuspectDoesNotDowngradeFailure(t *testing.T) {
 	r, _ := newReader(t)
 	require.NoError(t, r.Save(Endpoint{ID: "ep", Name: "One", BaseURL: "https://one.example.com/v1"}))
