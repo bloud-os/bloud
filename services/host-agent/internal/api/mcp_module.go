@@ -103,6 +103,25 @@ func (m *mcpModule) recordToolCall(tool, target string) {
 	})
 }
 
+// addMCPTool registers one tool and records its activity event under the
+// registered name, so the descriptor and the audit trail stay in step.
+func addMCPTool[In, Out any](
+	server *mcp.Server,
+	mod *mcpModule,
+	tool *mcp.Tool,
+	target func(In) string,
+	handler func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, Out, error),
+) {
+	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		t := ""
+		if target != nil {
+			t = target(in)
+		}
+		mod.recordToolCall(tool.Name, t)
+		return handler(ctx, req, in)
+	})
+}
+
 // NewMCPRouter mounts the /mcp endpoint on the router. The streamable-HTTP
 // handler serves POST, GET, and DELETE on one path.
 func NewMCPRouter(mod *mcpModule, r chi.Router) {
@@ -126,69 +145,69 @@ func registerMCPTools(server *mcp.Server, mod *mcpModule) {
 
 // registerMCPReadTools registers the tools that only read state.
 func registerMCPReadTools(server *mcp.Server, mod *mcpModule) {
-	mcp.AddTool(server, &mcp.Tool{
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_wiring",
 		Description: "Report which declared integration contracts on this instance are " +
 			"satisfied and which are not: for every installed app, every contract it " +
 			"declares, and whether each declared provider is installed.",
-	}, mod.bloudWiring)
-	mcp.AddTool(server, &mcp.Tool{
+	}, nil, mod.bloudWiring)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_app_logs",
 		Description: "Return the recent log lines of an installed app's container. " +
 			"tail is the number of lines to return: default 100, minimum 1, maximum 2000.",
-	}, mod.bloudAppLogs)
-	mcp.AddTool(server, &mcp.Tool{
+	}, func(in appLogsParams) string { return in.App }, mod.bloudAppLogs)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_list_apps",
 		Description: "List the apps installed on this instance: catalog ID, " +
 			"display name, status, port, and last error.",
-	}, mod.bloudListApps)
-	mcp.AddTool(server, &mcp.Tool{
+	}, nil, mod.bloudListApps)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_app_status",
 		Description: "Report one installed app and its container nodes: target " +
 			"state, actual state, and error. Input: {\"app\": \"<id>\"}.",
-	}, mod.bloudAppStatus)
-	mcp.AddTool(server, &mcp.Tool{
+	}, func(in appStatusInput) string { return in.App }, mod.bloudAppStatus)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_get_settings",
 		Description: "Report the instance address and timezone. Never returns " +
 			"secrets or other settings rows.",
-	}, mod.bloudGetSettings)
-	mcp.AddTool(server, &mcp.Tool{
+	}, nil, mod.bloudGetSettings)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_list_users",
 		Description: "List the managed users: username, email, admin flag, " +
 			"and active flag.",
-	}, mod.bloudListUsers)
-	mcp.AddTool(server, &mcp.Tool{
+	}, nil, mod.bloudListUsers)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_list_external_apps",
 		Description: "List the external apps registered on this instance: " +
 			"launchers and providers. Never returns credential values.",
-	}, mod.bloudListExternalApps)
+	}, nil, mod.bloudListExternalApps)
 	registerMCPAppConfigReadTools(server, mod)
 }
 
 // registerMCPWriteTools registers the tools that change state. Every one of
 // them sits behind the mcp_write_enabled gate.
 func registerMCPWriteTools(server *mcp.Server, mod *mcpModule) {
-	mcp.AddTool(server, &mcp.Tool{
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_install_app",
 		Description: "Install an app by catalog ID. Requires MCP writes to be " +
 			"enabled (the mcp_write_enabled setting). Input: {\"app\": \"<id>\"}.",
-	}, mod.bloudInstallApp)
-	mcp.AddTool(server, &mcp.Tool{
+	}, func(in installAppInput) string { return in.App }, mod.bloudInstallApp)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_uninstall_app",
 		Description: "Uninstall an app by catalog ID. Destructive: requires MCP " +
 			"writes enabled and a confirm argument exactly equal to the app. " +
 			"Input: {\"app\": \"<id>\", \"confirm\": \"<id>\", \"clearData\": false}.",
-	}, mod.bloudUninstallApp)
-	mcp.AddTool(server, &mcp.Tool{
+	}, func(in uninstallAppInput) string { return in.App }, mod.bloudUninstallApp)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_rename_app",
 		Description: "Rename an app by catalog ID. Requires MCP writes enabled. " +
 			"Input: {\"app\": \"<id>\", \"displayName\": \"<new name>\"}.",
-	}, mod.bloudRenameApp)
-	mcp.AddTool(server, &mcp.Tool{
+	}, func(in renameAppInput) string { return in.App }, mod.bloudRenameApp)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_refresh_catalog",
 		Description: "Reload the app catalog from disk. Requires MCP writes " +
 			"enabled. Input: {}.",
-	}, mod.bloudRefreshCatalog)
+	}, nil, mod.bloudRefreshCatalog)
 	registerMCPAppConfigWriteTools(server, mod)
 	registerMCPControlPlaneWriteMoreTools(server, mod)
 	registerMCPExecTools(server, mod)
@@ -251,7 +270,6 @@ func (m *mcpModule) bloudWiring(
 	_ *mcp.CallToolRequest,
 	_ struct{},
 ) (*mcp.CallToolResult, wiringDoc, error) {
-	m.recordToolCall("bloud_wiring", "")
 	installedIDs, err := m.apps.GetInstalledCatalogIDs()
 	if err != nil {
 		return nil, wiringDoc{}, err
@@ -339,7 +357,6 @@ func (m *mcpModule) bloudListApps(
 	_ *mcp.CallToolRequest,
 	_ struct{},
 ) (*mcp.CallToolResult, mcpAppList, error) {
-	m.recordToolCall("bloud_list_apps", "")
 	installed, err := m.appMod.GetInstalled()
 	if err != nil {
 		return nil, mcpAppList{}, err
@@ -376,7 +393,6 @@ func (m *mcpModule) bloudAppStatus(
 	_ *mcp.CallToolRequest,
 	in appStatusInput,
 ) (*mcp.CallToolResult, appStatusDoc, error) {
-	m.recordToolCall("bloud_app_status", in.App)
 	if strings.TrimSpace(in.App) == "" {
 		return nil, appStatusDoc{}, errors.New("app is required")
 	}
@@ -404,7 +420,6 @@ func (m *mcpModule) bloudGetSettings(
 	_ *mcp.CallToolRequest,
 	_ struct{},
 ) (*mcp.CallToolResult, settingsDoc, error) {
-	m.recordToolCall("bloud_get_settings", "")
 	return nil, settingsDoc{
 		PublicURL: m.settingsMod.CurrentAddress(),
 		Timezone:  m.settingsMod.CurrentTimezone(),
@@ -431,7 +446,6 @@ func (m *mcpModule) bloudListUsers(
 	_ *mcp.CallToolRequest,
 	_ struct{},
 ) (*mcp.CallToolResult, mcpUserList, error) {
-	m.recordToolCall("bloud_list_users", "")
 	users, err := m.settingsMod.ListManagedUsers(ctx)
 	if err != nil {
 		return nil, mcpUserList{}, err
@@ -458,7 +472,6 @@ func (m *mcpModule) bloudListExternalApps(
 	_ *mcp.CallToolRequest,
 	_ struct{},
 ) (*mcp.CallToolResult, []externalAppResponse, error) {
-	m.recordToolCall("bloud_list_external_apps", "")
 	apps, err := m.externalMod.ListExternalApps()
 	if err != nil {
 		return nil, nil, err
@@ -520,7 +533,6 @@ func (m *mcpModule) bloudInstallApp(
 	_ *mcp.CallToolRequest,
 	in installAppInput,
 ) (*mcp.CallToolResult, installAppDoc, error) {
-	m.recordToolCall("bloud_install_app", in.App)
 	if err := m.requireWrite(ctx); err != nil {
 		return nil, installAppDoc{}, err
 	}
@@ -558,7 +570,6 @@ func (m *mcpModule) bloudUninstallApp(
 	_ *mcp.CallToolRequest,
 	in uninstallAppInput,
 ) (*mcp.CallToolResult, uninstallAppDoc, error) {
-	m.recordToolCall("bloud_uninstall_app", in.App)
 	if err := m.requireWrite(ctx); err != nil {
 		return nil, uninstallAppDoc{}, err
 	}
@@ -601,7 +612,6 @@ func (m *mcpModule) bloudRenameApp(
 	_ *mcp.CallToolRequest,
 	in renameAppInput,
 ) (*mcp.CallToolResult, renameAppDoc, error) {
-	m.recordToolCall("bloud_rename_app", in.App)
 	if err := m.requireWrite(ctx); err != nil {
 		return nil, renameAppDoc{}, err
 	}
@@ -630,7 +640,6 @@ func (m *mcpModule) bloudRefreshCatalog(
 	_ *mcp.CallToolRequest,
 	_ struct{},
 ) (*mcp.CallToolResult, refreshCatalogDoc, error) {
-	m.recordToolCall("bloud_refresh_catalog", "")
 	if err := m.requireWrite(ctx); err != nil {
 		return nil, refreshCatalogDoc{}, err
 	}

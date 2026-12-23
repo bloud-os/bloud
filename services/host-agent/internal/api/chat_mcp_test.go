@@ -170,3 +170,45 @@ func TestMCPToolName(t *testing.T) {
 	long := mcpToolName(strings.Repeat("a", 40), strings.Repeat("b", 40))
 	assert.LessOrEqual(t, len(long), 64)
 }
+
+// TestChatMCPMergesToolsFromEveryProvider pins the shared metadata map: two
+// installed providers contribute both tools and both identities in one turn.
+func TestChatMCPMergesToolsFromEveryProvider(t *testing.T) {
+	first := newMCPProviderServer(t, "tok-a", "get_photo")
+	second := newMCPProviderServer(t, "tok-b", "list_albums")
+
+	secrets := newFakeSecrets()
+	require.NoError(t, secrets.SetAppSecret("immich-mcp", "httpToken", "tok-a"))
+	require.NoError(t, secrets.SetAppSecret("photo-mcp", "httpToken", "tok-b"))
+	cat := NewFakeCatalogCache()
+	for _, p := range []struct {
+		id, display string
+		port        int
+	}{
+		{"immich-mcp", "Immich MCP", providerPort(t, first)},
+		{"photo-mcp", "Photo MCP", providerPort(t, second)},
+	} {
+		cat.AddApp(&catalog.App{
+			CatalogID: p.id,
+			Port:      p.port,
+			Provides: catalog.Provides{"mcp": catalog.ContractProvides{
+				Secrets: []string{"httpToken"},
+				Values:  map[string]string{"path": "/mcp"},
+			}},
+		})
+	}
+	appStore := NewFakeAppStore()
+	appStore.AddApp(&store.InstalledApp{CatalogID: "immich-mcp", DisplayName: "Immich MCP", Status: "running"})
+	appStore.AddApp(&store.InstalledApp{CatalogID: "photo-mcp", DisplayName: "Photo MCP", Status: "running"})
+	mod := &chatModule{
+		apps: appStore, catalog: cat, secrets: secrets,
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+	}
+
+	tools, meta := mod.mcpTools(context.Background())
+	require.Len(t, tools, 2)
+	assert.Contains(t, meta, "immich-mcp__get_photo")
+	assert.Contains(t, meta, "photo-mcp__list_albums")
+	assert.Equal(t, "Immich MCP", meta["immich-mcp__get_photo"].Display)
+	assert.Equal(t, "Photo MCP", meta["photo-mcp__list_albums"].Display)
+}

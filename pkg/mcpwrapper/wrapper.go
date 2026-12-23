@@ -54,15 +54,43 @@ type Config struct {
 	Probe func(ctx context.Context, cl *appclient.Client, bearer string) error
 }
 
+// appProbe is the shared probe client of a wrapper and a gate: the app client
+// that dials the published port and the bearer lookup from the secret store.
+type appProbe struct {
+	app     string
+	port    int
+	secrets configurator.AppSecretsProvider
+	api     *appclient.Client
+	baseURL string // test seam
+}
+
+func newAppProbe(app string, port int, deps configurator.Deps) *appProbe {
+	p := &appProbe{app: app, port: port, secrets: deps.Secrets}
+	if deps.HTTP != nil {
+		p.api = deps.HTTP.New(appclient.Spec{Name: app, BaseURLFn: func() string {
+			if p.baseURL != "" {
+				return p.baseURL
+			}
+			return fmt.Sprintf("http://localhost:%d", p.port)
+		}})
+	}
+	return p
+}
+
+func (p *appProbe) bearer(tokenKey string) string {
+	if p.secrets == nil {
+		return ""
+	}
+	return p.secrets.GetAppSecret(p.app, tokenKey)
+}
+
 // Wrapper implements configurator.NodeLifecycle and configurator.PortReporter
 // for a single-container MCP wrapper.
 type Wrapper struct {
-	cfg     Config
-	port    int
-	secrets configurator.AppSecretsProvider
-	logger  *slog.Logger
-	api     *appclient.Client
-	baseURL string // test seam
+	cfg  Config
+	port int
+	*appProbe
+	logger *slog.Logger
 }
 
 // New builds the wrapper from host Deps and the app's Config.
@@ -74,21 +102,12 @@ func New(port int, deps configurator.Deps, cfg Config) *Wrapper {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	w := &Wrapper{
-		cfg:     cfg,
-		port:    port,
-		secrets: deps.Secrets,
-		logger:  logger.With("app", cfg.App),
+	return &Wrapper{
+		cfg:      cfg,
+		port:     port,
+		appProbe: newAppProbe(cfg.App, port, deps),
+		logger:   logger.With("app", cfg.App),
 	}
-	if deps.HTTP != nil {
-		w.api = deps.HTTP.New(appclient.Spec{Name: cfg.App, BaseURLFn: func() string {
-			if w.baseURL != "" {
-				return w.baseURL
-			}
-			return fmt.Sprintf("http://localhost:%d", w.port)
-		}})
-	}
-	return w
 }
 
 // SetBaseURL points the API client at a fixed address (test seam).
@@ -140,11 +159,7 @@ func (w *Wrapper) PostStart(ctx context.Context, _ *configurator.AppState) error
 	if w.api == nil {
 		return nil
 	}
-	bearer := ""
-	if w.secrets != nil {
-		bearer = w.secrets.GetAppSecret(w.cfg.App, w.cfg.TokenKey)
-	}
-	if err := w.cfg.Probe(ctx, w.api, bearer); err != nil {
+	if err := w.cfg.Probe(ctx, w.api, w.bearer(w.cfg.TokenKey)); err != nil {
 		return fmt.Errorf("waiting for the %s server: %w", w.cfg.App, err)
 	}
 	w.logger.Info(w.cfg.App + " is serving MCP")

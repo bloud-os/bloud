@@ -32,30 +32,30 @@ var managedAppConfigKeys = []string{
 
 // registerMCPAppConfigReadTools registers the two per-app config read tools.
 func registerMCPAppConfigReadTools(server *mcp.Server, mod *mcpModule) {
-	mcp.AddTool(server, &mcp.Tool{
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_get_app_config_schema",
 		Description: "Return the declared config schema of an app: the `config:` " +
 			"block from its catalog metadata. An app with no config block returns " +
 			"an empty schema. Input: {\"app\": \"<id>\"}.",
-	}, mod.bloudGetAppConfigSchema)
-	mcp.AddTool(server, &mcp.Tool{
+	}, func(in appStatusInput) string { return in.App }, mod.bloudGetAppConfigSchema)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_get_app_config",
 		Description: "Return the effective config values of an installed app: the " +
 			"declared defaults overlaid with the stored operator values. Input: " +
 			"{\"app\": \"<id>\"}.",
-	}, mod.bloudGetAppConfig)
+	}, func(in appStatusInput) string { return in.App }, mod.bloudGetAppConfig)
 }
 
 // registerMCPAppConfigWriteTools registers the per-app config write tool,
 // behind the mcp_write_enabled gate.
 func registerMCPAppConfigWriteTools(server *mcp.Server, mod *mcpModule) {
-	mcp.AddTool(server, &mcp.Tool{
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_set_app_config",
 		Description: "Set one declared config value of an installed app. Requires " +
 			"MCP writes enabled. The key must be declared by the app; Bloud-managed " +
 			"properties are refused. Input: {\"app\": \"<id>\", \"key\": \"<key>\", " +
 			"\"value\": <bool|string|int>}.",
-	}, mod.bloudSetAppConfig)
+	}, func(in setAppConfigInput) string { return in.App }, mod.bloudSetAppConfig)
 }
 
 // appConfigSchemaDoc is the bloud_get_app_config_schema result: the app and
@@ -74,12 +74,11 @@ func (m *mcpModule) bloudGetAppConfigSchema(
 	_ *mcp.CallToolRequest,
 	in appStatusInput,
 ) (*mcp.CallToolResult, appConfigSchemaDoc, error) {
-	m.recordToolCall("bloud_get_app_config_schema", in.App)
 	if strings.TrimSpace(in.App) == "" {
 		return nil, appConfigSchemaDoc{}, errors.New("app is required")
 	}
 	app, err := m.catalog.Get(in.App)
-	if err != nil {
+	if err != nil || app == nil {
 		return nil, appConfigSchemaDoc{}, fmt.Errorf("%w: %s", errAppNotFound, in.App)
 	}
 	schema := app.Config
@@ -96,6 +95,23 @@ type appConfigValuesDoc struct {
 	Values map[string]any `json:"values"`
 }
 
+// installedCatalogApp resolves an installed app and its catalog entry with
+// the refusal errors every app tool reports.
+func (m *mcpModule) installedCatalogApp(appID string) (*catalog.App, error) {
+	installed, err := m.apps.IsInstalled(appID)
+	if err != nil {
+		return nil, err
+	}
+	if !installed {
+		return nil, fmt.Errorf("app %q is not installed", appID)
+	}
+	app, err := m.catalog.Get(appID)
+	if err != nil || app == nil {
+		return nil, fmt.Errorf("%w: %s", errAppNotFound, appID)
+	}
+	return app, nil
+}
+
 // bloudGetAppConfig reports the effective config values through the same rule
 // the orchestrator applies: declared defaults overlaid with the stored
 // operator values. An unknown or uninstalled app is a tool error: there are no
@@ -105,20 +121,12 @@ func (m *mcpModule) bloudGetAppConfig(
 	_ *mcp.CallToolRequest,
 	in appStatusInput,
 ) (*mcp.CallToolResult, appConfigValuesDoc, error) {
-	m.recordToolCall("bloud_get_app_config", in.App)
 	if strings.TrimSpace(in.App) == "" {
 		return nil, appConfigValuesDoc{}, errors.New("app is required")
 	}
-	installed, err := m.apps.IsInstalled(in.App)
+	app, err := m.installedCatalogApp(in.App)
 	if err != nil {
 		return nil, appConfigValuesDoc{}, err
-	}
-	if !installed {
-		return nil, appConfigValuesDoc{}, fmt.Errorf("app %q is not installed", in.App)
-	}
-	app, err := m.catalog.Get(in.App)
-	if err != nil {
-		return nil, appConfigValuesDoc{}, fmt.Errorf("%w: %s", errAppNotFound, in.App)
 	}
 	stored, err := m.apps.GetAppConfig(in.App)
 	if err != nil {
@@ -145,7 +153,6 @@ func (m *mcpModule) bloudSetAppConfig(
 	_ *mcp.CallToolRequest,
 	in setAppConfigInput,
 ) (*mcp.CallToolResult, appConfigValuesDoc, error) {
-	m.recordToolCall("bloud_set_app_config", in.App)
 	if err := m.requireWrite(ctx); err != nil {
 		return nil, appConfigValuesDoc{}, err
 	}
@@ -155,16 +162,9 @@ func (m *mcpModule) bloudSetAppConfig(
 	if strings.TrimSpace(in.Key) == "" {
 		return nil, appConfigValuesDoc{}, errors.New("key is required")
 	}
-	installed, err := m.apps.IsInstalled(in.App)
+	app, err := m.installedCatalogApp(in.App)
 	if err != nil {
 		return nil, appConfigValuesDoc{}, err
-	}
-	if !installed {
-		return nil, appConfigValuesDoc{}, fmt.Errorf("app %q is not installed", in.App)
-	}
-	app, err := m.catalog.Get(in.App)
-	if err != nil {
-		return nil, appConfigValuesDoc{}, fmt.Errorf("%w: %s", errAppNotFound, in.App)
 	}
 	if m.appMod == nil || m.appMod.orch == nil {
 		return nil, appConfigValuesDoc{}, errors.New("orchestrator not available")
