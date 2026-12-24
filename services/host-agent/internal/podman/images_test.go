@@ -40,10 +40,14 @@ func TestClient_ListImagesDecodesTheStore(t *testing.T) {
 	assert.Empty(t, images[1].RepoTags)
 }
 
-func TestClient_RemoveImageEscapesEachPathSegment(t *testing.T) {
-	var gotPath, gotMethod string
+func TestClient_RemoveImageSendsTheReference(t *testing.T) {
+	var gotQuery, gotMethod string
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotPath = r.URL.Path
+		if r.URL.Path != "/libpod/images/remove" {
+			http.NotFound(w, r)
+			return
+		}
+		gotQuery = r.URL.Query().Get("images")
 		gotMethod = r.Method
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"Deleted":["aaa111"],"Untagged":["docker.io/library/postgres:17"],"ExitCode":0,"Errors":[]}`))
@@ -57,19 +61,16 @@ func TestClient_RemoveImageEscapesEachPathSegment(t *testing.T) {
 
 	require.NoError(t, client.RemoveImage(context.Background(), "docker.io/library/postgres:17"))
 	assert.Equal(t, http.MethodDelete, gotMethod)
-	// The slashes of the reference stay path separators and the tag colon
-	// stays literal, the same per-segment escape ImageSize uses for a
-	// reference, which the live libpod API accepts.
-	assert.Equal(t, "/libpod/images/docker.io/library/postgres:17", gotPath)
+	assert.Equal(t, "docker.io/library/postgres:17", gotQuery)
 }
 
 func TestClient_RemoveImageReportsARefusedRemoval(t *testing.T) {
-	// Podman refuses an image a container still uses with 409. The caller must
-	// see that refusal, not a silent success.
+	// Podman refuses an image a container still uses. The caller must see that
+	// refusal, not a silent success.
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusConflict)
-		_, _ = w.Write([]byte(`{"cause":"image is in use by a container","response":409}`))
+		_, _ = w.Write([]byte(`{"cause":"image is in use by a container","message":"image is in use by a container","response":409}`))
 	})
 
 	socketPath, cleanup := setupMockPodman(t, handler)
@@ -80,7 +81,25 @@ func TestClient_RemoveImageReportsARefusedRemoval(t *testing.T) {
 
 	err = client.RemoveImage(context.Background(), "docker.io/library/postgres:16-alpine")
 	require.Error(t, err)
-	assert.Contains(t, err.Error(), "409")
+	assert.Contains(t, err.Error(), "image is in use by a container")
+}
+
+func TestClient_RemoveImageIgnoresAMissingImage(t *testing.T) {
+	var ignore string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ignore = r.URL.Query().Get("ignore")
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"ExitCode":0,"Errors":[]}`))
+	})
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	require.NoError(t, client.RemoveImage(context.Background(), "docker.io/library/missing:1"),
+		"an image the store does not have is already gone")
+	assert.Equal(t, "true", ignore)
 }
 
 func TestClient_RemoveImageRejectsAnUnsafeReference(t *testing.T) {

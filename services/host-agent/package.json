@@ -4,7 +4,7 @@
   "license": "AGPL-3.0-only",
   "private": true,
   "scripts": {
-    "dev": "go run ./cmd/host-agent",
-    "build": "go build -o bin/host-agent ./cmd/host-agent"
+    "dev": "go run -tags containers_image_openpgp,exclude_graphdriver_btrfs ./cmd/host-agent",
+    "build": "go build -tags containers_image_openpgp,exclude_graphdriver_btrfs -o bin/host-agent ./cmd/host-agent"
   }
 }

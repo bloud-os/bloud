@@ -300,7 +300,7 @@ const (
 // serve a dashboard.
 func integrationBuildArtifacts(hostAgentSrc, tmpDir string, out io.Writer) error {
 	binaryPath := filepath.Join(tmpDir, integrationHostAgentBinaryName)
-	buildCmd := exec.Command("go", "build", "-o", binaryPath, "./cmd/host-agent")
+	buildCmd := exec.Command("go", "build", "-tags", hostAgentBuildTags, "-o", binaryPath, "./cmd/host-agent")
 	buildCmd.Dir = hostAgentSrc
 	buildCmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+runtime.GOARCH)
 	buildCmd.Stdout = out
@@ -310,7 +310,7 @@ func integrationBuildArtifacts(hostAgentSrc, tmpDir string, out io.Writer) error
 	}
 
 	testBinary := filepath.Join(tmpDir, integrationTestBinaryName)
-	testBuild := exec.Command("go", "test", "-tags", "integration", "-c", "-o", testBinary, "./internal/e2e")
+	testBuild := exec.Command("go", "test", "-tags", "integration,"+hostAgentBuildTags, "-c", "-o", testBinary, "./internal/e2e")
 	testBuild.Dir = hostAgentSrc
 	// The binary runs *in the guest*, so it needs the same target as the
 	// host-agent build above. Without it Go builds for the host (darwin/arm64

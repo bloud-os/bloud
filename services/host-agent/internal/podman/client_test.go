@@ -10,14 +10,24 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 	"time"
 
+	nettypes "github.com/containers/common/libnetwork/types"
+	"github.com/containers/podman/v5/pkg/specgen"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
-// setupMockPodman creates a Unix socket server that mocks Podman API responses
+// versionedPrefix matches the API version the bindings put in front of every
+// path ("/v5.4.2").
+var versionedPrefix = regexp.MustCompile(`^/v\d+\.\d+\.\d+`)
+
+// setupMockPodman creates a Unix socket server that mocks Podman API responses.
+// It answers the connection ping and strips the API version prefix, so handlers
+// match the bare libpod paths.
 func setupMockPodman(t *testing.T, handler http.Handler) (string, func()) {
 	// Use /tmp for shorter socket path (macOS has 104 char limit)
 	tmpDir, err := os.MkdirTemp("/tmp", "podman-test-")
@@ -28,7 +38,18 @@ func setupMockPodman(t *testing.T, handler http.Handler) (string, func()) {
 	listener, err := net.Listen("unix", socketPath)
 	require.NoError(t, err)
 
-	server := &http.Server{Handler: http.StripPrefix("/v5.0.0", handler)}
+	server := &http.Server{Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		path := versionedPrefix.ReplaceAllString(r.URL.Path, "")
+		if path == "/libpod/_ping" {
+			w.Header().Set("Libpod-API-Version", "5.4.2")
+			_, _ = w.Write([]byte("OK"))
+			return
+		}
+		cloned := r.Clone(r.Context())
+		cloned.URL.Path = path
+		cloned.URL.RawPath = ""
+		handler.ServeHTTP(w, cloned)
+	})}
 	go func() { _ = server.Serve(listener) }()
 
 	cleanup := func() {
@@ -40,10 +61,20 @@ func setupMockPodman(t *testing.T, handler http.Handler) (string, func()) {
 	return socketPath, cleanup
 }
 
+// writePodmanError writes a libpod API error response body, which the bindings
+// decode into an ErrorModel carrying the HTTP status code.
+func writePodmanError(w http.ResponseWriter, status int, message string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]any{
+		"cause":    message,
+		"message":  message,
+		"response": status,
+	})
+}
+
 type fakeCommandRunner struct {
-	commands   [][]string
-	failExists bool
-	failCreate bool
+	commands [][]string
 	// separated is the result RunSeparated reports. nil means "ran clean".
 	separated ExecResult
 	sepErr    error
@@ -52,12 +83,6 @@ type fakeCommandRunner struct {
 func (f *fakeCommandRunner) Run(_ context.Context, name string, args ...string) ([]byte, error) {
 	command := append([]string{name}, args...)
 	f.commands = append(f.commands, command)
-	if len(args) >= 2 && args[0] == "network" && args[1] == "exists" && f.failExists {
-		return nil, errors.New("network missing")
-	}
-	if len(args) >= 2 && args[0] == "network" && args[1] == "create" && f.failCreate {
-		return []byte("create failed"), errors.New("create failed")
-	}
 	return nil, nil
 }
 
@@ -72,11 +97,6 @@ func (f *fakeCommandRunner) RunSeparated(_ context.Context, name string, args ..
 
 func TestClient_Ping(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/libpod/_ping" {
-			w.WriteHeader(http.StatusOK)
-			_, _ = w.Write([]byte("OK"))
-			return
-		}
 		http.NotFound(w, r)
 	})
 
@@ -93,20 +113,24 @@ func TestClient_Ping(t *testing.T) {
 func TestClient_ListContainers(t *testing.T) {
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/libpod/containers/json" {
-			containers := []Container{
+			containers := []map[string]any{
 				{
-					ID:     "abc123",
-					Names:  []string{"radarr"},
-					Image:  "lscr.io/linuxserver/radarr:latest",
-					State:  "running",
-					Status: "Up 2 hours",
+					"Id":      "abc123",
+					"Names":   []string{"radarr"},
+					"Image":   "lscr.io/linuxserver/radarr:latest",
+					"ImageID": "sha256:aaa",
+					"State":   "running",
+					"Status":  "Up 2 hours",
+					"Created": "2026-01-02T03:04:05Z",
 				},
 				{
-					ID:     "def456",
-					Names:  []string{"sonarr"},
-					Image:  "lscr.io/linuxserver/sonarr:latest",
-					State:  "exited",
-					Status: "Exited (0) 1 hour ago",
+					"Id":      "def456",
+					"Names":   []string{"sonarr"},
+					"Image":   "lscr.io/linuxserver/sonarr:latest",
+					"ImageID": "sha256:bbb",
+					"State":   "exited",
+					"Status":  "Exited (0) 1 hour ago",
+					"Created": "2026-01-02T03:04:05Z",
 				},
 			}
 			_ = json.NewEncoder(w).Encode(containers)
@@ -172,12 +196,52 @@ func TestClient_CreateContainer(t *testing.T) {
 	assert.Equal(t, "nginx:latest", receivedSpec["image"])
 }
 
+func TestClient_CreateContainerRejectsInvalidPortMapping(t *testing.T) {
+	client := &Client{}
+
+	_, err := client.CreateContainer(context.Background(), ContainerConfig{
+		Name:  "apps-x",
+		Image: "img",
+		Ports: []PortMapping{{ContainerPort: 70000, HostPort: 8080}},
+	})
+	require.ErrorContains(t, err, "invalid port mapping 70000:8080")
+}
+
+func TestClient_LogsCombinesFramesAndCapsAtLimit(t *testing.T) {
+	var tail string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet || r.URL.Path != "/libpod/containers/apps-x/logs" {
+			http.NotFound(w, r)
+			return
+		}
+		tail = r.URL.Query().Get("tail")
+		assert.Equal(t, "true", r.URL.Query().Get("stdout"))
+		assert.Equal(t, "true", r.URL.Query().Get("stderr"))
+		w.Header().Set("Content-Type", "application/vnd.docker.raw-stream")
+		writeFrame(w, 1, "hello\n")
+		writeFrame(w, 2, "world\n")
+		writeFrame(w, 1, strings.Repeat("x", logLimit))
+	})
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	logs, err := client.Logs(context.Background(), "apps-x", 50)
+	require.NoError(t, err)
+	assert.Equal(t, "50", tail)
+	assert.True(t, strings.HasPrefix(logs, "hello\nworld\n"))
+	assert.Len(t, logs, logLimit, "the log text is capped at 1 MiB")
+}
+
 func TestClient_StartStopContainer(t *testing.T) {
+	var stopTimeout string
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case r.URL.Path == "/libpod/containers/mycontainer/start" && r.Method == http.MethodPost:
 			w.WriteHeader(http.StatusNoContent)
 		case r.URL.Path == "/libpod/containers/mycontainer/stop" && r.Method == http.MethodPost:
+			stopTimeout = r.URL.Query().Get("timeout")
 			w.WriteHeader(http.StatusNoContent)
 		default:
 			http.NotFound(w, r)
@@ -199,18 +263,22 @@ func TestClient_StartStopContainer(t *testing.T) {
 	// Test that StopContainer succeeds when server returns 204
 	err = client.StopContainer(ctx, "mycontainer", 10)
 	require.NoError(t, err)
+	assert.Equal(t, "10", stopTimeout)
 }
 
 func TestClient_RemoveContainer(t *testing.T) {
 	var forceParamReceived bool
 	var volumesParamReceived string
+	var ignoreParamReceived string
 
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/libpod/containers/mycontainer" && r.Method == http.MethodDelete {
 			// Capture whether force=true was passed in query params
 			forceParamReceived = r.URL.Query().Get("force") == "true"
 			volumesParamReceived = r.URL.Query().Get("volumes")
-			w.WriteHeader(http.StatusNoContent)
+			ignoreParamReceived = r.URL.Query().Get("ignore")
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`[]`))
 			return
 		}
 		http.NotFound(w, r)
@@ -227,6 +295,7 @@ func TestClient_RemoveContainer(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, forceParamReceived, "force=true should be passed to API when requested")
 	assert.Equal(t, "true", volumesParamReceived, "volumes=true should be passed to API when requested")
+	assert.Equal(t, "true", ignoreParamReceived, "a missing container is not an error")
 
 	// volumes=false must not send the parameter at all: podman removes anonymous
 	// volumes only when the flag is present.
@@ -236,59 +305,74 @@ func TestClient_RemoveContainer(t *testing.T) {
 	assert.Empty(t, volumesParamReceived, "volumes=false must not send volumes")
 }
 
-func TestClient_GetContainer(t *testing.T) {
+func TestClient_EnsureNetworkCreatesMissingNetwork(t *testing.T) {
+	var created map[string]any
+	var calls []string
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/libpod/containers/existing/json":
-			_ = json.NewEncoder(w).Encode(Container{
-				ID:    "abc123",
-				Names: []string{"existing"},
-				State: "running",
-			})
-		case "/libpod/containers/missing/json":
-			w.WriteHeader(http.StatusNotFound)
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/libpod/networks/apps-net/json":
+			writePodmanError(w, http.StatusNotFound, "no such network")
+		case r.Method == http.MethodPost && r.URL.Path == "/libpod/networks/create":
+			_ = json.NewDecoder(r.Body).Decode(&created)
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"name":"apps-net"}`))
 		default:
 			http.NotFound(w, r)
 		}
 	})
-
 	socketPath, cleanup := setupMockPodman(t, handler)
 	defer cleanup()
-
 	client, err := NewClientWithSocket(socketPath)
 	require.NoError(t, err)
 
-	ctx := context.Background()
-
-	// Test existing container
-	container, err := client.GetContainer(ctx, "existing")
-	require.NoError(t, err)
-	require.NotNil(t, container)
-	assert.Equal(t, "running", container.State)
-
-	// Test missing container
-	container, err = client.GetContainer(ctx, "missing")
-	require.NoError(t, err)
-	assert.Nil(t, container)
-}
-
-func TestClient_EnsureNetworkCreatesMissingNetwork(t *testing.T) {
-	runner := &fakeCommandRunner{failExists: true}
-	client := &Client{runner: runner}
-
 	require.NoError(t, client.EnsureNetwork(context.Background(), "apps-net"))
-	assert.Equal(t, [][]string{
-		{"podman", "network", "exists", "apps-net"},
-		{"podman", "network", "create", "apps-net"},
-	}, runner.commands)
+	assert.Equal(t, []string{
+		"GET /libpod/networks/apps-net/json",
+		"POST /libpod/networks/create",
+	}, calls)
+	assert.Equal(t, "apps-net", created["name"])
+	assert.Equal(t, "bridge", created["driver"])
+	assert.Equal(t, true, created["dns_enabled"], "matches podman network create's name resolution")
 }
 
 func TestClient_EnsureNetworkSkipsExistingNetwork(t *testing.T) {
-	runner := &fakeCommandRunner{}
-	client := &Client{runner: runner}
+	var calls []string
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		if r.Method == http.MethodGet && r.URL.Path == "/libpod/networks/apps-net/json" {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"name":"apps-net","containers":{}}`))
+			return
+		}
+		http.NotFound(w, r)
+	})
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
 
 	require.NoError(t, client.EnsureNetwork(context.Background(), "apps-net"))
-	assert.Equal(t, [][]string{{"podman", "network", "exists", "apps-net"}}, runner.commands)
+	assert.Equal(t, []string{"GET /libpod/networks/apps-net/json"}, calls)
+}
+
+func TestClient_EnsureNetworkReportsCreateFailure(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodGet && r.URL.Path == "/libpod/networks/apps-net/json":
+			writePodmanError(w, http.StatusNotFound, "no such network")
+		case r.Method == http.MethodPost && r.URL.Path == "/libpod/networks/create":
+			writePodmanError(w, http.StatusInternalServerError, "create failed")
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+
+	require.ErrorContains(t, client.EnsureNetwork(context.Background(), "apps-net"), "podman network create apps-net failed")
 }
 
 func TestClient_EnsureNetworkRejectsUnsafeNetworkName(t *testing.T) {
@@ -335,7 +419,7 @@ func TestClient_ImageSize(t *testing.T) {
 		case "/libpod/images/docker.io/jellyfin/jellyfin:10.11.11/json":
 			_ = json.NewEncoder(w).Encode(map[string]any{"Id": "sha256:abc", "Size": 1174405120})
 		case "/libpod/images/docker.io/missing/image:1/json":
-			w.WriteHeader(http.StatusNotFound)
+			writePodmanError(w, http.StatusNotFound, "no such image")
 		default:
 			http.NotFound(w, r)
 		}
@@ -389,14 +473,18 @@ func TestBuildContainerSpec(t *testing.T) {
 
 	spec := buildContainerSpec(config)
 
-	assert.Equal(t, "nginx:latest", spec["image"])
-	assert.NotNil(t, spec["env"])
-	assert.NotNil(t, spec["portmappings"])
-	assert.NotNil(t, spec["mounts"])
-	assert.NotNil(t, spec["labels"])
-
-	labels := spec["labels"].(map[string]string)
-	assert.Equal(t, "test", labels["app"])
+	assert.Equal(t, "nginx:latest", spec.Image)
+	assert.Equal(t, "test-app", spec.Name)
+	assert.Equal(t, map[string]string{"KEY1": "value1", "KEY2": "value2"}, spec.Env)
+	require.Len(t, spec.PortMappings, 2)
+	assert.Equal(t, nettypes.PortMapping{ContainerPort: 80, HostPort: 8080, Protocol: "tcp"}, spec.PortMappings[0])
+	assert.Equal(t, uint16(443), spec.PortMappings[1].ContainerPort)
+	assert.Equal(t, uint16(8443), spec.PortMappings[1].HostPort)
+	require.Len(t, spec.Mounts, 1)
+	assert.Equal(t, "/host/path", spec.Mounts[0].Source)
+	assert.Equal(t, "/container/path", spec.Mounts[0].Destination)
+	assert.Equal(t, "bind", spec.Mounts[0].Type)
+	assert.Equal(t, "test", spec.Labels["app"])
 }
 
 func TestBuildContainerSpec_MultipleNetworks(t *testing.T) {
@@ -408,13 +496,9 @@ func TestBuildContainerSpec_MultipleNetworks(t *testing.T) {
 
 	spec := buildContainerSpec(config)
 
-	netns, ok := spec["netns"].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "bridge", netns["nsmode"])
-	networks, ok := spec["networks"].(map[string]map[string]any)
-	require.True(t, ok)
-	assert.Contains(t, networks, "authentik-internal")
-	assert.Contains(t, networks, "apps-net")
+	assert.Equal(t, specgen.Bridge, spec.NetNS.NSMode)
+	assert.Contains(t, spec.Networks, "authentik-internal")
+	assert.Contains(t, spec.Networks, "apps-net")
 }
 
 func TestBuildContainerSpec_HostNetwork(t *testing.T) {
@@ -426,10 +510,8 @@ func TestBuildContainerSpec_HostNetwork(t *testing.T) {
 
 	spec := buildContainerSpec(config)
 
-	netns, ok := spec["netns"].(map[string]any)
-	require.True(t, ok)
-	assert.Equal(t, "host", netns["nsmode"])
-	assert.NotContains(t, spec, "networks")
+	assert.Equal(t, specgen.Host, spec.NetNS.NSMode)
+	assert.Empty(t, spec.Networks)
 }
 
 func TestBuildContainerSpec_DefaultNetwork(t *testing.T) {
@@ -440,22 +522,20 @@ func TestBuildContainerSpec_DefaultNetwork(t *testing.T) {
 
 	spec := buildContainerSpec(config)
 
-	assert.NotContains(t, spec, "netns")
-	assert.NotContains(t, spec, "networks")
+	assert.True(t, spec.NetNS.IsDefault(), "an empty network list leaves Podman's default")
+	assert.Empty(t, spec.Networks)
 }
 
-// TestBuildContainerSpec_ShmSize pins the create-body key and its unit. Podman
-// decodes this body with unknown fields allowed, so a wrong key is not an error:
-// it is a container silently created at the 64MB default. Verified against
-// podman 5.4, where `shm_size` lands in HostConfig.ShmSize and a made-up key
-// leaves it at 65536000.
+// TestBuildContainerSpec_ShmSize pins the size and its unit: bytes, under
+// Podman's own specgen field.
 func TestBuildContainerSpec_ShmSize(t *testing.T) {
 	spec := buildContainerSpec(ContainerConfig{
 		Name:    "apps-authentik-server",
 		Image:   "ghcr.io/goauthentik/server:2025.10.3",
 		ShmSize: 256 << 20,
 	})
-	assert.Equal(t, int64(256<<20), spec["shm_size"], "bytes, under podman's own specgen key")
+	require.NotNil(t, spec.ShmSize)
+	assert.Equal(t, int64(256<<20), *spec.ShmSize)
 }
 
 // TestBuildContainerSpec_OmitsUnsetShmSize keeps an undeclared size out of the
@@ -463,32 +543,25 @@ func TestBuildContainerSpec_ShmSize(t *testing.T) {
 // request for a zero-byte tmpfs rather than an absence of request.
 func TestBuildContainerSpec_OmitsUnsetShmSize(t *testing.T) {
 	spec := buildContainerSpec(ContainerConfig{Name: "apps-x", Image: "img"})
-	assert.NotContains(t, spec, "shm_size")
+	assert.Nil(t, spec.ShmSize)
 }
 
-// TestBuildContainerSpec_StopTimeout names the key podman reads. Checked against a
-// live podman 5.4 API: `stop_timeout` at the top level of the create body lands in
-// Config.StopTimeout, and a made-up key leaves it at the 10 second default with no
-// error to show for it.
+// TestBuildContainerSpec_StopTimeout pins the grace period in seconds.
 func TestBuildContainerSpec_StopTimeout(t *testing.T) {
 	spec := buildContainerSpec(ContainerConfig{Name: "apps-tuwunel", Image: "img", StopTimeout: 120})
-	assert.Equal(t, 120, spec["stop_timeout"])
+	require.NotNil(t, spec.StopTimeout)
+	assert.Equal(t, uint(120), *spec.StopTimeout)
 }
 
-// TestBuildContainerSpec_LogSize names the key podman reads for the log cap.
-// Checked against a live podman 5.4.2 API: `log_configuration.size` in the
-// create body, in bytes, lands in HostConfig.LogConfig.Size as reported by
-// `podman inspect`, and a made-up key leaves the cap unset with no error to
-// show for it, because podman decodes the body with unknown fields allowed.
+// TestBuildContainerSpec_LogSize pins the log cap in bytes.
 func TestBuildContainerSpec_LogSize(t *testing.T) {
 	spec := buildContainerSpec(ContainerConfig{
 		Name:    "apps-x",
 		Image:   "img",
 		LogSize: 10 << 20,
 	})
-	logConfig, ok := spec["log_configuration"].(map[string]any)
-	require.True(t, ok, "the create body carries a log_configuration object")
-	assert.Equal(t, int64(10<<20), logConfig["size"], "bytes, under podman's own specgen key")
+	require.NotNil(t, spec.LogConfiguration)
+	assert.Equal(t, int64(10<<20), spec.LogConfiguration.Size)
 }
 
 // TestBuildContainerSpec_OmitsUnsetLogSize keeps an undeclared cap out of the
@@ -496,31 +569,40 @@ func TestBuildContainerSpec_LogSize(t *testing.T) {
 // at all rather than an absence of request.
 func TestBuildContainerSpec_OmitsUnsetLogSize(t *testing.T) {
 	spec := buildContainerSpec(ContainerConfig{Name: "apps-x", Image: "img"})
-	assert.NotContains(t, spec, "log_configuration")
+	assert.Nil(t, spec.LogConfiguration)
 }
 
-// TestBuildContainerSpec_OmitsUnsetStopTimeout keeps an undeclared grace out of the
-// body. Zero is "leave the default", and sending 0 would ask for no grace at all.
+// TestBuildContainerSpec_OmitsUnsetStopTimeout keeps an undeclared grace out of
+// the body. Zero is "leave the default", and sending 0 would ask for no grace
+// at all.
 func TestBuildContainerSpec_OmitsUnsetStopTimeout(t *testing.T) {
 	spec := buildContainerSpec(ContainerConfig{Name: "apps-x", Image: "img"})
-	assert.NotContains(t, spec, "stop_timeout")
+	assert.Nil(t, spec.StopTimeout)
 }
 
 // removeNetworkMock builds a handler that answers the two libpod endpoints
-// RemoveNetwork uses, and records which HTTP methods reached it. Verified
-// against a live podman 5.x socket: inspect answers 200 with a `containers`
-// map or 404, and delete answers 200, 404, or 500 while endpoints remain.
+// RemoveNetwork uses, and records which HTTP methods reached it.
 func removeNetworkMock(t *testing.T, inspectStatus int, inspectBody string, deleteStatus int) (http.Handler, *[]string) {
 	t.Helper()
 	var calls []string
 	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls = append(calls, r.Method+" "+r.URL.Path)
 		switch {
-		case r.Method == http.MethodGet && r.URL.Path == "/libpod/networks/app-internal":
+		case r.Method == http.MethodGet && r.URL.Path == "/libpod/networks/app-internal/json":
+			if inspectStatus != http.StatusOK {
+				writePodmanError(w, inspectStatus, inspectBody)
+				return
+			}
 			w.WriteHeader(inspectStatus)
 			_, _ = w.Write([]byte(inspectBody))
 		case r.Method == http.MethodDelete && r.URL.Path == "/libpod/networks/app-internal":
+			if deleteStatus >= 400 {
+				writePodmanError(w, deleteStatus, "delete failed")
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(deleteStatus)
+			_, _ = w.Write([]byte(`[]`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -537,7 +619,7 @@ func TestClient_RemoveNetworkRemovesEmptyNetwork(t *testing.T) {
 
 	require.NoError(t, client.RemoveNetwork(context.Background(), "app-internal"))
 	assert.Equal(t, []string{
-		"GET /libpod/networks/app-internal",
+		"GET /libpod/networks/app-internal/json",
 		"DELETE /libpod/networks/app-internal",
 	}, *calls)
 }
@@ -552,12 +634,12 @@ func TestClient_RemoveNetworkKeepsNetworkWithContainers(t *testing.T) {
 
 	require.NoError(t, client.RemoveNetwork(context.Background(), "app-internal"),
 		"a network another container still uses is kept, and that is success")
-	assert.Equal(t, []string{"GET /libpod/networks/app-internal"}, *calls,
+	assert.Equal(t, []string{"GET /libpod/networks/app-internal/json"}, *calls,
 		"delete must not run while a container is attached")
 }
 
 func TestClient_RemoveNetworkMissingNetworkIsSuccess(t *testing.T) {
-	handler, calls := removeNetworkMock(t, http.StatusNotFound, "", http.StatusOK)
+	handler, calls := removeNetworkMock(t, http.StatusNotFound, "no such network", http.StatusOK)
 	socketPath, cleanup := setupMockPodman(t, handler)
 	defer cleanup()
 	client, err := NewClientWithSocket(socketPath)
@@ -565,7 +647,7 @@ func TestClient_RemoveNetworkMissingNetworkIsSuccess(t *testing.T) {
 
 	require.NoError(t, client.RemoveNetwork(context.Background(), "app-internal"),
 		"removing a network that is already gone is idempotent")
-	assert.Equal(t, []string{"GET /libpod/networks/app-internal"}, *calls)
+	assert.Equal(t, []string{"GET /libpod/networks/app-internal/json"}, *calls)
 }
 
 func TestClient_RemoveNetworkInspectFailureIsError(t *testing.T) {
@@ -576,7 +658,7 @@ func TestClient_RemoveNetworkInspectFailureIsError(t *testing.T) {
 	require.NoError(t, err)
 
 	require.ErrorContains(t, client.RemoveNetwork(context.Background(), "app-internal"), "inspect network app-internal")
-	assert.Equal(t, []string{"GET /libpod/networks/app-internal"}, *calls,
+	assert.Equal(t, []string{"GET /libpod/networks/app-internal/json"}, *calls,
 		"an inspect failure keeps the network and never deletes")
 }
 

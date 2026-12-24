@@ -4,7 +4,6 @@ package podman
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"testing"
@@ -22,7 +21,7 @@ func streamPullHandler(t *testing.T, events []string) http.Handler {
 			http.NotFound(w, r)
 			return
 		}
-		assert.Equal(t, "true", r.URL.Query().Get("decoding"))
+		assert.Equal(t, "true", r.URL.Query().Get("compatMode"))
 		assert.NotEmpty(t, r.URL.Query().Get("reference"))
 
 		w.Header().Set("Content-Type", "application/json")
@@ -48,11 +47,11 @@ func (c *collectProgress) fn() func(PullProgress) {
 
 func TestPullImageWithProgressStreamsPercentAndDone(t *testing.T) {
 	events := []string{
-		`{"id":"blob1","status":"Copying blob blob1","progress":100,"progressDetail":{"start":0,"current":100,"total":300}}`,
-		`{"id":"blob1","status":"Copying blob blob1","progress":200,"progressDetail":{"start":0,"current":200,"total":300}}`,
-		`{"id":"blob1","status":"Copying blob blob1","progress":300,"progressDetail":{"start":0,"current":300,"total":300}}`,
-		`{"id":"blob2","status":"Copying blob blob2","progress":150,"progressDetail":{"start":0,"current":150,"total":300}}`,
-		`{"id":"blob2","status":"Copying blob blob2","progress":300,"progressDetail":{"start":0,"current":300,"total":300}}`,
+		`{"id":"blob1","status":"Downloading","progressDetail":{"current":100,"total":300},"progress":"100 B/300 B"}`,
+		`{"id":"blob1","status":"Downloading","progressDetail":{"current":200,"total":300},"progress":"200 B/300 B"}`,
+		`{"id":"blob1","status":"Download complete","progressDetail":{"current":300,"total":300},"progress":"300 B/300 B"}`,
+		`{"id":"blob2","status":"Downloading","progressDetail":{"current":150,"total":300},"progress":"150 B/300 B"}`,
+		`{"id":"blob2","status":"Download complete","progressDetail":{"current":300,"total":300},"progress":"300 B/300 B"}`,
 		`{"status":"Writing image sha256:abc"}`,
 		`{"status":"Image pulled"}`,
 	}
@@ -137,15 +136,10 @@ func TestPullImageWithProgressStreamErrorIsDefinitive(t *testing.T) {
 }
 
 func TestPullImageWithProgressFallsBackToExecOnInfraFailure(t *testing.T) {
-	socketPath, cleanup := setupMockPodman(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}))
-	defer cleanup()
-
+	// A socket that cannot be reached is an infrastructure failure: the pull
+	// retries once through the podman CLI.
 	runner := &fakeCommandRunner{}
-	client, err := NewClientWithSocket(socketPath)
-	require.NoError(t, err)
-	client.runner = runner
+	client := &Client{socketPath: "/nonexistent/bloud-test.sock", runner: runner}
 
 	collected := &collectProgress{}
 	require.NoError(t, client.PullImageWithProgress(context.Background(), "nginx:1.25", collected.fn()))
@@ -154,6 +148,29 @@ func TestPullImageWithProgressFallsBackToExecOnInfraFailure(t *testing.T) {
 	require.NotEmpty(t, collected.updates)
 	last := collected.updates[len(collected.updates)-1]
 	assert.Equal(t, "done", last.Phase)
+}
+
+func TestPullImageWithProgressAPIErrorIsDefinitive(t *testing.T) {
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/libpod/images/pull" {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusNotFound)
+		_, _ = w.Write([]byte(`{"error":"manifest unknown","errorDetail":{"message":"manifest unknown"}}`))
+	})
+	socketPath, cleanup := setupMockPodman(t, handler)
+	defer cleanup()
+
+	runner := &fakeCommandRunner{}
+	client, err := NewClientWithSocket(socketPath)
+	require.NoError(t, err)
+	client.runner = runner
+
+	err = client.PullImageWithProgress(context.Background(), "docker.io/library/missing:v1", nil)
+	require.ErrorContains(t, err, "manifest unknown")
+	assert.Empty(t, runner.commands, "a server-reported failure must not retry via the CLI")
 }
 
 func TestPullImageWithProgressCanceledSkipsFallback(t *testing.T) {
@@ -185,18 +202,10 @@ func TestPullTrackerAggregatesBlobs(t *testing.T) {
 	tracker := newPullTracker()
 
 	add := func(id string, current, total int64) PullProgress {
-		var evt pullStreamEvent
-		evt.ID = id
-		evt.Progress = current
-		evt.ProgressDetail.Current = current
-		evt.ProgressDetail.Total = total
-		evt.Status = fmt.Sprintf("Copying blob %s", id)
-		return tracker.add(evt)
+		return tracker.add(id, fmt.Sprintf("Downloading %s", id), current, total)
 	}
 
-	var statusOnly pullStreamEvent
-	require.NoError(t, json.Unmarshal([]byte(`{"status":"Downloading"}`), &statusOnly))
-	assert.Equal(t, 0, tracker.add(statusOnly).Percent)
+	assert.Equal(t, 0, tracker.add("", "Downloading", 0, 0).Percent)
 
 	p := add("a", 50, 200)
 	assert.Equal(t, 25, p.Percent)

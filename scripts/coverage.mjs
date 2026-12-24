@@ -22,7 +22,7 @@ const ROOT = fileURLToPath(new URL('..', import.meta.url));
 const BASELINE_PATH = join(ROOT, 'scripts', 'coverage.baseline.json');
 
 const SUITES = {
-  'host-agent': { kind: 'go', cwd: 'services/host-agent' },
+  'host-agent': { kind: 'go', cwd: 'services/host-agent', tags: 'containers_image_openpgp,exclude_graphdriver_btrfs' },
   apps: { kind: 'go', cwd: 'apps' },
   cli: { kind: 'go', cwd: 'cli' },
   pkg: { kind: 'go', cwd: 'pkg' },
@@ -92,7 +92,10 @@ function measureGo(name, suite) {
   const dir = mkdtempSync(join(tmpdir(), `bloud-cov-${name}-`));
   try {
     const profile = join(dir, 'coverage.out');
-    run('go', ['test', `-coverprofile=${profile}`, './...'], join(ROOT, suite.cwd));
+    const args = ['test', `-coverprofile=${profile}`];
+    if (suite.tags) args.push('-tags', suite.tags);
+    args.push('./...');
+    run('go', args, join(ROOT, suite.cwd));
     const prefix = `github.com/bloud-os/bloud/${suite.cwd}/`;
     const scopes = parseGoCoverProfile(readFileSync(profile, 'utf8'), prefix);
     if (Object.keys(scopes).length === 0) throw new Error(`no Go packages measured for ${name}`);

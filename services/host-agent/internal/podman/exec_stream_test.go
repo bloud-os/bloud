@@ -3,6 +3,7 @@
 package podman
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -313,4 +314,15 @@ func TestExecStreamWaitContextCancelEndsWithError(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorIs(t, err, context.Canceled)
 	assert.Equal(t, 0, code)
+}
+
+func TestPumpDemuxedRejectsServiceErrorFrame(t *testing.T) {
+	var frame bytes.Buffer
+	writeFrame(&frame, 3, "boom")
+	pr, pw := io.Pipe()
+	go func() { _, _ = io.Copy(io.Discard, pr) }()
+	defer func() { _ = pr.Close() }()
+
+	err := pumpDemuxed(&frame, pw)
+	require.ErrorContains(t, err, "exec stream error: boom")
 }

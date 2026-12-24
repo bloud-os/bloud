@@ -3,89 +3,83 @@
 package podman
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
+
+	nettypes "github.com/containers/common/libnetwork/types"
+	"github.com/containers/podman/v5/libpod/define"
+	"github.com/containers/podman/v5/pkg/bindings"
+	"github.com/containers/podman/v5/pkg/bindings/containers"
+	"github.com/containers/podman/v5/pkg/bindings/images"
+	"github.com/containers/podman/v5/pkg/domain/entities/types"
+	"github.com/containers/podman/v5/pkg/specgen"
+	runtimeSpec "github.com/opencontainers/runtime-spec/specs-go"
 )
 
 // Client communicates with the Podman API via Unix socket
 type Client struct {
-	httpClient *http.Client
 	socketPath string
 	runner     commandRunner
+
+	mu   sync.Mutex
+	conn context.Context // bindings connection, nil until the first API call
 }
 
 // ContainerConfig specifies how to create a container
 type ContainerConfig struct {
-	Name          string            `json:"name"`
-	Image         string            `json:"image"`
-	Env           map[string]string `json:"env,omitempty"`
-	ExtraHosts    []string          `json:"add_hosts,omitempty"`
-	Ports         []PortMapping     `json:"portmappings,omitempty"`
-	Volumes       []VolumeMount     `json:"mounts,omitempty"`
-	Labels        map[string]string `json:"labels,omitempty"`
-	Networks      []string          `json:"networks,omitempty"`
-	Entrypoint    []string          `json:"entrypoint,omitempty"`
-	Command       []string          `json:"command,omitempty"`
-	RestartPolicy string            `json:"restart_policy,omitempty"`
+	Name          string
+	Image         string
+	Env           map[string]string
+	ExtraHosts    []string
+	Ports         []PortMapping
+	Volumes       []VolumeMount
+	Labels        map[string]string
+	Networks      []string
+	Entrypoint    []string
+	Command       []string
+	RestartPolicy string
 	// StopTimeout is the seconds podman waits after SIGTERM before it sends
-	// SIGKILL. Verified against podman 5.4: `stop_timeout` at the top level of
-	// the create body lands in Config.StopTimeout, and a made-up key leaves it
-	// at the 10 second default without an error.
-	StopTimeout int `json:"stop_timeout,omitempty"`
+	// SIGKILL. Zero leaves podman's 10 second default.
+	StopTimeout int
 	// ShmSize is the size in bytes of the container's /dev/shm tmpfs. Zero
 	// leaves podman's 64MB default.
-	//
-	// The key is podman's own specgen name and the unit is bytes, not a size
-	// string. That matters because the create body decodes with unknown fields
-	// allowed: a wrong key is not an error, it is a container silently created
-	// at 64MB. Checked against podman 5.4, where `shm_size` lands in
-	// HostConfig.ShmSize and a made-up key leaves it at the 65536000 default.
-	ShmSize int64 `json:"shm_size,omitempty"`
+	ShmSize int64
 	// LogSize is the maximum size in bytes of the container's log. Zero leaves
 	// the host default, which carries no cap of its own.
-	//
-	// Checked against podman 5.4.2: `log_configuration.size` in the create
-	// body, in bytes, lands in HostConfig.LogConfig.Size as `podman inspect`
-	// reports it, and a made-up key leaves the cap unset without an error.
-	LogSize int64 `json:"log_size,omitempty"`
+	LogSize int64
 }
 
 // PortMapping maps container port to host
 type PortMapping struct {
-	ContainerPort int    `json:"container_port"`
-	HostPort      int    `json:"host_port,omitempty"`
-	Protocol      string `json:"protocol,omitempty"` // tcp or udp
+	ContainerPort int
+	HostPort      int
+	Protocol      string // tcp or udp
 }
 
 // VolumeMount mounts a host path into the container
 type VolumeMount struct {
-	Source      string   `json:"source"`
-	Destination string   `json:"destination"`
-	Type        string   `json:"type"` // bind, volume, tmpfs
-	Options     []string `json:"options,omitempty"`
+	Source      string
+	Destination string
+	Type        string // bind, volume, tmpfs
+	Options     []string
 }
 
 // Container represents a running or stopped container
 type Container struct {
-	ID    string   `json:"Id"`
-	Names []string `json:"Names"`
-	Image string   `json:"Image"`
-	// ImageID is the full ID of the image the container was created from.
-	ImageID string            `json:"ImageID"`
-	State   string            `json:"State"`
-	Status  string            `json:"Status"`
-	Created string            `json:"Created"`
-	Labels  map[string]string `json:"labels,omitempty"`
+	ID      string
+	Names   []string
+	Image   string
+	ImageID string
+	State   string
+	Status  string
+	Created string
+	Labels  map[string]string
 }
 
 // ContainerDetails contains the inspect fields needed by runtime reconciliation.
@@ -110,20 +104,7 @@ func NewClient() (*Client, error) {
 
 // NewClientWithSocket creates a client connected to a specific socket path
 func NewClientWithSocket(socketPath string) (*Client, error) {
-	httpClient := &http.Client{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				return net.Dial("unix", socketPath)
-			},
-		},
-		Timeout: 30 * time.Second,
-	}
-
-	return &Client{
-		httpClient: httpClient,
-		socketPath: socketPath,
-		runner:     execRunner{},
-	}, nil
+	return &Client{socketPath: socketPath, runner: execRunner{}}, nil
 }
 
 // defaultSocketPath returns the default Podman socket location
@@ -165,26 +146,6 @@ func (c *Client) RemoveHostPath(ctx context.Context, path string) error {
 	return nil
 }
 
-// EnsureNetwork creates a network if it does not already exist.
-func (c *Client) EnsureNetwork(ctx context.Context, name string) error {
-	if !validPodmanName(name) {
-		return fmt.Errorf("invalid network name %q", name)
-	}
-	if c.runner == nil {
-		c.runner = execRunner{}
-	}
-	if _, err := c.runner.Run(ctx, "podman", "network", "exists", name); err == nil {
-		return nil
-	}
-	if output, err := c.runner.Run(ctx, "podman", "network", "create", name); err != nil {
-		if _, existsErr := c.runner.Run(ctx, "podman", "network", "exists", name); existsErr == nil {
-			return nil
-		}
-		return fmt.Errorf("podman network create %s failed: %w: %s", name, err, strings.TrimSpace(string(output)))
-	}
-	return nil
-}
-
 func validPodmanName(name string) bool {
 	if name == "" {
 		return false
@@ -202,54 +163,46 @@ func validPodmanName(name string) bool {
 	return true
 }
 
-// ImageSize returns the on-disk size (bytes) of a local image and whether
-// the image exists locally. It is used for catalog size fallbacks when the
-// metadata does not declare an estimate.
-func (c *Client) ImageSize(ctx context.Context, reference string) (int64, bool, error) {
-	// Image references contain "/" (e.g. docker.io/jellyfin/jellyfin:tag);
-	// escape each path segment individually.
-	segments := make([]string, 0, 3)
-	for _, part := range strings.Split(reference, "/") {
-		segments = append(segments, url.PathEscape(part))
-	}
-	path := "/libpod/images/" + strings.Join(segments, "/") + "/json"
-
-	resp, err := c.get(ctx, path)
-	if err != nil {
-		return 0, false, fmt.Errorf("inspect image %s: %w", reference, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return 0, false, nil
-	}
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return 0, false, fmt.Errorf("inspect image %s: status %d: %s", reference, resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-
-	var result struct {
-		Size int64 `json:"Size"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return 0, false, fmt.Errorf("decode image inspect for %s: %w", reference, err)
-	}
-	return result.Size, true, nil
-}
-
-// Ping checks if Podman is running and accessible
+// Ping checks if Podman is running and accessible.
 func (c *Client) Ping(ctx context.Context) error {
-	resp, err := c.get(ctx, "/libpod/_ping")
+	connCtx, err := c.connect(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to ping podman: %w", err)
+	}
+	conn, err := bindings.GetClient(connCtx)
+	if err != nil {
+		return fmt.Errorf("failed to ping podman: %w", err)
+	}
+	resp, err := conn.DoRequest(connCtx, nil, http.MethodGet, "/_ping", nil, nil)
 	if err != nil {
 		return fmt.Errorf("failed to ping podman: %w", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("podman ping returned status %d", resp.StatusCode)
+	if !resp.IsSuccess() {
+		return fmt.Errorf("failed to ping podman: %w", resp.Process(nil))
 	}
-
 	return nil
+}
+
+// ImageSize returns the on-disk size (bytes) of a local image and whether
+// the image exists locally. It is used for catalog size fallbacks when the
+// metadata does not declare an estimate.
+func (c *Client) ImageSize(ctx context.Context, reference string) (int64, bool, error) {
+	connCtx, err := c.connect(ctx)
+	if err != nil {
+		return 0, false, fmt.Errorf("inspect image %s: %w", reference, err)
+	}
+	report, err := images.GetImage(connCtx, reference, nil)
+	if err != nil {
+		if isNotFound(err) {
+			return 0, false, nil
+		}
+		return 0, false, fmt.Errorf("inspect image %s: %w", reference, err)
+	}
+	if report.ImageData == nil {
+		return 0, false, fmt.Errorf("inspect image %s: empty image report", reference)
+	}
+	return report.Size, true, nil
 }
 
 // PullImage pulls an image from a registry (no progress reporting; see
@@ -265,72 +218,44 @@ func (c *Client) PullImage(ctx context.Context, image string) error {
 }
 
 func (c *Client) CreateContainer(ctx context.Context, config ContainerConfig) (string, error) {
-	// Build the Podman API spec
-	spec := buildContainerSpec(config)
-
-	body, err := json.Marshal(spec)
-	if err != nil {
-		return "", fmt.Errorf("failed to marshal container spec: %w", err)
+	if err := validatePortMappings(config.Ports); err != nil {
+		return "", err
 	}
-
-	resp, err := c.post(ctx, "/libpod/containers/create", bytes.NewReader(body))
+	connCtx, err := c.connect(ctx)
 	if err != nil {
 		return "", fmt.Errorf("failed to create container: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusCreated {
-		respBody, _ := io.ReadAll(resp.Body)
-		return "", fmt.Errorf("create container returned status %d: %s", resp.StatusCode, string(respBody))
+	createConfig := buildContainerSpec(config)
+	created, err := containers.CreateWithSpec(connCtx, createConfig, nil)
+	if err != nil {
+		return "", fmt.Errorf("failed to create container: %w", err)
 	}
-
-	var result struct {
-		ID string `json:"Id"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return "", fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return result.ID, nil
+	return created.ID, nil
 }
 
 func (c *Client) StartContainer(ctx context.Context, nameOrID string) error {
-	resp, err := c.post(ctx, fmt.Sprintf("/libpod/containers/%s/start", url.PathEscape(nameOrID)), nil)
+	connCtx, err := c.connect(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to start container: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("start container returned status %d: %s", resp.StatusCode, string(respBody))
+	if err := containers.Start(connCtx, nameOrID, nil); err != nil {
+		return fmt.Errorf("failed to start container: %w", err)
 	}
-
 	return nil
 }
 
 func (c *Client) StopContainer(ctx context.Context, nameOrID string, timeout int) error {
-	params := url.Values{}
-	if timeout > 0 {
-		params.Set("timeout", fmt.Sprintf("%d", timeout))
-	}
-
-	path := fmt.Sprintf("/libpod/containers/%s/stop", url.PathEscape(nameOrID))
-	if len(params) > 0 {
-		path += "?" + params.Encode()
-	}
-
-	resp, err := c.post(ctx, path, nil)
+	connCtx, err := c.connect(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to stop container: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("stop container returned status %d: %s", resp.StatusCode, string(respBody))
+	var options *containers.StopOptions
+	if timeout > 0 {
+		options = new(containers.StopOptions).WithTimeout(uint(timeout))
 	}
-
+	if err := containers.Stop(connCtx, nameOrID, options); err != nil {
+		return fmt.Errorf("failed to stop container: %w", err)
+	}
 	return nil
 }
 
@@ -340,290 +265,243 @@ func (c *Client) StopContainer(ctx context.Context, nameOrID string, timeout int
 // and bind mounts are never removed by it, so app data on them survives, and
 // a volume a running container uses is never touched.
 func (c *Client) RemoveContainer(ctx context.Context, nameOrID string, force bool, volumes bool) error {
-	params := url.Values{}
-	if force {
-		params.Set("force", "true")
-	}
-	if volumes {
-		params.Set("volumes", "true")
-	}
-
-	path := fmt.Sprintf("/libpod/containers/%s", url.PathEscape(nameOrID))
-	if len(params) > 0 {
-		path += "?" + params.Encode()
-	}
-
-	resp, err := c.delete(ctx, path)
+	connCtx, err := c.connect(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to remove container: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNotFound {
-		respBody, _ := io.ReadAll(resp.Body)
-		return fmt.Errorf("remove container returned status %d: %s", resp.StatusCode, string(respBody))
+	options := new(containers.RemoveOptions).WithIgnore(true)
+	if force {
+		options.WithForce(true)
 	}
-
+	if volumes {
+		options.WithVolumes(true)
+	}
+	if _, err := containers.Remove(connCtx, nameOrID, options); err != nil {
+		return fmt.Errorf("failed to remove container: %w", err)
+	}
 	return nil
 }
 
 // ListContainers returns all containers (running and stopped)
 func (c *Client) ListContainers(ctx context.Context) ([]Container, error) {
-	params := url.Values{}
-	params.Set("all", "true")
-
-	resp, err := c.get(ctx, "/libpod/containers/json?"+params.Encode())
+	connCtx, err := c.connect(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list containers: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("list containers returned status %d: %s", resp.StatusCode, string(respBody))
+	listed, err := containers.List(connCtx, new(containers.ListOptions).WithAll(true))
+	if err != nil {
+		return nil, fmt.Errorf("failed to list containers: %w", err)
 	}
-
-	var containers []Container
-	if err := json.NewDecoder(resp.Body).Decode(&containers); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
+	result := make([]Container, 0, len(listed))
+	for _, item := range listed {
+		result = append(result, toContainer(item))
 	}
-
-	return containers, nil
+	return result, nil
 }
 
-// GetContainer returns info about a specific container
-func (c *Client) GetContainer(ctx context.Context, nameOrID string) (*Container, error) {
-	resp, err := c.get(ctx, fmt.Sprintf("/libpod/containers/%s/json", url.PathEscape(nameOrID)))
-	if err != nil {
-		return nil, fmt.Errorf("failed to get container: %w", err)
+func toContainer(item types.ListContainer) Container {
+	created := ""
+	if !item.Created.IsZero() {
+		created = item.Created.Format(time.RFC3339)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil, nil
+	return Container{
+		ID:      item.ID,
+		Names:   item.Names,
+		Image:   item.Image,
+		ImageID: item.ImageID,
+		State:   item.State,
+		Status:  item.Status,
+		Created: created,
+		Labels:  item.Labels,
 	}
-
-	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("get container returned status %d: %s", resp.StatusCode, string(respBody))
-	}
-
-	var container Container
-	if err := json.NewDecoder(resp.Body).Decode(&container); err != nil {
-		return nil, fmt.Errorf("failed to decode response: %w", err)
-	}
-
-	return &container, nil
 }
 
 // InspectContainer returns the desired-state fields exposed by Podman inspect.
 func (c *Client) InspectContainer(ctx context.Context, nameOrID string) (*ContainerDetails, error) {
-	resp, err := c.get(ctx, fmt.Sprintf("/libpod/containers/%s/json", url.PathEscape(nameOrID)))
+	data, err := c.inspect(ctx, nameOrID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to inspect container: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
+	if data == nil {
 		return nil, nil
 	}
-	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("inspect container returned status %d: %s", resp.StatusCode, string(respBody))
+	details := &ContainerDetails{ID: data.ID, Name: data.Name, Labels: containerLabels(data)}
+	if data.State != nil {
+		details.State = data.State.Status
 	}
-
-	var result struct {
-		ID    string `json:"Id"`
-		Name  string `json:"Name"`
-		State struct {
-			Status string `json:"Status"`
-		} `json:"State"`
-		Config struct {
-			Labels map[string]string `json:"Labels"`
-		} `json:"Config"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		return nil, fmt.Errorf("failed to decode inspect response: %w", err)
-	}
-
-	return &ContainerDetails{
-		ID:     result.ID,
-		Name:   result.Name,
-		State:  result.State.Status,
-		Labels: result.Config.Labels,
-	}, nil
+	return details, nil
 }
 
-// Logs returns the last tail lines of a container's combined stdout/stderr.
-// Podman serves this as a raw stream, so the body is read as text. tail<=0 asks
-// for the whole log, which callers should avoid on large containers.
-func (c *Client) Logs(ctx context.Context, nameOrID string, tail int) (string, error) {
-	params := url.Values{}
-	params.Set("stdout", "1")
-	params.Set("stderr", "1")
-	if tail > 0 {
-		params.Set("tail", fmt.Sprintf("%d", tail))
-	}
-	resp, err := c.get(ctx, fmt.Sprintf("/libpod/containers/%s/logs?%s", url.PathEscape(nameOrID), params.Encode()))
-	if err != nil {
-		return "", fmt.Errorf("failed to read logs: %w", err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("logs returned status %d", resp.StatusCode)
-	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if err != nil {
-		return "", fmt.Errorf("read logs: %w", err)
-	}
-	return string(body), nil
-}
-
-// HTTP helpers
-
-func (c *Client) get(ctx context.Context, path string) (*http.Response, error) {
-	return c.doRequest(ctx, http.MethodGet, path, nil)
-}
-
-func (c *Client) post(ctx context.Context, path string, body io.Reader) (*http.Response, error) {
-	return c.doRequest(ctx, http.MethodPost, path, body)
-}
-
-func (c *Client) delete(ctx context.Context, path string) (*http.Response, error) {
-	return c.doRequest(ctx, http.MethodDelete, path, nil)
-}
-
-func (c *Client) doRequest(ctx context.Context, method, path string, body io.Reader) (*http.Response, error) {
-	// The host doesn't matter for Unix sockets, but we need a valid URL.
-	// Podman 5.x requires a versioned API path prefix.
-	url := "http://podman/v5.0.0" + path
-
-	req, err := http.NewRequestWithContext(ctx, method, url, body)
+// inspect returns the container inspect data, or nil when the container does
+// not exist.
+func (c *Client) inspect(ctx context.Context, nameOrID string) (*define.InspectContainerData, error) {
+	connCtx, err := c.connect(ctx)
 	if err != nil {
 		return nil, err
 	}
-
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
+	data, err := containers.Inspect(connCtx, nameOrID, nil)
+	if err != nil {
+		if isNotFound(err) {
+			return nil, nil
+		}
+		return nil, err
 	}
-
-	return c.httpClient.Do(req)
+	return data, nil
 }
 
-// buildContainerSpec converts our simple config to Podman's container spec
-func buildContainerSpec(config ContainerConfig) map[string]any {
-	spec := map[string]any{
-		"image": config.Image,
-		"name":  config.Name,
+func containerLabels(data *define.InspectContainerData) map[string]string {
+	if data.Config == nil {
+		return nil
 	}
-	// Environment variables
+	return data.Config.Labels
+}
+
+// Logs returns the last tail lines of a container's combined stdout/stderr.
+// tail<=0 asks for the whole log, which callers should avoid on large
+// containers.
+func (c *Client) Logs(ctx context.Context, nameOrID string, tail int) (string, error) {
+	connCtx, err := c.connect(ctx)
+	if err != nil {
+		return "", fmt.Errorf("failed to read logs: %w", err)
+	}
+	options := new(containers.LogOptions).WithStdout(true).WithStderr(true)
+	if tail > 0 {
+		options.WithTail(fmt.Sprintf("%d", tail))
+	}
+	// One channel for both streams keeps the frames in arrival order.
+	frames := make(chan string)
+	var collected limitedBuffer
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for frame := range frames {
+			collected.WriteString(frame)
+		}
+	}()
+	err = containers.Logs(connCtx, nameOrID, options, frames, frames)
+	close(frames)
+	<-done
+	if err != nil {
+		return "", fmt.Errorf("failed to read logs: %w", err)
+	}
+	return collected.String(), nil
+}
+
+// logLimit is the most log text Logs returns; the rest of the stream is
+// drained and dropped.
+const logLimit = 1 << 20
+
+// limitedBuffer keeps at most logLimit bytes of log text.
+type limitedBuffer struct {
+	builder strings.Builder
+}
+
+func (b *limitedBuffer) WriteString(text string) {
+	remaining := logLimit - b.builder.Len()
+	if remaining <= 0 {
+		return
+	}
+	if len(text) > remaining {
+		text = text[:remaining]
+	}
+	b.builder.WriteString(text)
+}
+
+func (b *limitedBuffer) String() string { return b.builder.String() }
+
+// buildContainerSpec converts our simple config to Podman's specgen.
+// NewSpecGenerator is not optional: a zero SpecGenerator leaves the healthcheck
+// log destination empty and Podman rejects the create request.
+func buildContainerSpec(config ContainerConfig) *specgen.SpecGenerator {
+	s := specgen.NewSpecGenerator(config.Image, false)
+	s.Name = config.Name
 	if len(config.Env) > 0 {
-		spec["env"] = config.Env
+		s.Env = config.Env
 	}
-
-	// Extra hosts (e.g. "sso.localhost:host-gateway"). The libpod create API
-	// expects the specgen field name "hostadd"; "add_hosts" is silently ignored.
-	if len(config.ExtraHosts) > 0 {
-		spec["hostadd"] = config.ExtraHosts
-	}
-
-	addPortMappings(spec, config)
-	addVolumeMounts(spec, config)
-
-	// Labels
+	// Extra hosts (e.g. "sso.localhost:host-gateway").
+	s.HostAdd = config.ExtraHosts
 	if len(config.Labels) > 0 {
-		spec["labels"] = config.Labels
+		s.Labels = config.Labels
 	}
-	addNetworkNamespace(spec, config)
-	if len(config.Entrypoint) > 0 {
-		spec["entrypoint"] = config.Entrypoint
-	}
-	if len(config.Command) > 0 {
-		spec["command"] = config.Command
-	}
-	if config.RestartPolicy != "" {
-		spec["restart_policy"] = config.RestartPolicy
-	}
-	// Zero means "leave the default", so it is omitted rather than sent as 0,
-	// which podman reads as "kill immediately".
+	s.Entrypoint = config.Entrypoint
+	s.Command = config.Command
+	s.RestartPolicy = config.RestartPolicy
+	// Zero means "leave the default", so it stays nil rather than 0, which
+	// podman reads as "kill immediately".
 	if config.StopTimeout > 0 {
-		spec["stop_timeout"] = config.StopTimeout
+		timeout := uint(config.StopTimeout)
+		s.StopTimeout = &timeout
 	}
 	// Shared-memory size. A process that mmaps /dev/shm and finds the tmpfs
 	// full is sent SIGBUS on the next write, which kills its worker without
 	// the container exiting, so nothing downstream (the restart policy
 	// included) ever notices. See catalog.ContainerDef.ShmSize.
 	if config.ShmSize > 0 {
-		spec["shm_size"] = config.ShmSize
+		size := config.ShmSize
+		s.ShmSize = &size
 	}
 	// Log size cap. Without it a chatty app fills the disk it writes to, and
 	// the symptom is a container that cannot write, far from any cause. Podman
 	// enforces the cap by truncating the log file when it is exceeded, on the
 	// k8s-file and json-file drivers. See container.DefaultLogSize.
 	if config.LogSize > 0 {
-		spec["log_configuration"] = map[string]any{"size": config.LogSize}
+		s.LogConfiguration = &specgen.LogConfig{Size: config.LogSize}
 	}
+	addPortMappings(s, config)
+	addVolumeMounts(s, config)
+	addNetworkNamespace(s, config)
+	return s
+}
 
-	return spec
+// validatePortMappings rejects a port mapping Podman cannot represent. The
+// generated type uses uint16, so an out-of-range port would silently wrap.
+func validatePortMappings(ports []PortMapping) error {
+	for _, p := range ports {
+		if p.ContainerPort < 1 || p.ContainerPort > 65535 || p.HostPort < 0 || p.HostPort > 65535 {
+			return fmt.Errorf("invalid port mapping %d:%d", p.ContainerPort, p.HostPort)
+		}
+	}
+	return nil
 }
 
 // addPortMappings writes the port map, leaving the host port and protocol off
 // when the caller left them unset so Podman chooses them.
-func addPortMappings(spec map[string]any, config ContainerConfig) {
-	if len(config.Ports) == 0 {
-		return
-	}
-	var portMappings []map[string]any
+func addPortMappings(s *specgen.SpecGenerator, config ContainerConfig) {
 	for _, p := range config.Ports {
-		pm := map[string]any{
-			"container_port": p.ContainerPort,
-		}
-		if p.HostPort > 0 {
-			pm["host_port"] = p.HostPort
-		}
-		if p.Protocol != "" {
-			pm["protocol"] = p.Protocol
-		}
-		portMappings = append(portMappings, pm)
+		s.PortMappings = append(s.PortMappings, nettypes.PortMapping{
+			ContainerPort: uint16(p.ContainerPort),
+			HostPort:      uint16(p.HostPort),
+			Protocol:      p.Protocol,
+		})
 	}
-	spec["portmappings"] = portMappings
 }
 
 // addVolumeMounts writes the bind and volume mounts.
-func addVolumeMounts(spec map[string]any, config ContainerConfig) {
-	if len(config.Volumes) == 0 {
-		return
-	}
-	var mounts []map[string]any
+func addVolumeMounts(s *specgen.SpecGenerator, config ContainerConfig) {
 	for _, v := range config.Volumes {
-		mount := map[string]any{
-			"source":      v.Source,
-			"destination": v.Destination,
-			"type":        v.Type,
-		}
-		if len(v.Options) > 0 {
-			mount["options"] = v.Options
-		}
-		mounts = append(mounts, mount)
+		s.Mounts = append(s.Mounts, runtimeSpec.Mount{
+			Type:        v.Type,
+			Source:      v.Source,
+			Destination: v.Destination,
+			Options:     v.Options,
+		})
 	}
-	spec["mounts"] = mounts
 }
 
 // addNetworkNamespace resolves the network namespace mode: host for a lone
 // "host" network, an explicit bridge plus the named networks otherwise, and
 // nothing at all for an empty list, which leaves Podman's own default.
-func addNetworkNamespace(spec map[string]any, config ContainerConfig) {
+func addNetworkNamespace(s *specgen.SpecGenerator, config ContainerConfig) {
 	switch {
 	case len(config.Networks) == 0:
 		// default networking
 	case len(config.Networks) == 1 && config.Networks[0] == "host":
-		spec["netns"] = map[string]any{"nsmode": "host"}
+		s.NetNS = specgen.Namespace{NSMode: specgen.Host}
 	default:
-		spec["netns"] = map[string]any{"nsmode": "bridge"}
-		networks := make(map[string]map[string]any, len(config.Networks))
+		s.NetNS = specgen.Namespace{NSMode: specgen.Bridge}
+		s.Networks = make(map[string]nettypes.PerNetworkOptions, len(config.Networks))
 		for _, network := range config.Networks {
-			networks[network] = map[string]any{}
+			s.Networks[network] = nettypes.PerNetworkOptions{}
 		}
-		spec["networks"] = networks
 	}
 }

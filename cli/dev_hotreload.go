@@ -327,7 +327,7 @@ func restartChild(c *restartableCmd) (<-chan struct{}, error) {
 // written binary and a failed build cannot clobber the good one.
 func buildHostAgentTo(root, outPath string, stdout, stderr io.Writer) error {
 	tmp := outPath + ".building"
-	cmd := exec.Command("go", "build", "-o", tmp, "./cmd/host-agent")
+	cmd := exec.Command("go", "build", "-tags", hostAgentBuildTags, "-o", tmp, "./cmd/host-agent")
 	cmd.Dir = filepath.Join(root, "services", "host-agent")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+runtime.GOARCH)
 	cmd.Stdout = stdout
