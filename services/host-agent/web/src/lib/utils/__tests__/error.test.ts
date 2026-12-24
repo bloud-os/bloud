@@ -8,6 +8,12 @@ describe('messageOf', () => {
 		expect(messageOf(new Error(''))).toBe('');
 	});
 
+	it('uses the fallback for an Error with an empty message', () => {
+		expect(messageOf(new Error(''), 'Failed to load developer graph')).toBe(
+			'Failed to load developer graph'
+		);
+	});
+
 	it('reads a message-bearing object', () => {
 		expect(messageOf({ message: 'refused' })).toBe('refused');
 	});
