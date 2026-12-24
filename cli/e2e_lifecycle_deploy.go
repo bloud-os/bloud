@@ -27,7 +27,7 @@ func (r *lifecycle) buildAndDeploy() error {
 	}
 	hostAgentDir := filepath.Join(r.cfg.root, "services", "host-agent")
 	buildEnv := append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+r.cfg.goarch)
-	if err := r.localRunQuiet("host-agent build", hostAgentDir, buildEnv, "go", "build", "-o", filepath.Join(buildDir, "host-agent"), "./cmd/host-agent"); err != nil {
+	if err := r.localRunQuiet("host-agent build", hostAgentDir, buildEnv, "go", "build", "-tags", hostAgentBuildTags, "-o", filepath.Join(buildDir, "host-agent"), "./cmd/host-agent"); err != nil {
 		return err
 	}
 

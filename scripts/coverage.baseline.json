@@ -62,7 +62,7 @@
     "internal/hostset": 92.46,
     "internal/inference": 76.86,
     "internal/netutil": 78,
-    "internal/podman": 73.28,
+    "internal/podman": 77.24,
     "internal/schema": 75.52,
     "internal/secrets": 82.28,
     "internal/sso": 66.26,

@@ -142,13 +142,20 @@ func devClearContainers(ctx context.Context, ex executor.Executor, c *devConsole
 	return err
 }
 
+// hostAgentBuildTags carries the build tags every host-agent build needs. The
+// Podman bindings depend on containers/image, whose pure-Go OpenPGP signer is
+// selected by containers_image_openpgp, and on containers/storage, whose btrfs
+// driver needs a system header on Linux unless it is excluded. Together they
+// keep the build free of system library requirements.
+const hostAgentBuildTags = "containers_image_openpgp,exclude_graphdriver_btrfs"
+
 // devBuildHostAgent cross-compiles the host-agent for the guest into tmpDir and
 // returns the binary's path.
 func devBuildHostAgent(root, tmpDir, goarch string, c *devConsole) (string, error) {
 	binaryPath := filepath.Join(tmpDir, "host-agent")
 	tee := c.QuietStream()
 	start := time.Now()
-	cmd := exec.Command("go", "build", "-o", binaryPath, "./cmd/host-agent")
+	cmd := exec.Command("go", "build", "-tags", hostAgentBuildTags, "-o", binaryPath, "./cmd/host-agent")
 	cmd.Dir = filepath.Join(root, "services", "host-agent")
 	cmd.Env = append(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+goarch)
 	cmd.Stdout = tee

@@ -62,11 +62,16 @@ log. The validation runtime is deployed without `web/build`, so host-agent
 serves its documented missing-build fallback page (invariant 11), and the CI
 job that runs the tier installs no Node.js at all.
 
-Run individual suites directly (from the repo root unless noted):
+Run individual suites directly (from the repo root unless noted). host-agent
+links the Podman Go bindings, so its builds and tests pass
+`-tags containers_image_openpgp,exclude_graphdriver_btrfs`: the first selects
+the cgo-free signer in containers/image and the second drops the btrfs
+graphdriver that needs a system header on Linux. The `./bloud` commands pass
+both tags for you.
 
 ```bash
-cd services/host-agent && go test ./...          # backend unit tests
-cd services/host-agent && go test -race ./internal/engine/orchestrator/...
+cd services/host-agent && go test -tags containers_image_openpgp,exclude_graphdriver_btrfs ./...   # backend unit tests
+cd services/host-agent && go test -tags containers_image_openpgp,exclude_graphdriver_btrfs -race ./internal/engine/orchestrator/...
 cd apps && go test ./...                          # configurator tests
 cd cli && go test ./...
 npm run lint:go                                 # golangci-lint v2 / cyclop (all four Go modules; pinned v2.15.0 via go run)

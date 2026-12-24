@@ -132,6 +132,12 @@ publish. See
   `./bloud setup` (or `npm run setup`) selects the runtime backend (stored in
   gitignored `.bloud/preferences.yaml`), checks prerequisites, and rebuilds `./bloud`.
 - Build the CLI: `cd cli && go build -o ../bloud .`
+- host-agent links the Podman Go bindings. Every build and test of the module
+  passes `-tags containers_image_openpgp,exclude_graphdriver_btrfs`: the first
+  keeps containers/image free of cgo and the system gpgme library, and the
+  second drops the btrfs graphdriver that needs a system header on Linux. A
+  direct `go build` or `go test` under `services/host-agent` must pass both
+  tags too.
 
 On Linux, development runs **directly on the machine** you invoked it from. That is the
 `native` backend, it is the default choice, and it is what a developer uses every day: no VM, a

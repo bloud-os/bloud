@@ -16,7 +16,7 @@ tiers:
         heavy: true
       - id: go-host-agent-race
         cwd: services/host-agent
-        run: go test -race ./internal/engine/orchestrator/... ./internal/catalog/...
+        run: go test -tags containers_image_openpgp,exclude_graphdriver_btrfs -race ./internal/engine/orchestrator/... ./internal/catalog/...
         heavy: true
       - id: go-apps
         cwd: apps

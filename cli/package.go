@@ -104,7 +104,7 @@ func runPackage(cfg packageConfig) error {
 // buildHostAgent cross-compiles the host-agent binary into the staging dir.
 func buildHostAgent(cfg packageConfig, stageDir string) error {
 	log("Building host-agent for linux/" + cfg.arch)
-	build := exec.Command("go", "build", "-trimpath", "-ldflags", "-s -w",
+	build := exec.Command("go", "build", "-tags", hostAgentBuildTags, "-trimpath", "-ldflags", "-s -w",
 		"-o", filepath.Join(stageDir, "host-agent"), "./cmd/host-agent")
 	build.Dir = filepath.Join(cfg.root, "services", "host-agent")
 	build.Env = withEnv(os.Environ(), "CGO_ENABLED=0", "GOOS=linux", "GOARCH="+cfg.arch)

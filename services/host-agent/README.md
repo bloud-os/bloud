@@ -144,7 +144,7 @@ npm run build
 
 ```bash
 cd services/host-agent
-go build -o bin/host-agent ./cmd/host-agent
+go build -tags containers_image_openpgp,exclude_graphdriver_btrfs -o bin/host-agent ./cmd/host-agent
 # Creates: bin/host-agent
 ```
 
@@ -278,7 +278,7 @@ result arrives on the event stream or by polling.
 Run a suite directly when iterating on one package:
 
 ```bash
-cd services/host-agent && go test ./...
+cd services/host-agent && go test -tags containers_image_openpgp,exclude_graphdriver_btrfs ./...
 npm run test --workspace=@bloud/host-agent-web    # vitest
 cd e2e && npx playwright test                     # browser e2e
 ```

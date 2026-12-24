@@ -10,23 +10,21 @@ package podman
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
-	"io"
-	"net/http"
-	"net/url"
 	"strings"
+
+	"github.com/containers/podman/v5/pkg/bindings/images"
 )
 
 // Image is one entry of the local image store, as the libpod API reports it.
 type Image struct {
-	ID       string   `json:"Id"`
-	RepoTags []string `json:"RepoTags"`
+	ID       string
+	RepoTags []string
 	// Digest is the image's own manifest digest, "sha256:...". A reference
 	// pinned to a digest carries it too, so a wanted digest keeps the image
 	// even when no tag matches.
-	Digest string `json:"Digest"`
-	Size   int64  `json:"Size"`
+	Digest string
+	Size   int64
 }
 
 // NormalizeReference returns the reference form podman writes for a declared
@@ -73,67 +71,54 @@ func NormalizeReference(ref string) string {
 
 // ListImages returns every image in the local store, tagged and untagged.
 func (c *Client) ListImages(ctx context.Context) ([]Image, error) {
-	resp, err := c.get(ctx, "/libpod/images/json")
+	connCtx, err := c.connect(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list images: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, fmt.Errorf("list images returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	listed, err := images.List(connCtx, nil)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list images: %w", err)
 	}
-
-	var images []Image
-	if err := json.NewDecoder(resp.Body).Decode(&images); err != nil {
-		return nil, fmt.Errorf("failed to decode image list: %w", err)
+	result := make([]Image, 0, len(listed))
+	for _, summary := range listed {
+		result = append(result, Image{
+			ID:       summary.ID,
+			RepoTags: summary.RepoTags,
+			Digest:   summary.Digest,
+			Size:     summary.Size,
+		})
 	}
-	return images, nil
+	return result, nil
 }
 
 // RemoveImage deletes one image from the local store by reference. It never
-// forces: podman itself refuses an image a container still references (the
-// libpod API answers 409 "image is in use by a container"), and that refusal
-// is the second safety layer under the collector's own in-use check. An
-// image the store does not have is success: the image is already gone, which
-// is the state the caller asked for.
+// forces: podman itself refuses an image a container still references, and
+// that refusal is the second safety layer under the collector's own in-use
+// check. An image the store does not have is success: the image is already
+// gone, which is the state the caller asked for.
 func (c *Client) RemoveImage(ctx context.Context, reference string) error {
 	if reference == "" || strings.ContainsAny(reference, "\r\n") {
 		return fmt.Errorf("invalid image reference %q", reference)
 	}
-	// Image references contain "/" (e.g. docker.io/library/postgres:18);
-	// escape each path segment individually, as ImageSize does.
-	segments := make([]string, 0, 3)
-	for _, part := range strings.Split(reference, "/") {
-		segments = append(segments, url.PathEscape(part))
-	}
-	path := "/libpod/images/" + strings.Join(segments, "/")
-
-	resp, err := c.delete(ctx, path)
+	connCtx, err := c.connect(ctx)
 	if err != nil {
 		return fmt.Errorf("failed to remove image: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotFound {
-		return nil
+	options := new(images.RemoveOptions).WithIgnore(true)
+	report, removeErrs := images.Remove(connCtx, []string{reference}, options)
+	if len(removeErrs) > 0 {
+		return fmt.Errorf("remove image %s: %s", reference, joinErrors(removeErrs))
 	}
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusNoContent {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("remove image %s returned status %d: %s", reference, resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-
-	var result struct {
-		ExitCode int      `json:"ExitCode"`
-		Errors   []string `json:"Errors"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
-		// The status said success and the body is unreadable; treat it as
-		// done rather than guessing at a failure.
-		return nil
-	}
-	if result.ExitCode != 0 || len(result.Errors) > 0 {
-		return fmt.Errorf("remove image %s: %s", reference, strings.Join(result.Errors, "; "))
+	if report != nil && report.ExitCode != 0 {
+		return fmt.Errorf("remove image %s: exit code %d", reference, report.ExitCode)
 	}
 	return nil
+}
+
+func joinErrors(errs []error) string {
+	messages := make([]string, 0, len(errs))
+	for _, err := range errs {
+		messages = append(messages, err.Error())
+	}
+	return strings.Join(messages, "; ")
 }

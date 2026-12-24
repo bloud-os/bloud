@@ -6,13 +6,16 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
 	"strings"
 	"time"
+
+	"github.com/containers/podman/v5/pkg/bindings"
+	"github.com/docker/docker/pkg/jsonmessage"
 )
 
 // PullProgress is one image pull progress update.
@@ -29,28 +32,12 @@ type PullProgress struct {
 	Current int64 `json:"current,omitempty"`
 	Total   int64 `json:"total,omitempty"`
 	// Detail is the most recent human-readable status line from the pull
-	// stream (e.g. "Copying blob sha256:…").
+	// stream (e.g. "Downloading").
 	Detail string `json:"detail,omitempty"`
 }
 
 // pullMinReportInterval throttles progress callbacks to ~2/s.
 const pullMinReportInterval = 500 * time.Millisecond
-
-// pullStreamEvent is one JSON event from podman's streaming pull endpoint
-// (POST /libpod/images/pull?decoding=true). Only the fields Bloud consumes
-// are decoded; unknown fields are ignored.
-type pullStreamEvent struct {
-	ID             string `json:"id"`
-	From           string `json:"from"`
-	Status         string `json:"status"`
-	Progress       int64  `json:"progress"`
-	ProgressDetail struct {
-		Start   int64 `json:"start"`
-		Current int64 `json:"current"`
-		Total   int64 `json:"total"`
-	} `json:"progressDetail"`
-	Error string `json:"error"`
-}
 
 // pullDefinitiveError marks a pull failure reported by podman itself (bad
 // reference, registry error). Definitive failures are not retried via the
@@ -80,41 +67,52 @@ func newPullTracker() *pullTracker {
 }
 
 // add records one pull stream event and returns the overall progress so far.
-func (t *pullTracker) add(evt pullStreamEvent) PullProgress {
-	if evt.Status != "" {
-		t.lastStatus = evt.Status
+func (t *pullTracker) add(id, status string, current, total int64) PullProgress {
+	if status != "" {
+		t.lastStatus = status
 	}
-	if evt.ID != "" && evt.ProgressDetail.Total > 0 {
-		if _, ok := t.blobTotals[evt.ID]; !ok {
-			t.blobTotals[evt.ID] = evt.ProgressDetail.Total
-		}
-		t.currentID = evt.ID
-		t.current = evt.ProgressDetail.Current
-		if evt.ProgressDetail.Current >= evt.ProgressDetail.Total {
-			t.blobDone[evt.ID] = true
-		}
-	}
-	var done, total int64
-	for id, size := range t.blobTotals {
-		total += size
-		if t.blobDone[id] {
+	t.recordBlob(id, status, current, total)
+	var done, totalBytes int64
+	for blobID, size := range t.blobTotals {
+		totalBytes += size
+		if t.blobDone[blobID] {
 			done += size
 		}
 	}
-	var current int64
+	var inFlight int64
 	if t.currentID != "" && !t.blobDone[t.currentID] {
-		current = t.current
+		inFlight = t.current
 	}
 	percent := 0
-	if total > 0 {
-		percent = int(100 * (done + current) / total)
+	if totalBytes > 0 {
+		percent = int(100 * (done + inFlight) / totalBytes)
 	}
 	return PullProgress{
 		Phase:   "pulling",
 		Percent: percent,
-		Current: done + current,
-		Total:   total,
+		Current: done + inFlight,
+		Total:   totalBytes,
 		Detail:  t.lastStatus,
+	}
+}
+
+// recordBlob tracks one blob's announced size, progress, and completion.
+func (t *pullTracker) recordBlob(id, status string, current, total int64) {
+	if id == "" {
+		return
+	}
+	if total > 0 {
+		if _, ok := t.blobTotals[id]; !ok {
+			t.blobTotals[id] = total
+		}
+		t.currentID = id
+		t.current = current
+		if current >= total {
+			t.blobDone[id] = true
+		}
+	}
+	if status == "Download complete" {
+		t.blobDone[id] = true
 	}
 }
 
@@ -176,9 +174,9 @@ func (t *pullThrottler) flush(onProgress func(PullProgress)) {
 // PullImageWithProgress pulls an image and reports progress through
 // onProgress (throttled to ~2/s, always ending in a "done" update). The pull
 // streams podman's JSON progress events over the socket API. If the socket
-// path is unavailable for an infrastructure reason it retries once via
-// `podman pull` (no progress) so installs never regress; definitive failures
-// reported inside the stream and context cancellation are returned as-is.
+// API cannot be reached (transport or connection failure) it retries once via
+// `podman pull` (no progress) so installs never regress. Failures podman
+// reports over the API and context cancellation are returned as-is.
 func (c *Client) PullImageWithProgress(ctx context.Context, image string, onProgress func(PullProgress)) error {
 	if image == "" || strings.ContainsAny(image, "\r\n") {
 		return fmt.Errorf("invalid image reference %q", image)
@@ -194,7 +192,8 @@ func (c *Client) PullImageWithProgress(ctx context.Context, image string, onProg
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return fmt.Errorf("podman pull %s: %w", image, ctxErr)
 	}
-	if _, definitive := err.(pullDefinitiveError); definitive {
+	var definitive pullDefinitiveError
+	if errors.As(err, &definitive) {
 		return err
 	}
 
@@ -207,50 +206,54 @@ func (c *Client) PullImageWithProgress(ctx context.Context, image string, onProg
 	return nil
 }
 
-// pullViaSocket streams the pull over the Podman HTTP API with decoding=true
-// and reports parsed progress. It uses a dedicated HTTP client without the
-// shared 30 s timeout so long pulls are bounded only by ctx.
+// pullViaSocket streams the pull over the Podman API and reports parsed
+// progress. The compatMode pull report is the only one that carries per-blob
+// byte counts: the bindings' images.Pull calls the same endpoint without it
+// and drops what the server then sends, a text-only stream.
 func (c *Client) pullViaSocket(ctx context.Context, image string, onProgress func(PullProgress)) error {
-	if c.socketPath == "" {
-		return fmt.Errorf("podman socket not configured")
-	}
-	q := url.Values{}
-	q.Set("reference", image)
-	q.Set("decoding", "true")
-	target := "http://podman/v5.0.0/libpod/images/pull?" + q.Encode()
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, nil)
+	conn, err := c.streamConnection(ctx)
 	if err != nil {
-		return fmt.Errorf("build pull request: %w", err)
+		return err
 	}
-
-	streamClient := &http.Client{
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
-				return net.Dial("unix", c.socketPath)
-			},
-		},
-	}
-	resp, err := streamClient.Do(req)
+	params := url.Values{}
+	params.Set("reference", image)
+	params.Set("compatMode", "true")
+	resp, err := conn.DoRequest(ctx, nil, http.MethodPost, "/images/pull", params, nil)
 	if err != nil {
 		return fmt.Errorf("pull request: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("pull returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
+	defer func() {
+		_ = resp.Body.Close()
+		conn.Client.CloseIdleConnections()
+	}()
+	if !resp.IsSuccess() {
+		// The compat pull reports an early failure as an HTTP status with a
+		// JSONMessage error body. Podman answered, so the failure is
+		// definitive: a CLI retry hits the same error.
+		return pullDefinitiveError{err: pullResponseError(resp)}
 	}
+	return parsePullStream(resp.Body, onProgress)
+}
 
-	if err := parsePullStream(resp.Body, onProgress); err != nil {
-		return err
+// pullResponseError reads the error message from a failed pull response.
+func pullResponseError(resp *bindings.APIResponse) error {
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4096))
+	if err == nil {
+		var event jsonmessage.JSONMessage
+		if json.Unmarshal(body, &event) == nil {
+			if message := pullErrorMessage(event); message != "" {
+				return fmt.Errorf("image pull failed: %s", message)
+			}
+		}
+		if message := strings.TrimSpace(string(body)); message != "" {
+			return fmt.Errorf("pull returned status %d: %s", resp.StatusCode, message)
+		}
 	}
-	return nil
+	return fmt.Errorf("pull returned status %d", resp.StatusCode)
 }
 
 // parsePullStream consumes one streamed pull response, reporting throttled
-// progress updates and a final "done" update. Non-JSON lines are tolerated
-// (podman versions differ in exact framing).
+// progress updates and a final "done" update. Non-JSON lines are tolerated.
 func parsePullStream(r io.Reader, onProgress func(PullProgress)) error {
 	tracker := newPullTracker()
 	throttler := newPullThrottler(pullMinReportInterval)
@@ -262,19 +265,22 @@ func parsePullStream(r io.Reader, onProgress func(PullProgress)) error {
 		if line == "" {
 			continue
 		}
-		var evt pullStreamEvent
-		if err := json.Unmarshal([]byte(line), &evt); err != nil {
+		var event jsonmessage.JSONMessage
+		if err := json.Unmarshal([]byte(line), &event); err != nil {
 			continue
 		}
-		if evt.Error != "" {
-			return pullDefinitiveError{err: fmt.Errorf("image pull failed: %s", evt.Error)}
+		if message := pullErrorMessage(event); message != "" {
+			return pullDefinitiveError{err: fmt.Errorf("image pull failed: %s", message)}
 		}
-		carriedProgress := evt.ProgressDetail.Total > 0 || evt.Progress > 0
-		if !carriedProgress {
-			tracker.add(evt)
+		var current, total int64
+		if event.Progress != nil {
+			current, total = event.Progress.Current, event.Progress.Total
+		}
+		if total <= 0 && current <= 0 {
+			tracker.add(event.ID, event.Status, current, total)
 			continue
 		}
-		throttler.emit(tracker.add(evt), onProgress)
+		throttler.emit(tracker.add(event.ID, event.Status, current, total), onProgress)
 	}
 	if err := scanner.Err(); err != nil {
 		return fmt.Errorf("read pull stream: %w", err)
@@ -282,6 +288,13 @@ func parsePullStream(r io.Reader, onProgress func(PullProgress)) error {
 	throttler.flush(onProgress)
 	onProgress(tracker.doneProgress())
 	return nil
+}
+
+func pullErrorMessage(event jsonmessage.JSONMessage) string {
+	if event.Error != nil && event.Error.Message != "" {
+		return event.Error.Message
+	}
+	return event.ErrorMessage
 }
 
 // runExecPull pulls an image via the podman CLI (no progress reporting).

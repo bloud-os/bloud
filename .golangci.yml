@@ -45,6 +45,15 @@
 # lines are not the cause: zero non-test comment lines exceed 120 columns.
 version: "2"
 
+run:
+  # host-agent links the Podman bindings: containers_image_openpgp selects the
+  # cgo-free OpenPGP signer in containers/image, and exclude_graphdriver_btrfs
+  # drops the btrfs graphdriver that needs a system header on Linux. Every
+  # build and test of the module passes both; see docs/guides/validation.md.
+  build-tags:
+    - containers_image_openpgp
+    - exclude_graphdriver_btrfs
+
 linters:
   enable:
     - cyclop
