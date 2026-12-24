@@ -320,21 +320,21 @@ unknown screen name fails the run rather than being dropped.
 
 ### Record the demo
 
-`demo` produces the video at the top of the README. It signs in, installs
-Navidrome MCP and Hermes, shows the developer graph, opens the Hermes MCP page,
-installs AFFiNE, and signs in to AFFiNE through Bloud. It draws a cursor and a
-caption over the page, speeds up the install waits, and removes the three apps
-with their data at the end.
+`demo` produces the video at the top of the README. It starts with no user apps,
+installs Home Assistant and signs in to it through Bloud, installs AFFiNE, Home
+Assistant MCP, AFFiNE MCP, and Hermes, then holds on the Hermes MCP page and the
+developer graph. It draws a cursor and a caption over the page, speeds up the
+install waits, and removes the five apps with their data at the end.
 
 ```bash
 npm run demo                              # writes docs/assets/bloud-demo.{mp4,gif}
 node harness/bin/browser.mjs run demo --out /tmp/demo
 ```
 
-The check needs a running instance with Navidrome installed, the apps
-`navidrome-mcp`, `hermes`, and `affine` absent, and `ffmpeg` on the `PATH`. The
-recorder behind it lives in `harness/demo/recorder.mjs`; the page object in
-`harness/src/page-objects/bloud.ts` owns the controls the demo clicks.
+The check needs a running instance with no user apps installed and `ffmpeg` on
+the `PATH`. The recorder behind it lives in `harness/demo/recorder.mjs`; the
+page object in `harness/src/page-objects/bloud.ts` owns the controls the demo
+clicks.
 
 ### Rules a check follows
 
