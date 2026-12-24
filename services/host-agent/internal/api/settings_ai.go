@@ -277,6 +277,7 @@ func (m *aiSettingsModule) SetCapabilityHandler() http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, "invalid request body")
 			return
 		}
+		previous := m.ai.Selection(capability)
 		sel := endpoints.Selection{EndpointID: strings.TrimSpace(req.EndpointID), Model: strings.TrimSpace(req.Model)}
 		if sel.Configured() {
 			if _, found := m.ai.Find(sel.EndpointID); !found {
@@ -288,6 +289,12 @@ func (m *aiSettingsModule) SetCapabilityHandler() http.HandlerFunc {
 			m.logger.Error("failed to store an AI capability selection", "capability", capability, "error", err)
 			respondError(w, http.StatusInternalServerError, "could not store the AI capability")
 			return
+		}
+		if sel.Configured() {
+			m.ai.ProbeSelections(r.Context(), sel.EndpointID)
+		}
+		if previous.Configured() && previous.EndpointID != sel.EndpointID {
+			m.ai.ProbeSelections(r.Context(), previous.EndpointID)
 		}
 		requestConvergence(m.orch)
 		respondJSON(w, http.StatusOK, map[string]any{"endpointId": sel.EndpointID, "model": sel.Model})
