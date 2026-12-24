@@ -170,3 +170,53 @@ func TestWriteSelectionsDropsUnknownContracts(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, sels, "nonsense")
 }
+
+func TestEndpointParsedUsesTheSharedURLRule(t *testing.T) {
+	ep := Endpoint{BaseURL: "HTTPS://Example.COM:443//v1//"}
+	parsed, err := ep.Parsed()
+	require.NoError(t, err)
+	assert.Equal(t, "https", parsed.Scheme)
+	assert.Equal(t, "example.com", parsed.Host)
+	assert.Equal(t, 443, parsed.Port)
+	assert.Equal(t, "/v1", parsed.Path)
+	assert.Equal(t, "https://example.com:443/v1", parsed.String())
+
+	if _, err := (Endpoint{BaseURL: "ftp://example.com/v1"}).Parsed(); err == nil {
+		t.Fatal("an endpoint with a bad scheme must not parse")
+	}
+}
+
+func TestResolvedRecordsProjectsOnlyConfiguredCapabilities(t *testing.T) {
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{
+		ID: "ep1", Name: "One", BaseURL: "https://one.example.com/v1",
+		Models: []string{"m1", "m2"},
+	}))
+	require.NoError(t, r.Save(Endpoint{ID: "ep2", Name: "Two", BaseURL: "https://two.example.com/v1"}))
+	require.NoError(t, r.SetSelection(ContractInference, Selection{EndpointID: "ep1", Model: "m2"}))
+	require.NoError(t, r.SetSelection(ContractTranscription, Selection{EndpointID: "ep2"}))
+
+	records := r.ResolvedRecords()
+	require.Len(t, records, 2, "only capabilities with a configured endpoint project")
+
+	byContract := map[string]*store.ExternalApp{}
+	for _, rec := range records {
+		kind, contract, ok := store.ParseExternalAppSource(rec.Source)
+		require.True(t, ok)
+		assert.Equal(t, store.ExternalAppSourceKindContract, kind)
+		byContract[contract] = rec
+	}
+
+	chat := byContract[ContractInference]
+	require.NotNil(t, chat)
+	assert.Equal(t, "ep1", chat.ID)
+	assert.Equal(t, "One", chat.Name)
+	assert.Equal(t, "https://one.example.com/v1", chat.URL)
+	assert.Equal(t, "m2", chat.Value(ContractInference, "model"))
+
+	transcription := byContract[ContractTranscription]
+	require.NotNil(t, transcription)
+	assert.Equal(t, "ep2", transcription.ID)
+	assert.Equal(t, "", transcription.Value(ContractTranscription, "model"))
+	assert.NotContains(t, byContract, ContractEmbeddings)
+}

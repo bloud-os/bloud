@@ -106,3 +106,26 @@ func TestParseEndpointAssumesHTTPOnlyWhenNoScheme(t *testing.T) {
 		t.Errorf("String() = %q", ep.String())
 	}
 }
+
+// TestEmbeddingsURLUsesEnteredBasePath: the embeddings probe must dial the base
+// the consumer uses, with the same path-normalization as /models.
+func TestEmbeddingsURLUsesEnteredBasePath(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{"https://inference.example.com/v1", "https://inference.example.com/v1/embeddings"},
+		{"https://inference.example.com/v1/", "https://inference.example.com/v1/embeddings"},
+		{"https://inference.example.com", "https://inference.example.com/embeddings"},
+		{"https://gw.example.com/llm/openai//", "https://gw.example.com/llm/openai/embeddings"},
+	}
+	for _, c := range cases {
+		ep, err := ParseEndpoint(c.in)
+		if err != nil {
+			t.Fatalf("ParseEndpoint(%q): %v", c.in, err)
+		}
+		if got := ep.EmbeddingsURL(); got != c.want {
+			t.Errorf("EmbeddingsURL(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}

@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/bloud-os/bloud/services/host-agent/internal/inference"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
 
@@ -118,6 +119,13 @@ type Selection struct {
 // endpoint still exists is a question for the pool, not for this row.
 func (s Selection) Configured() bool {
 	return strings.TrimSpace(s.EndpointID) != ""
+}
+
+// Parsed returns the endpoint's base URL in the shared parsed form. It keeps
+// stored-address validation on the same rule the settings write uses, so a
+// caller does not repeat ParseEndpoint over the record.
+func (e Endpoint) Parsed() (inference.Endpoint, error) {
+	return inference.ParseEndpoint(e.BaseURL)
 }
 
 // FromExternal converts one record, reporting whether it is a pool endpoint.

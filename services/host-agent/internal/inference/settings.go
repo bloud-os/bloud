@@ -24,11 +24,9 @@ const (
 // the settings row would echo it into every API response that reads settings.
 const SecretScope = "ai"
 
-// SecretAPIKey is the secret name holding the active upstream's API key.
-//
-// One name for one upstream. A multi-upstream Settings UI needs a key per
-// upstream, and that is a deliberate change to this constant rather than an
-// accident of the current shape.
+// SecretAPIKey is the legacy secret name holding the active upstream's API key.
+// The endpoint pool keeps one key per endpoint under endpoints.SecretAPIKey;
+// this name is read only by the startup migration.
 const SecretAPIKey = "apiKey"
 
 // Upstream is one configured OpenAI-compatible server.
@@ -49,19 +47,16 @@ type Upstream struct {
 	Enabled bool `json:"enabled"`
 }
 
-// Settings is the decoded AI settings: the upstream list and the instance
-// default model.
+// Settings is the decoded legacy upstream list. The instance default model is
+// migrated separately by the endpoint pool.
 type Settings struct {
-	Upstreams    []Upstream
-	DefaultModel string
+	Upstreams []Upstream
 }
 
-// DecodeSettings parses the two settings keys into one value. An empty upstreams
-// payload is not an error: "no AI configured" is a normal state, and every
-// consumer treats the resulting empty binding the way it treats an uninstalled
-// provider.
-func DecodeSettings(upstreamsJSON, defaultModel string) (Settings, error) {
-	out := Settings{DefaultModel: strings.TrimSpace(defaultModel)}
+// DecodeSettings parses the legacy upstream list. An empty payload is not an
+// error: "no AI configured" is a normal state.
+func DecodeSettings(upstreamsJSON string) (Settings, error) {
+	out := Settings{}
 	upstreamsJSON = strings.TrimSpace(upstreamsJSON)
 	if upstreamsJSON == "" {
 		return out, nil
@@ -70,18 +65,6 @@ func DecodeSettings(upstreamsJSON, defaultModel string) (Settings, error) {
 		return Settings{}, fmt.Errorf("decode %s: %w", SettingUpstreams, err)
 	}
 	return out, nil
-}
-
-// EncodeUpstreams renders the upstream list for storage.
-func EncodeUpstreams(upstreams []Upstream) (string, error) {
-	if len(upstreams) == 0 {
-		return "", nil
-	}
-	b, err := json.Marshal(upstreams)
-	if err != nil {
-		return "", fmt.Errorf("encode %s: %w", SettingUpstreams, err)
-	}
-	return string(b), nil
 }
 
 // ActiveUpstream returns the first enabled upstream, and whether one exists.
@@ -97,20 +80,4 @@ func (s Settings) ActiveUpstream() (Upstream, bool) {
 		}
 	}
 	return Upstream{}, false
-}
-
-// Endpoint returns the active upstream's parsed endpoint. The second result is
-// false when nothing is configured or the stored value no longer parses; the
-// caller logs the parse failure rather than treating it as unconfigured, because
-// "configured and broken" and "not configured" need different diagnoses.
-func (s Settings) Endpoint() (Endpoint, bool, error) {
-	u, ok := s.ActiveUpstream()
-	if !ok {
-		return Endpoint{}, false, nil
-	}
-	ep, err := ParseEndpoint(u.BaseURL)
-	if err != nil {
-		return Endpoint{}, false, fmt.Errorf("upstream %q: %w", u.ID, err)
-	}
-	return ep, true, nil
 }
