@@ -29,3 +29,17 @@ export const CREDENTIALS = {
   username: process.env.BLOUD_E2E_USERNAME ?? 'admin',
   password: process.env.BLOUD_E2E_PASSWORD ?? 'password',
 } as const;
+
+/**
+ * The widths a screenshot sweep captures.
+ *
+ * `BLOUD_SHOT_WIDTHS` overrides the check's default list, so one run can cover
+ * a single breakpoint. Values outside a usable browser width are ignored.
+ */
+export function parseShotWidths(fallback: readonly number[]): number[] {
+  const named = (process.env.BLOUD_SHOT_WIDTHS ?? '')
+    .split(',')
+    .map((width) => Number.parseInt(width.trim(), 10))
+    .filter((width) => Number.isFinite(width) && width >= 240 && width <= 4096);
+  return named.length > 0 ? named : [...fallback];
+}

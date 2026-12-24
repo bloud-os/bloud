@@ -14,7 +14,7 @@ export const name = 'client access';
 export const description = 'every published credential can still be revealed, through the control a person sees';
 export const options = { target: 'bloud', timeoutMs: 4 * 60_000 };
 
-export default async function ({ page, api, check, note, shot }) {
+export default async function ({ page, api, check, note, shot, harness }) {
   const apps = await check.must('the API reports what is installed', () => api.listInstalledApps());
   const grid = apps.filter((app) => !app.is_system);
 
@@ -28,7 +28,7 @@ export default async function ({ page, api, check, note, shot }) {
     examined += 1;
     note(`${app.display_name} publishes ${credentials.length} credential(s)`);
 
-    const tile = page.locator('.app-slot', { hasText: app.display_name }).first();
+    const tile = harness.homeTile(page, app.display_name);
     await check.must(`the home screen shows ${app.display_name}`, () => tile.waitFor({ timeout: 15_000 }));
     // The menu is wired to `oncontextmenu`, and the visible control routes the
     // same handler. Right-click is the path that does not depend on a hover

@@ -2,6 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Page } from '@playwright/test';
 import { ensureSignedIn } from '../src/auth';
+import { LoginPage } from '../src/login';
 import { CREDENTIALS } from '../src/config';
 
 const ROOT = 'http://localhost:8080/';
@@ -66,5 +67,58 @@ describe('ensureSignedIn', () => {
     const { page, fills } = stubPage({ flowArrives: true, signedIn: false });
     await expect(ensureSignedIn(page)).resolves.toBeUndefined();
     expect(fills).toEqual([CREDENTIALS.username, CREDENTIALS.password]);
+  });
+});
+describe('LoginPage.completeSignIn', () => {
+  function stubPage(options: {
+    visible?: boolean;
+    onFill?: (value: string) => void;
+    onWaitFor?: (options: unknown) => void;
+  } = {}) {
+    const fills: string[] = [];
+    const locator = {
+      click: async () => {},
+      fill: async (value: string) => {
+        fills.push(value);
+        options.onFill?.(value);
+      },
+      isVisible: async () => options.visible ?? true,
+      waitFor: async (waitOptions: unknown) => {
+        options.onWaitFor?.(waitOptions);
+      },
+    };
+    const page = {
+      waitForTimeout: async (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
+      locator: () => locator,
+      getByRole: () => locator,
+    };
+    return { page: page as unknown as Page, fills };
+  }
+
+  it('keeps signing in until the caller reports the flow finished', async () => {
+    let done = false;
+    const { page, fills } = stubPage({
+      onFill: (value) => {
+        if (value === CREDENTIALS.password) done = true;
+      },
+    });
+    await expect(
+      new LoginPage(page).completeSignIn(() => done, 1_000, 1),
+    ).resolves.toBe(true);
+    expect(fills).toEqual([CREDENTIALS.username, CREDENTIALS.password]);
+  });
+
+  it('returns false when the budget expires before the flow finishes', async () => {
+    const { page } = stubPage({ visible: false });
+    await expect(
+      new LoginPage(page).completeSignIn(() => false, 20, 1),
+    ).resolves.toBe(false);
+  });
+
+  it('waits on the prompt field with the caller budget', async () => {
+    let waited: unknown;
+    const { page } = stubPage({ onWaitFor: (options) => (waited = options) });
+    await new LoginPage(page).waitForPrompt(1_234);
+    expect(waited).toEqual({ state: 'visible', timeout: 1_234 });
   });
 });

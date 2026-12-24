@@ -16,6 +16,13 @@ export const description =
   'the app terminal: picker, connected status, drift notice, one command and its output';
 export const options = { target: 'developer', timeoutMs: 5 * 60_000, open: false };
 
+/** The app ids the terminal picker currently offers. */
+async function offeredApps(picker) {
+  return picker.locator('option').evaluateAll((options) =>
+    options.map((option) => option.value),
+  );
+}
+
 export default async function ({ args, target, targetGiven, api, page, check, open, shot, note, harness }) {
   // The picker offers user apps only, so the check reads the same graph the
   // picker reads: it picks the default, rejects a named system app, and later
@@ -64,19 +71,13 @@ export default async function ({ args, target, targetGiven, api, page, check, op
     );
     if (installed.status !== 'running') return;
   } else {
-    const node = await check.must(`the API reports ${app} as installed`, async () => {
-      const graph = await api.request('GET', '/api/system/developer');
-      if (!graph.ok) return false;
-      const parsed = JSON.parse(graph.body);
-      const found = (parsed.nodes ?? []).find((n) => n.nodeType === 'app' && n.id === app);
-      if (!found) {
-        note(
-          `neither the installed list nor the graph carries ${app}. Install it first: ` +
-            `node harness/bin/browser.mjs api POST /api/apps/${app}/install '{}'`,
-        );
-        return false;
-      }
-      return found;
+    const node = await check.must(`the API reports ${app} as installed`, () => {
+      if (named) return named;
+      note(
+        `neither the installed list nor the graph carries ${app}. Install it first: ` +
+          `node harness/bin/browser.mjs api POST /api/apps/${app}/install '{}'`,
+      );
+      return false;
     });
     check.ok(
       node.status === 'running',
@@ -109,9 +110,7 @@ export default async function ({ args, target, targetGiven, api, page, check, op
   // The product hides system apps from the picker: this is the change under
   // test, asserted on the live options, not on the source.
   await check.must('the picker hides system apps', async () => {
-    const offered = await picker.locator('option').evaluateAll((options) =>
-      options.map((option) => option.value),
-    );
+    const offered = await offeredApps(picker);
     const leaked = offered.filter((value) => systemApps.includes(value));
     if (leaked.length === 0) return true;
     note(`the picker offers system apps: ${leaked.join(', ')}`);
@@ -119,9 +118,7 @@ export default async function ({ args, target, targetGiven, api, page, check, op
   });
   await check.must(`the picker offers ${app}`, async () => {
     if ((await picker.locator(`option[value="${app}"]`).count()) > 0) return true;
-    const offered = await picker.locator('option').evaluateAll((options) =>
-      options.map((option) => option.value),
-    );
+    const offered = await offeredApps(picker);
     note(`the picker offers: ${offered.join(', ') || '(none)'}`);
     return false;
   });

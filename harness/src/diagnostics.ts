@@ -221,6 +221,18 @@ export function isAuthRoundTripNoise(problem: Problem): boolean {
 }
 
 /**
+ * The app id when a problem is a missing icon request, otherwise null.
+ *
+ * An app with no icon answers 404 on purpose, and the dashboard draws a letter
+ * avatar in its place. That is the app's design, not a broken screen, so the
+ * checks that sweep every screen set it aside and report which app it was.
+ */
+export function missingIconApp(problem: Problem): string | null {
+  const match = /\/api\/apps\/([^/]+)\/icon$/.exec(problem.url ?? '');
+  return match ? match[1] : null;
+}
+
+/**
  * What an app's address actually answers, before a browser is involved.
  *
  * Traefik covers a dead app with Bloud's waiting page, and marks that page with

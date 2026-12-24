@@ -49,20 +49,11 @@ describeApp('coder', (app) => {
       // Complete the Authentik login on the issuer origin. The flow hops
       // through /if/flow/... steps that re-render after document load, so
       // poll for the form within a deadline instead of checking once.
-      const loginPage = new LoginPage(coder);
-      const deadline = Date.now() + 240_000;
       let username: string | null = null;
-      for (;;) {
+      await new LoginPage(coder).completeSignIn(async () => {
         username = await signedInUser(coder);
-        if (username !== null || Date.now() > deadline) break;
-
-        if (await loginPage.isVisible()) {
-          await loginPage.login();
-          continue;
-        }
-
-        await coder.waitForTimeout(500);
-      }
+        return username !== null;
+      }, 240_000);
 
       // The session is the app's own cookie, and the app's own API answers
       // it: the account the provider vouched for is the deployment's user.

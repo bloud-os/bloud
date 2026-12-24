@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { MOBILE_VIEWPORT, UI_ROUTES, screenshotFileName, targetUrl } from '../src/session';
 import { appOrigin } from '../src/origin';
+import { parseShotWidths } from '../src/config';
 
 /**
  * A target is the one word an agent has to get right, so all three shapes are
@@ -66,5 +67,22 @@ describe('screenshotFileName', () => {
     expect(screenshotFileName('https://immich.localhost:8080/x', { stamp: false })).toBe(
       'immich.localhost-8080-x.png',
     );
+  });
+});
+
+describe('parseShotWidths', () => {
+  const original = process.env.BLOUD_SHOT_WIDTHS;
+
+  afterEach(() => {
+    if (original === undefined) delete process.env.BLOUD_SHOT_WIDTHS;
+    else process.env.BLOUD_SHOT_WIDTHS = original;
+  });
+
+  it('uses the default list and reads the env override', () => {
+    delete process.env.BLOUD_SHOT_WIDTHS;
+    expect(parseShotWidths([390, 1440])).toEqual([390, 1440]);
+
+    process.env.BLOUD_SHOT_WIDTHS = '390, 1440, 10, 5000, nope';
+    expect(parseShotWidths([390])).toEqual([390, 1440]);
   });
 });

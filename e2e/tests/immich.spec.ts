@@ -37,8 +37,7 @@ describeApp('immich', (app) => {
       // any user interaction. The context is signed in to Bloud on
       // localhost:8080, but the issuer is sso.localhost, a different
       // cookie scope, so the flow must land on the Authentik prompt.
-      const loginPage = new LoginPage(immich);
-      await loginFormVisible(loginPage, immich);
+      await new LoginPage(immich).waitForPrompt(60_000);
       expect(immich.url()).toContain('sso.localhost');
     } finally {
       await immich.close();
@@ -95,22 +94,3 @@ describeApp('immich', (app) => {
     });
   });
 }, { label: 'Immich' });
-
-/**
- * Wait for the Authentik login form to render. The flow passes through
- * /if/flow/... pages that re-render after document load, so poll for the
- * form itself rather than checking once after navigation.
- */
-async function loginFormVisible(
-  loginPage: LoginPage,
-  page: { waitForTimeout(ms: number): Promise<void> },
-): Promise<void> {
-  const deadline = Date.now() + 60_000;
-  for (;;) {
-    if (await loginPage.isVisible()) return;
-    if (Date.now() > deadline) {
-      throw new Error('OIDC flow did not reach the Authentik login prompt');
-    }
-    await page.waitForTimeout(500);
-  }
-}
