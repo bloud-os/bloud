@@ -293,9 +293,9 @@ orphan `shares` / `user_app_positions` rows) and `busy_timeout=0` (writes fail
 `waits.go:57`); `retry.go:43-51` documents `WaitPolicy` as the ready-path
 default, and `grep` shows zero consumers. So `apps/immich/api.go:33-34` and
 `apps/affine/api.go:31-32,58-59` declare 5-minute / 3-minute first-boot waits
-that silently run on `DefaultRetry` (5 attempts, 30 s) and land the node in
-terminal ERROR on a cold boot whose first migration is slow. Jellyfin escapes
-only because `policies.go` sets explicit `RetryPolicy` overrides.
+that silently run on `DefaultRetry` (5 attempts, 30 s) and put the node in
+ERROR on a cold boot whose first migration is slow. Jellyfin escapes only
+because `policies.go` sets explicit `RetryPolicy` overrides.
 
 - Fix: honor `timeoutOverride` in `effectivePolicy`/the attempt loop, and make
   `Wait()` use `WaitPolicy` as its default when no override is set. If either is

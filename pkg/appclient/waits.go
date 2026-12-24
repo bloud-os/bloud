@@ -58,8 +58,8 @@ type Wait struct {
 //
 // The wait defaults to WaitPolicy, not to the client's DefaultRetry. Waiting
 // out an app's first-boot migrations is a different job from riding out a
-// network blip, and the short default attempt budget would land a
-// slow-booting app in a terminal ERROR that the orchestrator never retries.
+// network blip, and the short default attempt budget would fail a slow-booting
+// app into ERROR and leave it for a later self-healing pass to re-drive.
 // An explicit WithRetry still wins.
 func (x *Call) Wait(ready ReadyFunc) *Wait {
 	w := &Wait{call: x, ready: ready, stable: 1}

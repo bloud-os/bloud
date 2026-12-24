@@ -265,9 +265,9 @@ wrong and can act on none of it.
   running to `INITIALIZING` with a reason, so the same convergence pass
   re-dispatches the full lifecycle. Safety rests on invariant 2:
   configurators are idempotent, so a re-drive is the normal case, not a
-  special one. `ERROR` is terminal and is deliberately not retried, and an
-  intermediate status means a drive is already in flight, so neither is a
-  drift candidate.
+  special one. `ERROR` is not touched by drift repair; the self-healing retry
+  path owns it, and an intermediate status means a drive is already in flight,
+  so neither is a drift candidate.
 - **Multi-container apps are covered.** The `len(defs) != 1` skip was
   justified by a comment claiming their lifecycle was "tracked via graph
   events, not this path". That division of labor did not exist, and the

@@ -34,7 +34,7 @@ never separated anything. "It has no intent" does.
 
 | Color | Trigger | Direction | Oracle | Failure | Machinery that belongs to it |
 |---|---|---|---|---|---|
-| **Convergence** | typed intent, idle self-heal timer, empty nudge after a settings save | intent into reality | reality matches intent | terminal ERROR, loud, blocks dependents | intent queue, node phases, `AppPhaseBudget`, resync watchdogs, idempotent configurators |
+| **Convergence** | typed intent, idle self-heal timer, empty nudge after a settings save | intent into reality | reality matches intent | ERROR, loud, blocks dependents | intent queue, node phases, `AppPhaseBudget`, resync watchdogs, idempotent configurators |
 | **Request/response** | an HTTP request | read state, or submit an intent | the response is correct | a status code | auth middleware, request timeouts, SSE streams |
 | **Operator input** | a save in Settings or the dashboard | a value into a row | none: the value is true because someone typed it | rejected at the write boundary | validators, direct store writes (`settings`, `user_app_positions`, sessions), and an empty `ReconcileIntent` so the pass is not one interval late |
 | **External observation** | a per-source ticker with jitter | reality into a record | none | expected, per source, backoff and retry | cursors, dedupe keys, staleness and per-source health, retention and compaction |
@@ -101,9 +101,9 @@ submits an intent. The orchestrator never reads the foreign system's state.
 ### 3. Do not inherit another color's machinery
 
 The machinery exists, so reuse is tempting and wrong. A poller wrapped in
-`AppPhaseBudget` reports a slow library as a failing reconciler. A poller with a
-terminal ERROR state turns one unreachable app into a red dashboard. A poller
-that must be idempotent is a poller that cannot append.
+`AppPhaseBudget` reports a slow library as a failing reconciler. A poller with
+an ERROR state turns one unreachable app into a red dashboard. A poller that
+must be idempotent is a poller that cannot append.
 
 The same rule runs the other way. Convergence must not adopt a poller's tolerance
 for a slow pass. Invariant 2 of AGENTS.md exists because Authentik once spent 15.6
@@ -323,7 +323,7 @@ the invariant, the next contributor puts the next setting back into an intent.
 | Trigger | typed intent, idle timer as a floor | per-source ticker with jitter |
 | Direction | intent into reality | reality into a record |
 | Steady state | converged, then a no-op diff | never converged, always polling |
-| Failure | terminal, loud, blocks dependents | expected, isolated, backed off |
+| Failure | ERROR, loud, blocks dependents | expected, isolated, backed off |
 | Idempotency | required by invariant 2 | not meaningful; dedupe instead |
 | Slow pass | a bug; `resync_cost.go` warns | normal for a large library |
 | Growth | bounded by the catalog | unbounded, needs compaction |
@@ -403,7 +403,7 @@ flowchart TD
   Q1{"Does it have a desired state<br/>to converge to?"}
   Q1 -->|"no"| A["Not convergence work.<br/>It does not belong in the orchestrator."]
   Q1 -->|"yes"| Q2{"Can you say when it is done?"}
-  Q2 -->|"no"| B["No oracle. Do not inherit budgets,<br/>watchdogs, or a terminal ERROR state."]
+  Q2 -->|"no"| B["No oracle. Do not inherit budgets,<br/>watchdogs, or an ERROR state."]
   Q2 -->|"yes"| Q3{"Who owns the state it writes?"}
   Q3 -->|"the orchestrator"| C["Keep it in the graph."]
   Q3 -->|"an API module or a foreign system"| D["It must not advance lifecycle state<br/>or submit an intent."]

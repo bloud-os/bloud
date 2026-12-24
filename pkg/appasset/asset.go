@@ -5,8 +5,8 @@
 // (sha256) → stage → atomic commit. It knows archives and digests, nothing
 // about any particular app.
 //
-// The download path is retried, so a transient CDN failure no longer bricks an
-// install into a terminal node ERROR. The commit is atomic (temp + rename in
+// The download path is retried, so a transient CDN failure no longer fails an
+// install and puts the node into ERROR. The commit is atomic (temp + rename in
 // the destination filesystem), so a failed install never leaves a half tree.
 package appasset
 

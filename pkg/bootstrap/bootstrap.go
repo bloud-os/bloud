@@ -13,10 +13,10 @@
 //
 // The policy: an admin that cannot be verified is a reported condition, not a
 // failure. SSO users do not need the internal admin to use the app, so a
-// rejected internal credential must not put the app into ERROR, which is
-// terminal and would need human intervention. The next reconciliation retries.
-// What IS an error is not being able to reach the app at all, or being unable
-// to create the account.
+// rejected internal credential must not put the app into ERROR, which is loud
+// and blocks dependents until the self-healing pass retries it. The next
+// reconciliation checks the account again. What IS an error is not being able
+// to reach the app at all, or being unable to create the account.
 package bootstrap
 
 import (

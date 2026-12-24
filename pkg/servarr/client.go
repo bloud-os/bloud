@@ -147,13 +147,12 @@ func observedAuthMethod(host map[string]any) string {
 // transport failure (the app's container is restarting, or its name does not
 // resolve yet) or a status the app itself marks retryable (408, 425, 429, 5xx).
 //
-// It exists because ERROR is terminal in the orchestrator (a node in ERROR is
-// skipped on every later pass until its status is explicitly reset), so a
-// consumer that fails its PostStart because a *sibling* hiccuped stays "failed"
-// until an operator reinstalls it or restarts host-agent, while the link it was
-// wiring would have been created by the next pass. Anything a caller cannot
-// classify (a 4xx: a rejected key, an invalid document) is a real fault and is
-// reported as such.
+// It exists because a PostStart error puts the node in ERROR and blocks
+// dependents until the self-healing pass re-drives it, so a consumer that
+// fails its PostStart because a sibling hiccuped is loud and unavailable while
+// the link it was wiring would have been created by the next pass. Anything a
+// caller cannot classify (a 4xx: a rejected key, an invalid document) is a
+// real fault and is reported as such.
 func TransientFailure(err error) bool {
 	var httpErr *appclient.HTTPError
 	if errors.As(err, &httpErr) {

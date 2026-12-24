@@ -163,13 +163,15 @@ type NodeLifecycle interface {
 	// Use for: API calls, integrations, runtime configuration.
 	// Called every reconciliation - must be idempotent.
 	//
-	// Error contract: PostStart has no retry of its own. The orchestrator treats
-	// any returned error as terminal for the node (it lands in ERROR until a new
-	// install intent re-drives it), so a configurator must resolve transient
-	// conditions itself - wait for readiness or tolerate the failure - and
-	// return an error only for a genuine, persistent fault. A best-effort check
-	// that cannot be proven now should log and return nil; the next pass
-	// re-checks it.
+	// Error contract: PostStart has no retry of its own. The orchestrator records
+	// a returned error as a retryable failure and puts the node in ERROR. The
+	// self-heal pass resets retryable errors and re-drives the node, and an
+	// install intent resets them too. Until then, the error is loud and blocks
+	// dependents, and the retry is a full lifecycle re-drive, not a wait. A
+	// configurator must therefore resolve transient conditions itself - wait for
+	// readiness or tolerate the failure - and return an error only for a genuine,
+	// persistent fault. A best-effort check that cannot be proven now should log
+	// and return nil; the next pass re-checks it.
 	PostStart(ctx context.Context, state *AppState) error
 }
 

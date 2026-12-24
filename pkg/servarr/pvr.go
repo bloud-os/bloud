@@ -180,8 +180,8 @@ func (c *PVRConfigurator) PreStart(_ context.Context, state *configurator.AppSta
 	//     a temp file created *inside* the target directory, and after the
 	//     first boot that directory belongs to abc's subuid, so without
 	//     world-write the next auth repair (a UI settings save rewrites
-	//     config.xml) fails with EACCES, and a PreStart failure is terminal
-	//     for the node.
+	//     config.xml) fails with EACCES, and a PreStart failure puts the node in
+	//     ERROR and blocks dependents until the self-healing pass retries it.
 	//   - The shared downloads dir, for the same reason as the library.
 	//
 	// The container's own /config and /downloads are chowned by the LSIO init
@@ -431,10 +431,11 @@ func (c *PVRConfigurator) ensureDownloadClient(ctx context.Context, apiKey strin
 	}})
 	if err := c.ensureDownloadCategory(ctx, qbittorrent); err != nil {
 		// A provider that is mid-restart, overloaded or briefly 5xx-ing must
-		// not fail this node: ERROR is terminal, so the app would stay "failed"
-		// over a condition the next reconciliation fixes by itself. Only a
-		// failure the provider will not recover from on its own (a rejected
-		// key, a 403 from a broken whitelist) is reported as an error.
+		// not fail this node: ERROR is loud and blocks dependents until a later
+		// self-healing pass re-drives it, while the next reconciliation fixes
+		// this condition by itself. Only a failure the provider will not
+		// recover from on its own (a rejected key, a 403 from a broken
+		// whitelist) is reported as an error.
 		if TransientFailure(err) {
 			c.logger.Warn("qBittorrent is not ready for the download-client category yet; retrying on the next reconciliation", "error", err)
 			return nil
