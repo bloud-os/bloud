@@ -334,7 +334,6 @@ func TestDeleteBlueprint(t *testing.T) {
 	dir := t.TempDir()
 	gen := testBlueprintGenerator(t, dir)
 
-	// Create a blueprint file first
 	app := &catalog.App{
 		CatalogID:   "test-app",
 		DisplayName: "Test App",
@@ -459,7 +458,6 @@ func TestGenerateOutpostBlueprint_NoProviders(t *testing.T) {
 	dir := t.TempDir()
 	gen := testBlueprintGenerator(t, dir)
 
-	// Create a blueprint file first
 	err := gen.GenerateOutpostBlueprint([]ForwardAuthProvider{{DisplayName: "Test"}})
 	if err != nil {
 		t.Fatalf("GenerateOutpostBlueprint failed: %v", err)

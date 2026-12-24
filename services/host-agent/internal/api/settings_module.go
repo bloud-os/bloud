@@ -112,8 +112,6 @@ func systemAppsNotReady(appStore store.AppStoreInterface, cat catalog.CacheInter
 	return notReady
 }
 
-// ---- Setup ----
-
 // SetupStatusHandler returns whether initial setup is required.
 func (m *settingsModule) SetupStatusHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

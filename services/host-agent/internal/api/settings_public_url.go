@@ -110,8 +110,6 @@ func (m *settingsModule) SetPublicURL(raw string) (string, error) {
 	return public.Origin(), nil
 }
 
-// ---- Setup Wizard ----
-
 // requestScheme reports the scheme the client reached this request over.
 //
 // TLS on the socket is definitive. Behind a TLS-terminating proxy the socket

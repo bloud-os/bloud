@@ -38,7 +38,6 @@ func TestOpen_ExistingFile(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "config.xml")
 
-	// Create initial file
 	initial := `<?xml version="1.0" encoding="UTF-8"?>
 <Config>
   <ExistingKey>ExistingValue</ExistingKey>
@@ -77,7 +76,6 @@ func TestSetElement_CreateAndUpdate(t *testing.T) {
 		t.Fatalf("Open() error = %v", err)
 	}
 
-	// Create new element
 	cfg.SetElement("NewKey", "NewValue")
 	if got := cfg.GetElement("NewKey"); got != "NewValue" {
 		t.Errorf("GetElement() after create = %q, want %q", got, "NewValue")
@@ -147,7 +145,6 @@ func TestSetStringArray_ReplacesExisting(t *testing.T) {
 	tmpDir := t.TempDir()
 	path := filepath.Join(tmpDir, "config.xml")
 
-	// Create file with existing array
 	initial := `<?xml version="1.0" encoding="UTF-8"?>
 <Config>
   <KnownProxies>

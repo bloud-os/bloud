@@ -260,8 +260,6 @@ func (m *homeModuleSimple) SetLayoutHandler() http.HandlerFunc {
 	}
 }
 
-// ---- Shared types ----
-
 type appWithPosition struct {
 	*store.InstalledApp
 	SSOLaunchPath string `json:"sso_launch_path,omitempty"`

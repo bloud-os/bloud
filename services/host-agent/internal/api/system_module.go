@@ -68,8 +68,6 @@ func NewSystemModule(
 	}
 }
 
-// ---- Health ----
-
 // SetHealthCheck wires the system health check behind the health endpoint, so
 // the HTTP answer and Server.CheckSystemHealth come from one implementation.
 func (m *systemModule) SetHealthCheck(check func() error) {
@@ -122,8 +120,6 @@ func (m *systemModule) HealthHandler() http.HandlerFunc {
 		respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 	}
 }
-
-// ---- System Status ----
 
 // DiagnosticsHandler answers the container DNS diagnostic: whether the
 // configured public host resolves inside a managed container the way it does
@@ -204,8 +200,6 @@ func (m *systemModule) SetStoragePaths(dataDir, imageStore string) {
 	m.imageStoreDir = imageStore
 }
 
-// ---- Storage ----
-
 func (m *systemModule) StorageHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		storage, err := system.GetStorageStats(m.dataDir, m.imageStoreDir)
@@ -217,8 +211,6 @@ func (m *systemModule) StorageHandler() http.HandlerFunc {
 		respondJSON(w, http.StatusOK, storage)
 	}
 }
-
-// ---- Router ----
 
 // NewSystemRouter mounts all system routes on one router. It is the unit-test
 // mount: the production router registers /health publicly and the other three

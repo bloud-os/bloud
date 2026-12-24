@@ -67,7 +67,6 @@ func main() {
 	cmd := os.Args[1]
 	args := os.Args[2:]
 
-	// Handle setup command before any other checks
 	if cmd == "setup" {
 		os.Exit(cmdSetup())
 	}

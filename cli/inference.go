@@ -196,7 +196,6 @@ func detectAffectedApps(changedFiles []string, manifest *validationManifest) []s
 }
 
 func getChangedFiles(root string, since string) ([]string, error) {
-	// Get both staged and unstaged changes
 	var args []string
 	if since != "" {
 		args = []string{"diff", "--name-only", since}

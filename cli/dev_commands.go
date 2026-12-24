@@ -69,7 +69,6 @@ func cmdStatus() int {
 
 	host := bk.Host()
 
-	// Check if VM is running
 	if host.Ready() {
 		fmt.Printf("  VM status: %sRunning%s\n", colorGreen, colorReset)
 	} else {
@@ -79,7 +78,6 @@ func cmdStatus() int {
 		return 0
 	}
 
-	// Check host-agent
 	res, err := host.Executor().Run(context.Background(), executor.RunSpec{
 		Command: `curl -sf http://localhost:3000/api/health 2>/dev/null && echo ok || echo down`,
 	})

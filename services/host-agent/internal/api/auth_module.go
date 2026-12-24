@@ -17,11 +17,9 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 )
 
-// ---------------------------------------------------------------------------
 // Shared auth primitives: cookie names, the thread-safe AuthConfig reference,
 // and request-derivation helpers. This is the auth module's shared half, read
 // by the Server and the settings module too, not just authModule below.
-// ---------------------------------------------------------------------------
 const (
 	sessionCookieName = "bloud_session"
 	stateCookieName   = "bloud_oauth_state"
@@ -293,8 +291,6 @@ func NewAuthModule(
 func (m *authModule) cookieSecure() bool {
 	return hostSetServesHTTPS(m.hosts)
 }
-
-// ---- Login ----
 
 // getAuthConfig returns the current auth config, or nil if not initialized.
 func (m *authModule) getAuthConfig() *AuthConfig {

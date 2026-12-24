@@ -111,8 +111,6 @@ func buildAuthorizeURL(baseURL, authPath, clientID, redirectURI, state, challeng
 	return authURL.String(), nil
 }
 
-// ---- Callback ----
-
 func (m *authModule) CallbackHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg := m.getAuthConfig()
@@ -277,5 +275,3 @@ func (m *authModule) createCallbackSession(w http.ResponseWriter, username strin
 func (m *authModule) issueSessionCookie(w http.ResponseWriter, session *store.Session) {
 	http.SetCookie(w, sessionCookie(session.ID, session.ExpiresAt, m.cookieSecure()))
 }
-
-// ---- Logout ----
