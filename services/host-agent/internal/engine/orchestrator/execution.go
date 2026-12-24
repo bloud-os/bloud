@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"time"
@@ -74,7 +75,7 @@ func (o *Orchestrator) runConfigurator(ctx context.Context, id string) bool {
 // makes every pass report a change. That is watched and surfaced, never
 // suppressed. See resync_watchdog.go.
 func (o *Orchestrator) runResync(ctx context.Context, id string) bool {
-	cfg := o.registry.Get(id)
+	cfg := o.getConfigurator(id)
 	if cfg == nil {
 		return false
 	}
@@ -144,7 +145,7 @@ func (o *Orchestrator) runResyncPreStart(ctx context.Context, id, appID string, 
 	// PreStart is app-supplied code on the periodic path now, so it gets the
 	// same ceiling PostStart has always had. Without one, a wedged podman exec
 	// or a black-holed app API stalls the whole intent queue.
-	prestart, err := o.callPreStart(ctx, cfg, state)
+	prestart, err := o.callPreStart(ctx, id, cfg, state)
 	if err != nil {
 		err = o.annotateUpstreamFailure(appID, err)
 		o.logger.Warn("resync: PreStart failed", "app", id, "error", err)
@@ -210,7 +211,7 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 // complete.
 func (o *Orchestrator) runResyncPostStart(ctx context.Context, id, appID string, cfg configurator.NodeLifecycle, state *configurator.AppState) {
 	o.logger.Info("resync: running PostStart", "app", id)
-	if err := o.runPostStart(ctx, cfg, state); err != nil {
+	if err := o.runPostStart(ctx, id, cfg, state); err != nil {
 		err = o.annotateUpstreamFailure(appID, err)
 		o.logger.Warn("resync: PostStart failed", "app", id, "error", err)
 		o.ensureOpDrive(appID, id)
@@ -240,20 +241,58 @@ func (o *Orchestrator) appPhaseCtx(ctx context.Context) (context.Context, contex
 	return context.WithTimeout(ctx, budget)
 }
 
+// guardAppCall invokes app-supplied code at the orchestrator boundary. A panic
+// becomes an ordinary error so one broken configurator cannot kill the
+// single-writer goroutine and drop every queued intent.
+func (o *Orchestrator) guardAppCall(app, phase string, fn func() error) (err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			o.logger.Error("app configurator panicked",
+				"app", app,
+				"phase", phase,
+				"panic", r,
+				"stack", string(debug.Stack()))
+			err = fmt.Errorf("%s failed for app %q: panic: %v", phase, app, r)
+		}
+	}()
+	return fn()
+}
+
+// getConfigurator resolves a configurator through the guard because the lazy
+// factory is app-supplied code. A panic is logged and treated like a failed
+// factory, which returns nil.
+func (o *Orchestrator) getConfigurator(app string) configurator.NodeLifecycle {
+	var cfg configurator.NodeLifecycle
+	if err := o.guardAppCall(app, "registry.Get", func() error {
+		cfg = o.registry.Get(app)
+		return nil
+	}); err != nil {
+		return nil
+	}
+	return cfg
+}
+
 // callPreStart invokes a configurator's PreStart under the framework's
 // per-phase budget.
-func (o *Orchestrator) callPreStart(ctx context.Context, cfg configurator.NodeLifecycle, state *configurator.AppState) (configurator.PreStartResult, error) {
+func (o *Orchestrator) callPreStart(ctx context.Context, id string, cfg configurator.NodeLifecycle, state *configurator.AppState) (prestart configurator.PreStartResult, err error) {
 	pctx, cancel := o.appPhaseCtx(ctx)
 	defer cancel()
-	return cfg.PreStart(pctx, state)
+	err = o.guardAppCall(id, "PreStart", func() error {
+		var callErr error
+		prestart, callErr = cfg.PreStart(pctx, state)
+		return callErr
+	})
+	return prestart, err
 }
 
 // runPostStart invokes a configurator's PostStart under the framework's
 // per-phase budget.
-func (o *Orchestrator) runPostStart(ctx context.Context, cfg configurator.NodeLifecycle, state *configurator.AppState) error {
+func (o *Orchestrator) runPostStart(ctx context.Context, id string, cfg configurator.NodeLifecycle, state *configurator.AppState) error {
 	bctx, cancel := o.appPhaseCtx(ctx)
 	defer cancel()
-	return cfg.PostStart(bctx, state)
+	return o.guardAppCall(id, "PostStart", func() error {
+		return cfg.PostStart(bctx, state)
+	})
 }
 
 // ensureContainerFromDef ensures a container exists and is running from a ContainerDef,
@@ -496,7 +535,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 	}
 
 	def, appCatalogID := o.containerDefForNode(id)
-	cfg := o.registry.Get(id)
+	cfg := o.getConfigurator(id)
 
 	if cfg == nil && def == nil {
 		o.logger.Info("no configurator registered, will mark RUNNING after route generation", "app", id)
@@ -563,7 +602,7 @@ func (o *Orchestrator) runPreStartPhase(ctx context.Context, id, owner string, c
 	o.logger.Info("lifecycle phase: PreStart", "app", id)
 	o.recordOpPhase(owner, id, store.OpPhasePrestart)
 	_ = o.graph.SetActualStatus(id, graph.StatusPreStartConfig, "")
-	prestart, err := o.callPreStart(ctx, cfg, state)
+	prestart, err := o.callPreStart(ctx, id, cfg, state)
 	if err != nil {
 		o.failNode(id, owner, store.OpPhasePrestart, err, "PreStart failed")
 		return configurator.PreStartResult{}, false
@@ -626,7 +665,7 @@ func (o *Orchestrator) runPostStartPhase(ctx context.Context, id, owner string, 
 	o.logger.Info("lifecycle phase: PostStart", "app", id)
 	o.recordOpPhase(owner, id, store.OpPhasePoststart)
 	_ = o.graph.SetActualStatus(id, graph.StatusPostStartConfig, "")
-	if err := o.runPostStart(ctx, cfg, state); err != nil {
+	if err := o.runPostStart(ctx, id, cfg, state); err != nil {
 		if ctx.Err() != nil {
 			o.logger.Info("PostStart interrupted by shutdown; leaving status for re-converge", "app", id, "error", err)
 			o.recordOpFail(owner, id, store.OpPhasePoststart, opCause(id, owner, fmt.Errorf("interrupted by shutdown: %w", err)))
