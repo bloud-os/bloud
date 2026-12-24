@@ -42,19 +42,10 @@ describeApp('forgejo', (app) => {
       // Complete the Authentik login on the issuer origin. The flow hops
       // through /if/flow/... steps that re-render after document load, so
       // poll for the form within a deadline instead of checking once.
-      const loginPage = new LoginPage(forgejo);
-      const deadline = Date.now() + 240_000;
-      for (;;) {
-        if (onForgejoPage(forgejo)) break;
-        if (Date.now() > deadline) break;
-
-        if (await loginPage.isVisible()) {
-          await loginPage.login();
-          continue;
-        }
-
-        await forgejo.waitForTimeout(500);
-      }
+      await new LoginPage(forgejo).completeSignIn(
+        () => onForgejoPage(forgejo),
+        240_000,
+      );
 
       await expect(forgejo).toHaveURL(appUrlPattern('forgejo'), { timeout: 120_000 });
 

@@ -34,11 +34,7 @@ describeApp('affine', (app) => {
       // context has no session, so it must settle on the Authentik login
       // form.
       await affine.waitForURL(/sso\.localhost/, { timeout: 60_000 });
-      const loginPage = new LoginPage(affine);
-      await loginPage.usernameField.waitFor({
-        state: 'visible',
-        timeout: 30_000,
-      });
+      await new LoginPage(affine).waitForPrompt();
     } finally {
       await context.close();
     }
@@ -60,20 +56,11 @@ describeApp('affine', (app) => {
       // hop through /if/flow/... steps that re-render after document
       // load, so poll for the form within a deadline instead of checking
       // once.
-      const loginPage = new LoginPage(affine);
       const signedInRoot = new RegExp('^' + escapeRegExp(AFFINE_URL) + '/?$');
-      const deadline = Date.now() + 240_000;
-      for (;;) {
-        if (signedInRoot.test(affine.url())) break;
-        if (Date.now() > deadline) break;
-
-        if (await loginPage.isVisible()) {
-          await loginPage.login();
-          continue;
-        }
-
-        await affine.waitForTimeout(500);
-      }
+      await new LoginPage(affine).completeSignIn(
+        () => signedInRoot.test(affine.url()),
+        240_000,
+      );
 
       // AFFiNE exchanges the code at /oauth/callback, creates the app
       // account on first login (matched by email), and redirects back to

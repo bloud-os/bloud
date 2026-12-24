@@ -58,19 +58,10 @@ describeApp('vaultwarden', (app) => {
       // hops through /if/flow/... steps that re-render after document load, so
       // poll within a deadline instead of checking once. A first sign-in lands
       // on the master password page; a returning one on the lock screen.
-      const loginPage = new LoginPage(vault);
-      const deadline = Date.now() + 240_000;
-      for (;;) {
-        if (/#\/(set-initial-password|lock|setup-extension|vault)/.test(vault.url())) break;
-        if (Date.now() > deadline) break;
-
-        if (await loginPage.isVisible()) {
-          await loginPage.login();
-          continue;
-        }
-
-        await vault.waitForTimeout(500);
-      }
+      await new LoginPage(vault).completeSignIn(
+        () => /#\/(set-initial-password|lock|setup-extension|vault)/.test(vault.url()),
+        240_000,
+      );
 
       // SSO created the account and handed the browser back to the app. Because
       // SSO never replaces the master password, a first sign-in asks the user to

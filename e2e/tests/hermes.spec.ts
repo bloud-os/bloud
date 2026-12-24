@@ -35,10 +35,7 @@ describeApp('hermes', (app) => {
       // shared Authentik flow on the loopback issuer origin instead of
       // serving the app.
       await hermes.goto(`${HERMES_ORIGIN}/`);
-      await new LoginPage(hermes).usernameField.waitFor({
-        state: 'visible',
-        timeout: 60_000,
-      });
+      await new LoginPage(hermes).waitForPrompt(60_000);
     } finally {
       await ctx.close();
     }
@@ -57,18 +54,10 @@ describeApp('hermes', (app) => {
       // Complete the Authentik login on the issuer origin. The flow hops
       // through steps that re-render after document load, so poll within a
       // deadline rather than checking once.
-      const loginPage = new LoginPage(hermes);
-      const deadline = Date.now() + 240_000;
-      for (;;) {
+      await new LoginPage(hermes).completeSignIn(() => {
         const url = hermes.url();
-        if (url.startsWith(HERMES_ORIGIN) && !url.includes('/login') && !url.includes('/auth/')) break;
-        if (Date.now() > deadline) break;
-        if (await loginPage.isVisible()) {
-          await loginPage.login();
-          continue;
-        }
-        await hermes.waitForTimeout(500);
-      }
+        return url.startsWith(HERMES_ORIGIN) && !url.includes('/login') && !url.includes('/auth/');
+      }, 240_000);
 
       // Back on the app origin, off the sign-in route.
       await expect(hermes).toHaveURL(appUrlPattern('hermes'), {

@@ -19,5 +19,17 @@ export const test = base.extend<BloudFixtures>({
   },
 });
 
+/**
+ * Remove every external-app launcher the instance holds.
+ *
+ * Launchers are instance state and a suite runs against a shared instance:
+ * clearing before and after a spec keeps a test's tile off the home grid.
+ */
+export async function clearLaunchers(): Promise<void> {
+  for (const launcher of await api.listLaunchers()) {
+    await api.removeLauncher(launcher.id);
+  }
+}
+
 export { expect };
 export type { Page };

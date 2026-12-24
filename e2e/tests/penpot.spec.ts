@@ -35,8 +35,7 @@ describeApp('penpot', (app) => {
       // Penpot sends the browser to its configured issuer, where this context
       // has no session, so the round trip must settle on the login form.
       await penpot.waitForURL(/sso\.localhost/, { timeout: 60_000 });
-      const loginPage = new LoginPage(penpot);
-      await loginPage.usernameField.waitFor({ state: 'visible', timeout: 30_000 });
+      await new LoginPage(penpot).waitForPrompt();
     } finally {
       await context.close();
     }
@@ -55,7 +54,6 @@ describeApp('penpot', (app) => {
       // Penpot's callback is server-side (/api/auth/oidc/callback), and the
       // Authentik flow can stop on a prompt step that re-renders after load, so
       // poll for the form within a deadline rather than checking once.
-      const loginPage = new LoginPage(penpot);
       // Penpot 2.20 routes by query string: the `screen` param carries the
       // route name, and the login screen is `?screen=auth-login`. Back in
       // Penpot means a screen that is not the login screen.
@@ -80,18 +78,12 @@ describeApp('penpot', (app) => {
         }
       });
 
-      const deadline = Date.now() + 150_000;
-      for (;;) {
-        if (backInPenpot.test(penpot.url())) break;
-        if (Date.now() > deadline) break;
-        if (await loginPage.isVisible()) {
-          await loginPage.login();
-          continue;
-        }
-        await penpot.waitForTimeout(500);
-      }
+      const signedIn = await new LoginPage(penpot).completeSignIn(
+        () => backInPenpot.test(penpot.url()),
+        150_000,
+      );
 
-      if (!backInPenpot.test(penpot.url())) {
+      if (!signedIn) {
         const seen = (await penpot.locator('body').innerText().catch(() => ''))
           .replace(/\s+/g, ' ')
           .trim()

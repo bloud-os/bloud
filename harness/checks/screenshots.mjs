@@ -42,22 +42,6 @@ const SCREENS = [
 ];
 
 /**
- * An app with no icon answers 404 on purpose, and the dashboard draws a letter
- * avatar in its place. A picture set wants to show that app; it is not a screen
- * that broke.
- */
-const MISSING_ICON = /\/api\/apps\/([^/]+)\/icon$/;
-
-/** The widths to capture, with `BLOUD_SHOT_WIDTHS` as the override. */
-function widthList() {
-  const named = (process.env.BLOUD_SHOT_WIDTHS ?? '')
-    .split(',')
-    .map((width) => Number.parseInt(width.trim(), 10))
-    .filter((width) => Number.isFinite(width) && width >= 240 && width <= 4096);
-  return named.length > 0 ? named : WIDTHS;
-}
-
-/**
  * The screens to capture, in the order the caller named them.
  *
  * An unknown name is reported rather than dropped: a sweep that quietly skips the
@@ -94,7 +78,7 @@ export default async function ({ check, session, newPage, note, target, targetGi
     return;
   }
 
-  const widths = widthList();
+  const widths = harness.parseShotWidths(WIDTHS);
   const outDir = process.env.BLOUD_HARNESS_OUT ?? '.bloud/screenshots';
   note(`${picked.length} screen(s) x ${widths.length} width(s) into ${outDir}`);
 
@@ -139,9 +123,9 @@ export default async function ({ check, session, newPage, note, target, targetGi
             authNoise += 1;
             return true;
           }
-          const app = MISSING_ICON.exec(problem.url ?? '');
+          const app = harness.missingIconApp(problem);
           if (!app) return false;
-          iconless.add(app[1]);
+          iconless.add(app);
           return true;
         });
         check.ok(problems.length === 0, `${label} recorded no problems`, describe(problems));

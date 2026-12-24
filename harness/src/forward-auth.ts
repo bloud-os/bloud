@@ -48,10 +48,6 @@ export interface ForwardAuthSignIn {
   appShell: string;
 }
 
-/** Build a RegExp matching a literal origin string. */
-function originPattern(origin: string): RegExp {
-  return new RegExp(escapeRegExp(origin));
-}
 
 /**
  * True once the current navigation has landed the popup on the IdP's flow with
@@ -152,7 +148,7 @@ export async function signInThroughForwardAuth(
   options: ForwardAuthSignIn,
 ): Promise<void> {
   const loginPage = new LoginPage(popup);
-  const origin = originPattern(options.origin);
+  const origin = new RegExp(escapeRegExp(options.origin));
   const shell = popup.locator(options.appShell).first();
   const passwordField = popup.locator('input[type="password"]:visible').first();
 
@@ -162,10 +158,9 @@ export async function signInThroughForwardAuth(
   // shortcut can fire mid-redirect while the prompt is still due. The
   // only unambiguous signals are the app's own UI rendering and the
   // app's own login form appearing, and the loop exits on either.
-  const deadline = Date.now() + 180_000;
-  for (;;) {
+  await loginPage.completeSignIn(async () => {
     // Done: the app's own UI rendered at last.
-    if (await shell.isVisible().catch(() => false)) break;
+    if (await shell.isVisible().catch(() => false)) return true;
 
     // The app answered with its own login form instead. Under Bloud's
     // provisioning this must never happen, so stop waiting and let the
@@ -174,18 +169,8 @@ export async function signInThroughForwardAuth(
     // forward-auth start page shares the app origin.
     const url = popup.url();
     const servedByApp = origin.test(url) && !url.includes('outpost.goauthentik.io');
-    if (servedByApp && (await passwordField.isVisible().catch(() => false)))
-      break;
-
-    if (Date.now() > deadline) break;
-
-    if (await loginPage.isVisible()) {
-      await loginPage.login();
-      continue;
-    }
-
-    await popup.waitForTimeout(500);
-  }
+    return servedByApp && (await passwordField.isVisible().catch(() => false));
+  }, 180_000);
 
   // (a) Forward-auth issued the session and the ingress stopped
   // redirecting: the popup now sits on the app's own origin.

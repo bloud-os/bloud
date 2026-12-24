@@ -25,16 +25,8 @@ const CLS_LIMIT = 0.1;
 /** A card must be at least this many times wider than it is tall. */
 const MIN_RATIO = 2;
 
-function widthList() {
-  const named = (process.env.BLOUD_SHOT_WIDTHS ?? '')
-    .split(',')
-    .map((w) => Number.parseInt(w.trim(), 10))
-    .filter((w) => Number.isFinite(w) && w >= 240);
-  return named.length > 0 ? named : WIDTHS;
-}
-
-export default async function ({ check, open, shot, note, session }) {
-  for (const width of widthList()) {
+export default async function ({ check, open, shot, note, session, harness }) {
+  for (const width of harness.parseShotWidths(WIDTHS, Infinity)) {
     await session.page.setViewportSize({ width, height: 900 });
     await open('catalog');
     await session.page.waitForTimeout(700);
@@ -77,10 +69,10 @@ export default async function ({ check, open, shot, note, session }) {
     await setTheme(session, 'light');
 
     // The frame must not move when the list gets shorter. This is the shift.
-    const before = await frame(session.page);
+    const before = (await measure(session.page)).frame;
     await session.page.locator('input[type="search"]').fill('affine');
     await session.page.waitForTimeout(400);
-    const after = await frame(session.page);
+    const after = (await measure(session.page)).frame;
     note(
       `        "affine": frame ${before.h}h @y${before.y} -> ${after.h}h @y${after.y}`,
     );
@@ -94,7 +86,7 @@ export default async function ({ check, open, shot, note, session }) {
     // The zero state now holds a frame that no longer shrinks to fit it.
     await session.page.locator('input[type="search"]').fill('zzzz');
     await session.page.waitForTimeout(400);
-    const empty = await frame(session.page);
+    const empty = (await measure(session.page)).frame;
     check.ok(
       empty.h === before.h,
       `${width}px: no results keeps the same frame`,
@@ -224,15 +216,6 @@ async function measure(page) {
       card: box(cards[0]),
       cols: cards.filter((c) => c.getBoundingClientRect().top === top).length,
     };
-  });
-}
-
-async function frame(page) {
-  return page.evaluate(() => {
-    const el = document.querySelector('dialog[open].modal');
-    if (!el) return { h: 0, y: 0 };
-    const r = el.getBoundingClientRect();
-    return { h: Math.round(r.height), y: Math.round(r.top) };
   });
 }
 

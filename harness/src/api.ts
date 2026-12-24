@@ -124,6 +124,13 @@ export interface ClientCredential {
   revokesSessions: boolean;
 }
 
+/** One revealed or rotated credential value, as the reveal endpoints return it. */
+export interface RevealedClientCredential {
+  secret: string;
+  value: string;
+  snippet: string;
+}
+
 /**
  * The client credentials an installed app publishes.
  *
@@ -221,6 +228,28 @@ export async function request(method = 'GET', path: string, body?: string): Prom
   return { method, path, status: resp.status, ok: resp.ok, body: await resp.text() };
 }
 
+/**
+ * Poll a read until it converges, or throw with the last value named.
+ *
+ * Settings writes answer at once and the orchestrator applies them on a pass,
+ * so each save has the same wait shape and the same need to name both values
+ * when it fails. The caller supplies only the comparison and the error text.
+ */
+async function waitForConvergence<T>(
+  read: () => Promise<T>,
+  converged: (live: T) => boolean,
+  timeoutMs: number,
+  failure: (live: T) => string,
+): Promise<T> {
+  const deadline = Date.now() + timeoutMs;
+  for (;;) {
+    const live = await read();
+    if (converged(live)) return live;
+    if (Date.now() >= deadline) throw new Error(failure(live));
+    await delay(500);
+  }
+}
+
 /** The address setting as the API reports it. */
 export interface PublicURLSettings {
   url: string;
@@ -246,15 +275,12 @@ export async function savePublicURLAndWait(url: string): Promise<PublicURLSettin
     '/api/settings/public-url',
     { method: 'PUT', body: JSON.stringify({ url }) },
   );
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    const live = await getPublicURL();
-    if (live.url === res.url) return live;
-    if (Date.now() >= deadline) {
-      throw new Error(`address never converged: wanted ${res.url}, still ${live.url}`);
-    }
-    await new Promise((r) => setTimeout(r, 500));
-  }
+  return waitForConvergence(
+    getPublicURL,
+    (live) => live.url === res.url,
+    30_000,
+    (live) => `address never converged: wanted ${res.url}, still ${live.url}`,
+  );
 }
 
 /** The time zone setting as the API reports it. An empty zone is a value: it
@@ -282,15 +308,12 @@ export async function saveTimezoneAndWait(zone: string): Promise<TimezoneSetting
     method: 'PUT',
     body: JSON.stringify({ zone }),
   });
-  const deadline = Date.now() + 60_000;
-  for (;;) {
-    const live = await getTimezone();
-    if (live.zone === res.zone) return live;
-    if (Date.now() >= deadline) {
-      throw new Error(`time zone never converged: wanted ${res.zone}, still ${live.zone}`);
-    }
-    await new Promise((r) => setTimeout(r, 500));
-  }
+  return waitForConvergence(
+    getTimezone,
+    (live) => live.zone === res.zone,
+    60_000,
+    (live) => `time zone never converged: wanted ${res.zone}, still ${live.zone}`,
+  );
 }
 
 export async function getAppStatus(name: string): Promise<string | null> {
@@ -373,14 +396,11 @@ export async function ensureInstalled(name: string): Promise<void> {
  * only a rotation produces one that can be shown again. A caller that needs the
  * value therefore has to ask before anything else has.
  */
-export interface ClientCredential {
-  secret: string;
-  value: string;
-  snippet: string;
-}
-
-export async function revealClientCredential(app: string, secret: string): Promise<ClientCredential> {
-  return fetchJSON<ClientCredential>(
+export async function revealClientCredential(
+  app: string,
+  secret: string,
+): Promise<RevealedClientCredential> {
+  return fetchJSON<RevealedClientCredential>(
     `/api/apps/${app}/client-credentials/${secret}/reveal`,
     { method: 'POST', body: '{}' },
   );
@@ -394,8 +414,11 @@ export async function revealClientCredential(app: string, secret: string): Promi
  * the recreate that installs whatever change the rotation implies. A caller should
  * reach for it only when the reveal is already spent.
  */
-export async function rotateClientCredential(app: string, secret: string): Promise<ClientCredential> {
-  return fetchJSON<ClientCredential>(
+export async function rotateClientCredential(
+  app: string,
+  secret: string,
+): Promise<RevealedClientCredential> {
+  return fetchJSON<RevealedClientCredential>(
     `/api/apps/${app}/client-credentials/${secret}/rotate`,
     { method: 'POST', body: '{}' },
   );
@@ -479,22 +502,17 @@ export async function setAICapability(
     { method: 'PUT', body: JSON.stringify({ model: '', ...body }) },
   );
 
-  const deadline = Date.now() + 30_000;
-  for (;;) {
-    const live = (await getAISettings()).capabilities[capability] ?? {};
+  return waitForConvergence(
+    async () => (await getAISettings()).capabilities[capability] ?? {},
     // A row with no model chosen comes back with the key absent, and the PUT
     // echoes the empty string. They are the same choice.
-    if ((live.endpointId ?? '') === accepted.endpointId && (live.model ?? '') === accepted.model) {
-      return live;
-    }
-    if (Date.now() >= deadline) {
-      throw new Error(
-        `the ${capability} capability never converged: wanted ${accepted.endpointId || 'unset'}, ` +
-          `still ${live.endpointId || 'unset'}`,
-      );
-    }
-    await delay(500);
-  }
+    (live) =>
+      (live.endpointId ?? '') === accepted.endpointId && (live.model ?? '') === accepted.model,
+    30_000,
+    (live) =>
+      `the ${capability} capability never converged: wanted ${accepted.endpointId || 'unset'}, ` +
+      `still ${live.endpointId || 'unset'}`,
+  );
 }
 
 /**

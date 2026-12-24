@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import { test, expect, type Page } from '../lib/fixtures';
-import { addLauncher, listLaunchers, removeLauncher } from '@bloud/browser-harness';
+import { test, expect, clearLaunchers, type Page } from '../lib/fixtures';
+import { addLauncher, homeTile, listLaunchers } from '@bloud/browser-harness';
 
 /**
  * Where a tile ends up when it is dropped, and whether that survives a reload.
@@ -31,7 +31,7 @@ async function homeLayout(page: Page) {
 
 /** One tile by its name, and the drag pitch of the grid it sits in. */
 async function tileGeometry(page: Page, name: string) {
-  const tile = page.locator('.app-slot', { hasText: name }).first();
+  const tile = homeTile(page, name);
   await expect(tile).toBeVisible({ timeout: 15_000 });
   const box = await tile.boundingBox();
   if (!box) throw new Error(`no box for the ${name} tile`);
@@ -56,10 +56,6 @@ async function dragBy(page: Page, from: { x: number; y: number }, distance: numb
 }
 
 test.describe('home layout', () => {
-  async function clearLaunchers() {
-    for (const launcher of await listLaunchers()) await removeLauncher(launcher.id);
-  }
-
   test.beforeEach(clearLaunchers);
   test.afterEach(clearLaunchers);
 
@@ -156,7 +152,7 @@ test.describe('home layout', () => {
       .toBe(4);
     await page.waitForTimeout(400);
 
-    const tileA = page.locator('.app-slot', { hasText: 'Snap A' }).first();
+    const tileA = homeTile(page, 'Snap A');
     const boxAfterDrop = await tileA.boundingBox();
 
     // Stage a stale server position behind the open page: a save from elsewhere
@@ -172,7 +168,7 @@ test.describe('home layout', () => {
     // Force a snapshot: adding a launcher fires apps-changed, and the stream
     // re-sends the full home payload, which carries A at the stale column 0.
     await addLauncher({ name: 'Snap C', url });
-    await page.locator('.app-slot', { hasText: 'Snap C' }).first().waitFor({ timeout: 15_000 });
+    await homeTile(page, 'Snap C').waitFor({ timeout: 15_000 });
     await page.waitForTimeout(400);
 
     // The snapshot's only job here was membership: C joined, and A is still

@@ -25,13 +25,6 @@ export const options = { target: 'bloud', timeoutMs: 8 * 60_000, open: false };
 const SCREENS = ['dashboard', 'catalog', 'settings'];
 
 /**
- * An app with no icon answers 404 on purpose, and the dashboard draws a letter
- * avatar in its place. A review wants to hear which apps that is; it is not a
- * page that broke.
- */
-const MISSING_ICON = /\/api\/apps\/([^/]+)\/icon$/;
-
-/**
  * The Settings tabs, in the order the tab bar shows them, with the block each
  * one has to paint. The labels are what a person reads on screen.
  */
@@ -105,9 +98,9 @@ export default async function ({
         setAside.auth += 1;
         return true;
       }
-      const app = MISSING_ICON.exec(problem.url ?? '');
+      const app = harness.missingIconApp(problem);
       if (!app) return false;
-      setAside.icons.push(app[1]);
+      setAside.icons.push(app);
       return true;
     });
     if (setAside.auth > 0) note(`  set aside ${setAside.auth} sign-in round-trip problem(s)`);

@@ -100,6 +100,36 @@ export class LoginPage {
       .catch(() => false);
   }
 
+  /** Wait for the identity provider's prompt to render. */
+  async waitForPrompt(timeoutMs = 30_000): Promise<void> {
+    await this.usernameField.waitFor({ state: 'visible', timeout: timeoutMs });
+  }
+
+  /**
+   * Complete the prompt while a caller polls for the end of the flow.
+   *
+   * The flow hops through pages that re-render after document load, so
+   * checking once is unreliable. `done` names the end state; it is checked
+   * before the login form, so a completed flow does not sign in again.
+   * Returns true when `done` became true, false when the budget expired.
+   */
+  async completeSignIn(
+    done: () => boolean | Promise<boolean>,
+    timeoutMs: number,
+    intervalMs = 500,
+  ): Promise<boolean> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      if (await Promise.resolve(done()).catch(() => false)) return true;
+      if (Date.now() > deadline) return false;
+      if (await this.isVisible()) {
+        await this.login();
+        continue;
+      }
+      await this.page.waitForTimeout(intervalMs);
+    }
+  }
+
   async login(
     username = CREDENTIALS.username,
     password = CREDENTIALS.password,
