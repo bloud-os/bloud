@@ -4,7 +4,8 @@
  * instance), so the free-slot scan is unit-testable.
  */
 
-import type { GridNodeState } from './gridDiff';
+import type { GridElement } from '$lib/types';
+import type { GridDiff, GridNodeState } from './gridDiff';
 
 export interface GridSlot {
 	x: number;
@@ -46,4 +47,86 @@ export function firstFreeSlot(
 		}
 	}
 	throw new Error(`no ${width}-wide slot in a ${columns}-column grid`);
+}
+
+
+/** Where a new element goes, or `autoPosition` when GridStack picks the cell. */
+export type Placement = GridSlot | { autoPosition: true };
+
+/** Bottom row of the app and launcher block, so widgets start below it. */
+export function appBlockBottom(elements: GridElement[], occupied: GridNodeState[]): number {
+	const appIds = new Set(
+		elements
+			.filter((el) => el.type === 'app' || el.type === 'launcher')
+			.map((el) => el.id)
+	);
+	return occupied
+		.filter((node) => appIds.has(node.id))
+		.reduce((bottom, node) => Math.max(bottom, node.y + node.h), 0);
+}
+
+/** Place a new element: stored position, auto-position, or the widget block. */
+export function placementFor(
+	element: GridElement,
+	size: { w: number; h: number },
+	elements: GridElement[],
+	occupied: GridNodeState[],
+	columns: number
+): Placement {
+	if (element.x !== null && element.y !== null) {
+		return { x: element.x, y: element.y };
+	}
+	if (element.type === 'app' || element.type === 'launcher') return { autoPosition: true };
+	const slot = firstFreeSlot(occupied, size.w, size.h, appBlockBottom(elements, occupied), columns);
+	return { x: slot.x, y: slot.y };
+}
+
+/** Fit a stored position into the columns on screen. */
+export function fitToColumns(
+	element: GridElement,
+	columns: number
+): { x: number; y: number; w: number; h: number } {
+	const maxX = Math.max(0, columns - Math.min(element.w, columns));
+	return {
+		x: Math.min(Math.max(element.x ?? 0, 0), maxX),
+		y: element.y ?? 0,
+		w: Math.min(element.w, columns),
+		h: element.h
+	};
+}
+
+/** Dense reading-order layout for a narrow preview, never saved back. */
+export function previewElements(elements: GridElement[], columns: number): GridElement[] {
+	const readingOrder = (el: GridElement) => (el.y ?? Number.MAX_SAFE_INTEGER) * 1000 + (el.x ?? 0);
+	const placed: GridNodeState[] = [];
+	return [...elements]
+		.sort((a, b) => readingOrder(a) - readingOrder(b))
+		.map((element) => {
+			const w = Math.min(element.w, columns);
+			const slot = firstFreeSlot(placed, w, element.h, 0, columns);
+			placed.push({ id: element.id, x: slot.x, y: slot.y, w, h: element.h });
+			return { ...element, x: slot.x, y: slot.y, w };
+		});
+}
+
+/** Whether a diff is the first draw of a fully positioned stored layout. */
+export function isReplayingStoredLayout(diff: GridDiff, elements: GridElement[]): boolean {
+	if (diff.remove.length > 0 || diff.add.length !== elements.length) return false;
+	return elements.every((el) => el.x !== null && el.y !== null);
+}
+
+/** Turn the grid's current nodes into the layout payload the store saves. */
+export function persistableLayout(nodes: GridNodeState[], elements: GridElement[]): GridElement[] {
+	const storeMap = new Map(elements.map((e) => [e.id, e]));
+	return nodes.map((node) => {
+		const existing = storeMap.get(node.id);
+		return {
+			type: existing?.type ?? 'app',
+			id: node.id,
+			x: node.x,
+			y: node.y,
+			w: node.w,
+			h: node.h
+		} satisfies GridElement;
+	});
 }

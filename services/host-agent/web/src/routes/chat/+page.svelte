@@ -12,6 +12,7 @@
 	import ChatSessions from '$lib/components/ChatSessions.svelte';
 	import ChatTranscript from '$lib/components/ChatTranscript.svelte';
 	import Icon from '$lib/components/Icon.svelte';
+	import { messageOf } from '$lib/utils/error';
 	import McpConnectionPanel from '$lib/components/McpConnectionPanel.svelte';
 
 	// The transcript is the current session's messages. Sessions live on the
@@ -87,10 +88,10 @@
 	);
 
 	function errorMessage(e: unknown): string {
-		if (e && typeof e === 'object' && 'message' in e) {
-			return String((e as { message: string }).message);
-		}
-		return 'Something went wrong. Check that an AI provider is configured under Settings, then AI.';
+		return messageOf(
+			e,
+			'Something went wrong. Check that an AI provider is configured under Settings, then AI.'
+		);
 	}
 
 	async function refreshSessions() {

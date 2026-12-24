@@ -20,11 +20,11 @@ import {
 } from '$lib/clients/userClient';
 import type { ManagedUser } from '$lib/clients/userClient';
 import type { Role } from '$lib/types';
-import { settingsLoaded, settingsReadFailed, settingsReadStarted } from '../actions';
-import { dispatch, getState } from '../kernel';
+import { getState } from '../kernel';
 import { INSTANCE_KEY } from '../overlay';
 import { commandKey } from '../reducers/commands';
-import { messageOf, runCommand } from '../runner';
+import { runCommand } from '../runner';
+import { loadInto, readInto } from './read';
 import type { CommandResult } from '../runner';
 
 const READ_KEY = commandKey('read', 'settings:users');
@@ -39,23 +39,12 @@ const usersLoaded = (users: ManagedUser[]) => ({
 export function loadUsers(): Promise<CommandResult<ManagedUser[]>> {
 	return runCommand({
 		key: READ_KEY,
-		run: async () => {
-			dispatch(settingsReadStarted({ field: 'users' }));
-			try {
-				const users = await fetchUsers();
-				dispatch(settingsLoaded(usersLoaded(users)));
-				return users;
-			} catch (err) {
-				dispatch(settingsReadFailed({ field: 'users', error: messageOf(err) }));
-				throw err;
-			}
-		}
+		run: () => loadInto('users', fetchUsers, usersLoaded)
 	});
 }
 
 async function refreshUsers(): Promise<void> {
-	const users = await fetchUsers();
-	dispatch(settingsLoaded(usersLoaded(users)));
+	await readInto(fetchUsers, usersLoaded);
 }
 
 /** The confirmed list, or an empty one before the first read. */

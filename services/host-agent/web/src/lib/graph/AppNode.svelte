@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { Handle, Position } from '@xyflow/svelte';
 	import { statusColor } from '$lib/utils/statusColor';
-	import { phaseWord, isFailure, isWorking, showsPhase } from './phase';
+	import { phaseWord, isFailure, isWorking, nodeName, reasonText, resyncText, showsPhase } from './phase';
 
 	interface NodeData {
 		displayName: string;
@@ -37,16 +37,14 @@
 	// status panel to spell it out, so the card carries it, truncated, and the
 	// tooltip and accessible name carry it in full.
 	const label = $derived(
-		[
+		nodeName([
 			data.displayName,
 			shownPhase,
 			data.isSystem ? 'system app' : '',
 			isConnection ? 'public address' : '',
-			data.reason ? (waiting ? data.reason : `stopped: ${data.reason}`) : '',
-			resync > 0 ? `restarted ${resync} times from resync` : ''
-		]
-			.filter(Boolean)
-			.join(', ')
+			reasonText(data.reason),
+			resyncText(resync)
+		])
 	);
 </script>
 

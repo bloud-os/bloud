@@ -48,3 +48,20 @@ const SETTLED = new Set(['running', 'active', 'external', 'catalog']);
 export function showsPhase(phase: string): boolean {
 	return !SETTLED.has(phase);
 }
+
+
+/** Join the named parts of a node card for an accessible name. */
+export function nodeName(parts: Array<string | false | undefined>): string {
+	return parts.filter(Boolean).join(', ');
+}
+
+/** The engine reason as a sentence fragment, empty when there is none. */
+export function reasonText(reason: string | undefined): string {
+	if (!reason) return '';
+	return reason.startsWith('waiting on') ? reason : `stopped: ${reason}`;
+}
+
+/** The resync count phrase, empty when the node was not restarted. */
+export function resyncText(count: number): string {
+	return count > 0 ? `restarted ${count} times from resync` : '';
+}

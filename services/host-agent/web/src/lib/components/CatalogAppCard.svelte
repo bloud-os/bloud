@@ -5,7 +5,7 @@
 	import Icon from './Icon.svelte';
 	import type { CatalogApp } from '$lib/types';
 	import { getAppUrl } from '$lib/utils/appUrl';
-	import { formatSizeMB } from '$lib/utils/format';
+	import { formatAppName, formatSizeMB } from '$lib/utils/format';
 	import { catalogCardLabel, catalogCardState } from '$lib/utils/catalogCard';
 
 	interface Props {
@@ -35,9 +35,6 @@
 	// carries a consequence instead of being a colour.
 	let openUrl = $derived(browser ? getAppUrl(app.catalogId) : '');
 
-	function formatAppName(name: string): string {
-		return name.charAt(0).toUpperCase() + name.slice(1);
-	}
 </script>
 
 <article

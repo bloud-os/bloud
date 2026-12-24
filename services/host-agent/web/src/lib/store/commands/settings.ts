@@ -44,36 +44,14 @@ import {
 	type SetTimezoneResponse,
 	type TimezoneSettings
 } from '$lib/clients/settingsClient';
-import { settingsLoaded, settingsReadFailed, settingsReadStarted } from '../actions';
-import type { SettingsField, SettingsLoadedPayload } from '../reducers/settings';
-import { dispatch, getState } from '../kernel';
+import type { SettingsLoadedPayload } from '../reducers/settings';
+import { getState } from '../kernel';
 import { INSTANCE_KEY, pendingOverlay, project } from '../overlay';
 import type { AIWriteKind } from '../overlay';
 import { commandKey } from '../reducers/commands';
-import { messageOf, runCommand } from '../runner';
+import { runCommand } from '../runner';
+import { loadInto, readInto } from './read';
 import type { CommandResult } from '../runner';
-
-/** Read a setting and record it as confirmed. A quiet read on failure: no state. */
-async function readInto<T>(read: () => Promise<T>, loaded: (value: T) => SettingsLoadedPayload): Promise<T> {
-	const value = await read();
-	dispatch(settingsLoaded(loaded(value)));
-	return value;
-}
-
-/** Read a setting for a form: a failure is visible, and the last value is kept. */
-async function loadInto<T>(
-	field: SettingsField,
-	read: () => Promise<T>,
-	loaded: (value: T) => SettingsLoadedPayload
-): Promise<T> {
-	dispatch(settingsReadStarted({ field }));
-	try {
-		return await readInto(read, loaded);
-	} catch (err) {
-		dispatch(settingsReadFailed({ field, error: messageOf(err) }));
-		throw err;
-	}
-}
 
 const publicUrlLoaded = (res: { url: string }): SettingsLoadedPayload => ({
 	field: 'publicUrl',

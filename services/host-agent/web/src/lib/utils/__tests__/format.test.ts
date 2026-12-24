@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, it, expect } from 'vitest';
-import { clampPercent, formatBytes, formatPercent, formatSizeMB } from '../format';
+import { clampPercent, formatAppName, formatBytes, formatPercent, formatSizeMB } from '../format';
 
 describe('formatBytes', () => {
 	it('keeps whole bytes unitless of a decimal', () => {
@@ -63,5 +63,14 @@ describe('formatSizeMB', () => {
 	it('says nothing when the app declares no estimate', () => {
 		expect(formatSizeMB(undefined)).toBe('');
 		expect(formatSizeMB(0)).toBe('');
+	});
+});
+
+
+describe('formatAppName', () => {
+	it('capitalizes the first letter and keeps the rest', () => {
+		expect(formatAppName('jellyfin')).toBe('Jellyfin');
+		expect(formatAppName('aFFiNE')).toBe('AFFiNE');
+		expect(formatAppName('')).toBe('');
 	});
 });

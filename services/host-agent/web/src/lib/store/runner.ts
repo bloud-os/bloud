@@ -36,6 +36,7 @@ import {
 	commandSuperseded,
 	toastPushed
 } from './actions';
+import { messageOf } from '$lib/utils/error';
 import { overlayReady } from './overlay';
 import type { OptimisticPatch } from './overlay';
 import type { CommandKey, SettleKind } from './reducers/commands';
@@ -279,10 +280,3 @@ async function awaitConvergence(
 	return isCancelled() ? 'superseded' : 'unconfirmed';
 }
 
-export function messageOf(err: unknown): string {
-	if (err instanceof Error) return err.message;
-	if (typeof err === 'object' && err !== null && 'message' in err) {
-		return String((err as { message: unknown }).message);
-	}
-	return String(err);
-}

@@ -23,6 +23,7 @@
 import { fetchDeveloperGraph } from '$lib/clients/developerClient';
 import { dispatch } from '../kernel';
 import { graphFailed, graphLoaded } from '../actions';
+import { messageOf } from '$lib/utils/error';
 
 /** Half a second: fast enough to watch an install, slow enough to be cheap. */
 export const GRAPH_POLL_MS = 500;
@@ -72,7 +73,7 @@ async function tick(): Promise<void> {
 	try {
 		dispatch(graphLoaded(await fetchDeveloperGraph(), Date.now()));
 	} catch (err) {
-		dispatch(graphFailed(messageOf(err)));
+		dispatch(graphFailed(messageOf(err, 'Failed to load developer graph')));
 	} finally {
 		inflight = false;
 	}
@@ -89,8 +90,3 @@ function schedule(): void {
 	timer = setTimeout(() => void tick(), GRAPH_POLL_MS);
 }
 
-function messageOf(err: unknown): string {
-	if (err instanceof Error && err.message) return err.message;
-	if (err && typeof err === 'object' && 'message' in err) return String((err as { message: unknown }).message);
-	return 'Failed to load developer graph';
-}
