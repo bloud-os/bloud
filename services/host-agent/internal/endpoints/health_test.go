@@ -130,8 +130,14 @@ func TestProbeCapabilityChecksEmbeddingsRoute(t *testing.T) {
 }
 
 func TestMarkSuspectDoesNotDowngradeFailure(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer upstream.Close()
+
 	r, _ := newReader(t)
-	require.NoError(t, r.Save(Endpoint{ID: "ep", Name: "One", BaseURL: "https://one.example.com/v1"}))
+	require.NoError(t, r.Save(Endpoint{ID: "ep", Name: "One", BaseURL: upstream.URL + "/v1"}))
 
 	require.NoError(t, r.SetHealth("ep", HealthFailed, "HTTP 500"))
 	require.NoError(t, r.MarkSuspect("ep", "consumer failed"))
@@ -172,4 +178,63 @@ func TestSetDiscoveryKeepsFailedCapabilityYetUnhealthy(t *testing.T) {
 	health, cause := r.Health("embed")
 	assert.Equal(t, HealthFailed, health, "a model list success must not clear a failed capability probe")
 	assert.Contains(t, cause, "500")
+}
+
+func TestSetDiscoveryProbesSelectedCapabilityBeforeHealthy(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/embeddings":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		}
+	}))
+	defer upstream.Close()
+
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "embed", Name: "Embedder", BaseURL: upstream.URL + "/v1"}))
+	require.NoError(t, r.SetSelection(ContractEmbeddings, Selection{EndpointID: "embed", Model: "m"}))
+	require.NoError(t, r.SetHealth("embed", HealthSuspect, "consumer failed"))
+
+	require.NoError(t, r.SetDiscovery("embed", []string{"m"}, ""))
+
+	health, cause := r.Health("embed")
+	assert.Equal(t, HealthFailed, health, "a model list success must probe selected capabilities")
+	assert.Contains(t, cause, "500")
+}
+
+func TestProbeSelectionsDoesNotRecordHealthyBeforeFinalProbe(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/embeddings":
+			close(started)
+			<-release
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		}
+	}))
+	defer upstream.Close()
+
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "embed", Name: "Embedder", BaseURL: upstream.URL + "/v1"}))
+	require.NoError(t, r.SetSelection(ContractEmbeddings, Selection{EndpointID: "embed", Model: "m"}))
+	require.NoError(t, r.SetHealth("embed", HealthFailed, "HTTP 500"))
+
+	result := make(chan string, 1)
+	go func() {
+		health, _ := r.ProbeSelections(context.Background(), "embed")
+		result <- health
+	}()
+
+	<-started
+	health, _ := r.Health("embed")
+	assert.NotEqual(t, HealthHealthy, health, "a multi-probe sequence must not settle on success before the last probe")
+
+	close(release)
+	assert.Equal(t, HealthFailed, <-result)
 }

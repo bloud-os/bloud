@@ -122,18 +122,11 @@ func (r *Reader) SetDiscovery(id string, models []string, errText string) error 
 		e.HealthError = e.ModelsError
 		return r.Save(e)
 	}
-	if e.Health == HealthFailed {
-		// Save the discovered list before probing, because each probe persists its
-		// own health result from a fresh read of the record.
-		if err := r.Save(e); err != nil {
-			return err
-		}
-		r.ProbeSelections(context.Background(), id)
-		return nil
+	if err := r.Save(e); err != nil {
+		return err
 	}
-	e.Health = HealthHealthy
-	e.HealthError = ""
-	return r.Save(e)
+	r.ProbeSelections(context.Background(), id)
+	return nil
 }
 
 // Health returns one endpoint's health signal and its cause, or empty strings
@@ -177,40 +170,38 @@ func (r *Reader) MarkSuspect(id, cause string) error {
 // cause. It distinguishes an HTTP status answer, a connection failure, and a
 // timeout so the operator sees which one happened.
 func (r *Reader) Probe(ctx context.Context, id string) (string, string) {
-	e, ok := r.Find(id)
-	if !ok {
-		return "", ""
-	}
-	ep, err := inference.ParseEndpoint(e.BaseURL)
-	if err != nil {
-		return r.recordProbeFailure(id, "invalid endpoint: "+err.Error())
-	}
-	return r.probeRequest(ctx, id, http.MethodGet, ep.ModelsURL(), nil, "")
+	health, cause := r.probeModelList(ctx, id)
+	return r.recordProbeResult(id, health, cause)
 }
 
 // ProbeSelections probes the endpoint model list and every capability whose
 // selection points at the endpoint. It stops at the first failure so a later
-// passing probe cannot clear an earlier failure.
+// passing probe cannot clear an earlier failure, and it records healthy only
+// after every probe passes.
 func (r *Reader) ProbeSelections(ctx context.Context, id string) (string, string) {
-	health, cause := r.Probe(ctx, id)
+	health, cause := r.probeModelList(ctx, id)
 	if health == HealthFailed {
+		return r.recordProbeFailure(id, cause)
+	}
+	if health != HealthHealthy {
 		return health, cause
 	}
 	sels, err := r.Selections()
 	if err != nil {
-		return health, cause
+		return r.recordProbeResult(id, health, cause)
 	}
 	for _, capability := range Capabilities {
 		sel, ok := sels[capability]
 		if !ok || sel.EndpointID != id {
 			continue
 		}
-		health, cause = r.ProbeCapability(ctx, id, capability, sel.Model)
+		health, cause = r.probeCapability(ctx, id, capability, sel.Model)
 		if health == HealthFailed {
-			return health, cause
+			return r.recordProbeFailure(id, cause)
 		}
 	}
-	return health, cause
+	_ = r.SetHealth(id, HealthHealthy, "")
+	return HealthHealthy, ""
 }
 
 // ProbeCapability probes the route one capability dials with its selected model,
@@ -218,8 +209,25 @@ func (r *Reader) ProbeSelections(ctx context.Context, id string) (string, string
 // failed. Capabilities without a cheap capability probe fall back to the
 // model-list probe.
 func (r *Reader) ProbeCapability(ctx context.Context, id, capability, model string) (string, string) {
+	health, cause := r.probeCapability(ctx, id, capability, model)
+	return r.recordProbeResult(id, health, cause)
+}
+
+func (r *Reader) probeModelList(ctx context.Context, id string) (string, string) {
+	e, ok := r.Find(id)
+	if !ok {
+		return "", ""
+	}
+	ep, err := inference.ParseEndpoint(e.BaseURL)
+	if err != nil {
+		return HealthFailed, "invalid endpoint: " + err.Error()
+	}
+	return r.probeRequest(ctx, id, http.MethodGet, ep.ModelsURL(), nil, "")
+}
+
+func (r *Reader) probeCapability(ctx context.Context, id, capability, model string) (string, string) {
 	if capability != ContractEmbeddings {
-		return r.Probe(ctx, id)
+		return r.probeModelList(ctx, id)
 	}
 	e, ok := r.Find(id)
 	if !ok {
@@ -227,7 +235,7 @@ func (r *Reader) ProbeCapability(ctx context.Context, id, capability, model stri
 	}
 	ep, err := inference.ParseEndpoint(e.BaseURL)
 	if err != nil {
-		return r.recordProbeFailure(id, "invalid endpoint: "+err.Error())
+		return HealthFailed, "invalid endpoint: " + err.Error()
 	}
 	payload := map[string]any{"input": "health check"}
 	if m := strings.TrimSpace(model); m != "" {
@@ -235,13 +243,13 @@ func (r *Reader) ProbeCapability(ctx context.Context, id, capability, model stri
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
-		return r.recordProbeFailure(id, "invalid probe request: "+err.Error())
+		return HealthFailed, "invalid probe request: " + err.Error()
 	}
 	return r.probeRequest(ctx, id, http.MethodPost, ep.String()+"/embeddings", body, "application/json")
 }
 
-// probeRequest performs one bounded health probe and records the resulting
-// signal. A nil body sends no request body.
+// probeRequest performs one bounded health probe without recording the result.
+// A multi-probe sequence records healthy only after its final probe passes.
 func (r *Reader) probeRequest(ctx context.Context, id, method, rawURL string, body []byte, contentType string) (string, string) {
 	probeCtx, cancel := context.WithTimeout(ctx, ProbeTimeout)
 	defer cancel()
@@ -251,7 +259,7 @@ func (r *Reader) probeRequest(ctx context.Context, id, method, rawURL string, bo
 	}
 	req, err := http.NewRequestWithContext(probeCtx, method, rawURL, reader)
 	if err != nil {
-		return r.recordProbeFailure(id, "connection failure: "+err.Error())
+		return HealthFailed, "connection failure: " + err.Error()
 	}
 	if contentType != "" {
 		req.Header.Set("Content-Type", contentType)
@@ -262,17 +270,26 @@ func (r *Reader) probeRequest(ctx context.Context, id, method, rawURL string, bo
 	}
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
-		return r.recordProbeFailure(id, probeErrorCause(probeCtx, err))
+		return HealthFailed, probeErrorCause(probeCtx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
-		return r.recordProbeFailure(id, probeErrorCause(probeCtx, err))
+		return HealthFailed, probeErrorCause(probeCtx, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return r.recordProbeFailure(id, fmt.Sprintf("HTTP %s", resp.Status))
+		return HealthFailed, fmt.Sprintf("HTTP %s", resp.Status)
 	}
-	_ = r.SetHealth(id, HealthHealthy, "")
 	return HealthHealthy, ""
+}
+
+func (r *Reader) recordProbeResult(id, health, cause string) (string, string) {
+	if health == HealthFailed {
+		return r.recordProbeFailure(id, cause)
+	}
+	if health == HealthHealthy {
+		_ = r.SetHealth(id, HealthHealthy, "")
+	}
+	return health, cause
 }
 
 func (r *Reader) recordProbeFailure(id, cause string) (string, string) {

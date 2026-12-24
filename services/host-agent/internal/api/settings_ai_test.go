@@ -266,8 +266,8 @@ func TestUpdateEndpointHandler_ANewAddressRedialsAndDropsTheOldList(t *testing.T
 
 	got := h.mustEndpoint(t, id)
 	assert.Equal(t, []string{"new-model"}, got.Models)
-	assert.Equal(t, 1, first.dialCount)
-	assert.Equal(t, 1, second.dialCount)
+	assert.Equal(t, 2, first.dialCount)
+	assert.Equal(t, 2, second.dialCount)
 }
 
 func TestUpdateEndpointHandler_ARenameDoesNotDial(t *testing.T) {
@@ -389,5 +389,5 @@ func TestDiscoverHandler_ReReadsEveryEndpoint(t *testing.T) {
 
 	w := h.do(t, http.MethodPost, "/settings/ai/discover", "")
 	require.Equal(t, http.StatusNoContent, w.Code)
-	assert.Equal(t, dials+1, upstream.dialCount)
+	assert.Equal(t, dials+2, upstream.dialCount)
 }

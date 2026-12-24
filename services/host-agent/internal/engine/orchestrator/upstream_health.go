@@ -18,7 +18,6 @@ import (
 type endpointUse struct {
 	endpoint     endpoints.Endpoint
 	capabilities []string
-	models       map[string]string
 }
 
 // upstreamEndpointsForApp returns the pool endpoints an app consumes through
@@ -48,20 +47,18 @@ func (o *Orchestrator) upstreamEndpointsForApp(appID string) []endpointUse {
 		if !namesSetting {
 			continue
 		}
-		endpoint, selection, ok := o.ai.Resolve(capability)
+		endpoint, _, ok := o.ai.Resolve(capability)
 		if !ok {
 			continue
 		}
 		if i, seen := byID[endpoint.ID]; seen {
 			uses[i].capabilities = append(uses[i].capabilities, capability)
-			uses[i].models[capability] = selection.Model
 			continue
 		}
 		byID[endpoint.ID] = len(uses)
 		uses = append(uses, endpointUse{
 			endpoint:     endpoint,
 			capabilities: []string{capability},
-			models:       map[string]string{capability: selection.Model},
 		})
 	}
 	return uses
@@ -93,24 +90,9 @@ func (o *Orchestrator) annotateUpstreamFailure(appID string, err error) error {
 			notes = append(notes, fmt.Sprintf("upstream %s endpoint %q (%s): %s", caps, name, use.endpoint.BaseURL, cause))
 			continue
 		}
-		health, cause := o.ai.Probe(context.Background(), use.endpoint.ID)
+		health, cause := o.ai.ProbeSelections(context.Background(), use.endpoint.ID)
 		if health == endpoints.HealthFailed {
 			notes = append(notes, fmt.Sprintf("upstream %s endpoint %q (%s): %s", caps, name, use.endpoint.BaseURL, cause))
-			continue
-		}
-		capabilityFailed := false
-		for _, capability := range use.capabilities {
-			if capability != endpoints.ContractEmbeddings {
-				continue
-			}
-			health, cause = o.ai.ProbeCapability(context.Background(), use.endpoint.ID, capability, use.models[capability])
-			if health == endpoints.HealthFailed {
-				notes = append(notes, fmt.Sprintf("upstream %s endpoint %q (%s): %s", caps, name, use.endpoint.BaseURL, cause))
-				capabilityFailed = true
-				break
-			}
-		}
-		if capabilityFailed {
 			continue
 		}
 		suspect := fmt.Sprintf("consumer %s failed: %s", appID, err.Error())
