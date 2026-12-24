@@ -91,15 +91,6 @@ func (s Scheme) DefaultPort() int {
 	return 80
 }
 
-// BuiltinSet returns the built-in hostnames as a set.
-func BuiltinSet() map[string]bool {
-	m := make(map[string]bool, len(BuiltinHosts))
-	for _, b := range BuiltinHosts {
-		m[b] = true
-	}
-	return m
-}
-
 // Normalize lowercases and trims a hostname, returning "" when invalid.
 func Normalize(h string) string {
 	h = strings.ToLower(strings.TrimSpace(h))
