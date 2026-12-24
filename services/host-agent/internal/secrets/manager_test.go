@@ -3,8 +3,10 @@
 package secrets
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -488,5 +490,105 @@ func TestAPITokenFileNameIsStable(t *testing.T) {
 	if APITokenFileName != "host-agent-api-token" {
 		t.Fatalf("APITokenFileName changed to %q: update cli/executor.DataDirs.APITokenPath "+
 			"and e2e/lib/api.ts, then this guard", APITokenFileName)
+	}
+}
+
+// A secrets file from a newer Bloud carries a version this build does not
+// understand. Loading it must fail rather than drop fields or overwrite the
+// file with an older schema.
+func TestManager_RefusesNewerVersion(t *testing.T) {
+	tmpDir := t.TempDir()
+	secretsPath := filepath.Join(tmpDir, "secrets.json")
+
+	newer := `{"version":2,"postgresPassword":"p"}`
+	if err := os.WriteFile(secretsPath, []byte(newer), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewManager(secretsPath)
+	err := m.Load()
+	if err == nil {
+		t.Fatal("expected an error loading a secrets file from a newer version")
+	}
+	for _, want := range []string{"2", "1", secretsPath} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
+	}
+	data, err := os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(data) != newer {
+		t.Errorf("loading a newer file modified it: %q", string(data))
+	}
+}
+
+const legacySecretsJSON = `{"postgresPassword":"p","authentikSecretKey":"a",` +
+	`"authentikBootstrapPassword":"b","authentikBootstrapToken":"c",` +
+	`"ldapOutpostToken":"d","ldapBindPassword":"e",` +
+	`"caldavServicePassword":"f","calendarServicePassword":"g",` +
+	`"ssoHostSecret":"h","apiToken":"i",` +
+	`"appSecrets":{"sonarr":{"adminPassword":"app-pass","published":{"apiKey":"key"}}}}`
+
+// A legacy file with no version loads unchanged.
+func TestManager_LegacyFileLoadsUnchanged(t *testing.T) {
+	tmpDir := t.TempDir()
+	secretsPath := filepath.Join(tmpDir, "secrets.json")
+	if err := os.WriteFile(secretsPath, []byte(legacySecretsJSON), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	m := NewManager(secretsPath)
+	if err := m.Load(); err != nil {
+		t.Fatalf("failed to load legacy file: %v", err)
+	}
+	if m.GetPostgresPassword() != "p" || m.GetAppSecret("sonarr", "adminPassword") != "app-pass" ||
+		m.GetAppSecret("sonarr", "apiKey") != "key" {
+		t.Error("loading the legacy file changed its secrets")
+	}
+	afterLoad, err := os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(afterLoad) != legacySecretsJSON {
+		t.Error("loading a complete legacy file rewrote it")
+	}
+}
+
+// The next write after loading a legacy file stamps version 1 and keeps every
+// secret.
+func TestManager_LegacyFileGainsVersionOnNextWrite(t *testing.T) {
+	tmpDir := t.TempDir()
+	secretsPath := filepath.Join(tmpDir, "secrets.json")
+	if err := os.WriteFile(secretsPath, []byte(legacySecretsJSON), 0600); err != nil {
+		t.Fatal(err)
+	}
+	m := NewManager(secretsPath)
+	if err := m.Load(); err != nil {
+		t.Fatalf("failed to load legacy file: %v", err)
+	}
+
+	if err := m.SetAppSecret("sonarr", "apiKey", "rotated"); err != nil {
+		t.Fatalf("failed to write after loading legacy file: %v", err)
+	}
+	data, err := os.ReadFile(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(data, &raw); err != nil {
+		t.Fatal(err)
+	}
+	if got, ok := raw["version"]; !ok || got != float64(1) {
+		t.Errorf("version after write = %v, want 1", got)
+	}
+
+	m2 := NewManager(secretsPath)
+	if err := m2.Load(); err != nil {
+		t.Fatalf("failed to load written file: %v", err)
+	}
+	if m2.GetPostgresPassword() != "p" || m2.GetAppSecret("sonarr", "apiKey") != "rotated" {
+		t.Error("secrets did not round-trip through the versioned file")
 	}
 }

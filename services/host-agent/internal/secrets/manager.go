@@ -22,8 +22,15 @@ type Manager struct {
 	mu      sync.RWMutex
 }
 
+// secretsVersion is the current secrets.json schema version. A file without a
+// version is version 1; a file with a newer version is refused on load.
+const secretsVersion = 1
+
 // Secrets contains all generated secrets for the deployment.
 type Secrets struct {
+	// Schema version of the secrets file.
+	Version int `json:"version"`
+
 	// PostgreSQL password for the shared apps database
 	PostgresPassword string `json:"postgresPassword"`
 
@@ -136,6 +143,13 @@ func (m *Manager) Load() error {
 	if err := json.Unmarshal(data, &secrets); err != nil {
 		return fmt.Errorf("parsing secrets file: %w", err)
 	}
+	if secrets.Version > secretsVersion {
+		return fmt.Errorf("secrets file %s has version %d, newer than supported version %d",
+			m.path, secrets.Version, secretsVersion)
+	}
+	if secrets.Version == 0 {
+		secrets.Version = secretsVersion
+	}
 
 	// Ensure AppSecrets map is initialized
 	if secrets.AppSecrets == nil {
@@ -196,7 +210,7 @@ func fillMissingSecrets(fields []secretField) bool {
 // generateAndSave generates all secrets and saves to file.
 // Secrets are cryptographically random and unique per deployment.
 func (m *Manager) generateAndSave() error {
-	s := &Secrets{AppSecrets: make(map[string]AppSecrets)}
+	s := &Secrets{Version: secretsVersion, AppSecrets: make(map[string]AppSecrets)}
 	for _, f := range secretTable(s) {
 		*f.field = generateSecret(f.length)
 	}
@@ -207,6 +221,8 @@ func (m *Manager) generateAndSave() error {
 
 // saveLocked persists secrets to file. Caller must hold the lock.
 func (m *Manager) saveLocked() error {
+	m.secrets.Version = secretsVersion
+
 	// Ensure directory exists
 	dir := filepath.Dir(m.path)
 	if err := os.MkdirAll(dir, 0700); err != nil {
