@@ -271,3 +271,33 @@ func TestDeriveAppsPicksUpANewApp(t *testing.T) {
 		t.Errorf("deriveApps[newapp].E2EProject = %q, want newapp", app.E2EProject)
 	}
 }
+
+// TestRealManifestAPISkipsRace pins that the race job is scoped to the two
+// packages it runs, so an API-only change does not pay its wall clock.
+func TestRealManifestAPISkipsRace(t *testing.T) {
+	manifest := realManifest(t)
+	triggers, _, _ := inferTriggers([]string{"services/host-agent/internal/api/apps_module.go"}, manifest)
+	if triggers["go-host-agent-race"] {
+		t.Errorf("API change triggered go-host-agent-race: %v", triggers)
+	}
+	for _, want := range []string{"go-host-agent", "go-lint-host-agent", "gofmt"} {
+		if !triggers[want] {
+			t.Errorf("API change missing %q: %v", want, triggers)
+		}
+	}
+}
+
+// TestRealManifestOrchestratorAndCatalogRunRace pins the two paths that keep
+// the race trigger, because those are the packages the race command tests.
+func TestRealManifestOrchestratorAndCatalogRunRace(t *testing.T) {
+	manifest := realManifest(t)
+	for _, file := range []string{
+		"services/host-agent/internal/engine/orchestrator/orchestrator.go",
+		"services/host-agent/internal/catalog/cache.go",
+	} {
+		triggers, _, _ := inferTriggers([]string{file}, manifest)
+		if !triggers["go-host-agent-race"] {
+			t.Errorf("%s did not trigger go-host-agent-race: %v", file, triggers)
+		}
+	}
+}

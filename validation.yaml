@@ -228,8 +228,14 @@ inference:
     # triggers the web checks and not the host-agent Go suite.
     - pattern: "services/host-agent/web/**"
       triggers: [web-unit, web-check-host-agent, web-lint, web-build]
-    - pattern: "services/host-agent/**"
+    # The race command tests only these two packages, so only a change to
+    # one of them triggers it.
+    - pattern: "services/host-agent/internal/engine/orchestrator/**"
       triggers: [go-host-agent, go-host-agent-race, go-lint-host-agent, gofmt]
+    - pattern: "services/host-agent/internal/catalog/**"
+      triggers: [go-host-agent, go-host-agent-race, go-lint-host-agent, gofmt]
+    - pattern: "services/host-agent/**"
+      triggers: [go-host-agent, go-lint-host-agent, gofmt]
     - pattern: "apps/**"
       triggers: [go-apps, go-lint-apps, gofmt]
       riskAreas: [app-install, embed]
