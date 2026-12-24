@@ -78,23 +78,26 @@ prefix: a plain-http instance must keep signing visitors in, and a browser drops
 ## Clients are adapters
 
 The surfaces that talk to the instance are clients of the same internal
-services: this HTTP API, the MCP endpoint, the chat tools, and the planned
-app shell handler. Each client calls an internal service. A client never
+services: this HTTP API, the MCP endpoint, the chat tools, and the app
+terminal handler. Each client calls an internal service. A client never
 calls a raw infrastructure client such as `podman.Client`, and it never
-reaches into another module's internals. The service owns the operation
-and its invariants: session caps, confirmations, and audit events.
+reaches into another module's internals. The service owns the operation.
+The module that presents it keeps its own guards: the terminal module
+enforces the session cap and records start and end events, and the MCP
+module enforces write confirmation and records tool calls.
 
-Two clients reach past a service today. The chat module holds a
-`podman.Client` for logs, and the image-size reader takes one for image
-sizes. Issue #42 models the shared exec and logs service and moves both
-onto it.
+Container logs and exec use one internal service,
+`internal/containersvc`. The chat log tool, the MCP log and exec tools,
+the app terminal handler, and the orchestrator health check call it. The
+image-size reader in the API router still takes a `podman.Client` for
+image sizes.
 
 A service is extracted when a second consumer appears, not before. Stores
 already serve state. Do not add a layer a change did not earn.
 
 The shared path does not flatten auth or presentation. Each client keeps
-its own credential model: this API sits on a session or on loopback and
-trusted nets, the MCP endpoint on a bearer, the app shell on a session
-plus the admin position. One path means one path for the operation, not
-one flat interface for every client.
+its own credential model: this API sits on a session or on an API token
+from a trusted position, the MCP endpoint on a bearer, and the app
+terminal handler on a session or token plus the admin position. One path
+means one path for the operation, not one flat interface for every client.
 
