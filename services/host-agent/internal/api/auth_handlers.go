@@ -47,11 +47,12 @@ func (m *authModule) GetCurrentUserHandler() http.HandlerFunc {
 			return
 		}
 
-		session, err := lookupValidSession(m.sessionStore, cookie.Value)
+		session, err := lookupValidSession(m.sessionStore, cookie.Value, m.logger)
 		if err != nil {
 			// An expired session or one with no role must not answer as a user:
 			// clear the cookie, so the browser stops presenting a session this
-			// endpoint has just refused.
+			// endpoint has just refused. A missing row already has no session
+			// to clear.
 			if errors.Is(err, errSessionExpired) {
 				http.SetCookie(w, clearSessionCookie(m.cookieSecure()))
 			}

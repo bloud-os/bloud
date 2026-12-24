@@ -672,9 +672,9 @@ func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Log
 				return
 			}
 
-			session, err := lookupValidSession(sessionStore, cookie.Value)
+			session, err := lookupValidSession(sessionStore, cookie.Value, logger)
 			if err != nil {
-				if errors.Is(err, errSessionExpired) {
+				if errors.Is(err, errSessionNotFound) || errors.Is(err, errSessionExpired) {
 					http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
 					respondError(w, http.StatusUnauthorized, "Session expired")
 					return

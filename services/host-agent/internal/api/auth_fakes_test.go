@@ -96,3 +96,8 @@ func (f *fakeSessionStore) Delete(sessionID string) error {
 	delete(f.sessions, sessionID)
 	return nil
 }
+
+func (f *fakeSessionStore) DeleteByUserID(string) error   { return nil }
+func (f *fakeSessionStore) DeleteByUsername(string) error { return nil }
+func (f *fakeSessionStore) Refresh(string) error          { return nil }
+func (f *fakeSessionStore) PurgeExpired() (int64, error)  { return 0, nil }

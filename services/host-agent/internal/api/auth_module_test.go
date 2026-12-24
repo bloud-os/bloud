@@ -3,6 +3,7 @@
 package api
 
 import (
+	"bytes"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -187,6 +188,47 @@ func TestAuthHTTP_GetCurrentUser_InvalidSession(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	assert.Empty(t, w.Result().Cookies(), "missing session must not clear the cookie")
+}
+
+func TestAuthHTTP_GetCurrentUser_ExpiredSessionClearsCookie(t *testing.T) {
+	cfg := &AuthConfig{}
+	mod, _, sessStore := newAuthModule(t, cfg)
+	created, err := sessStore.Create("user1", "alice", store.RoleMember)
+	require.NoError(t, err)
+	created.ExpiresAt = time.Now().Add(-time.Hour)
+	r := authHTTPTestRouter(mod)
+
+	req := httptest.NewRequest(http.MethodGet, "/auth/me", nil)
+	req.AddCookie(&http.Cookie{Name: "bloud_session", Value: created.ID})
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	cookies := w.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, sessionCookieName, cookies[0].Name)
+	assert.True(t, cookies[0].MaxAge < 0)
+}
+
+func TestAuthMiddleware_MissingSessionClearsCookie(t *testing.T) {
+	sessStore := newFakeSessionStore()
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	mw := authMiddlewareFn(sessStore, logger, nil, "", nil)
+	h := mw(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/test", nil)
+	req.AddCookie(&http.Cookie{Name: sessionCookieName, Value: "missing"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusUnauthorized, w.Code)
+	cookies := w.Result().Cookies()
+	require.Len(t, cookies, 1)
+	assert.Equal(t, sessionCookieName, cookies[0].Name)
+	assert.True(t, cookies[0].MaxAge < 0)
 }
 
 func TestAuthHTTP_Login_NoConfig(t *testing.T) {
@@ -1020,22 +1062,34 @@ func (s errorSessionStore) Create(userID, username string, role store.Role) (*st
 func (s errorSessionStore) Get(string) (*store.Session, error) { return nil, s.err }
 func (s errorSessionStore) Delete(string) error                { return nil }
 
+type deleteFailSessionStore struct {
+	*fakeSessionStore
+	err error
+}
+
+func (s deleteFailSessionStore) Delete(string) error { return s.err }
+
+func testLogger(buf *bytes.Buffer) *slog.Logger {
+	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelWarn}))
+}
+
 func TestLookupValidSession(t *testing.T) {
 	t.Run("valid session is returned", func(t *testing.T) {
 		fake := newFakeSessionStore()
 		created, err := fake.Create("u1", "alice", store.RoleMember)
 		require.NoError(t, err)
 
-		got, err := lookupValidSession(fake, created.ID)
+		got, err := lookupValidSession(fake, created.ID, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		require.NoError(t, err)
 		require.NotNil(t, got)
 		assert.Equal(t, created.ID, got.ID)
 	})
 
-	t.Run("missing session is expired", func(t *testing.T) {
-		got, err := lookupValidSession(newFakeSessionStore(), "missing")
+	t.Run("missing session is not found", func(t *testing.T) {
+		got, err := lookupValidSession(newFakeSessionStore(), "missing", slog.New(slog.NewTextHandler(io.Discard, nil)))
 		assert.Nil(t, got)
-		assert.ErrorIs(t, err, errSessionExpired)
+		assert.ErrorIs(t, err, errSessionNotFound)
+		assert.NotErrorIs(t, err, errSessionExpired)
 	})
 
 	t.Run("expired session is deleted", func(t *testing.T) {
@@ -1044,7 +1098,7 @@ func TestLookupValidSession(t *testing.T) {
 		require.NoError(t, err)
 		created.ExpiresAt = time.Now().Add(-time.Hour)
 
-		got, err := lookupValidSession(fake, created.ID)
+		got, err := lookupValidSession(fake, created.ID, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		assert.Nil(t, got)
 		assert.ErrorIs(t, err, errSessionExpired)
 		remaining, getErr := fake.Get(created.ID)
@@ -1057,7 +1111,7 @@ func TestLookupValidSession(t *testing.T) {
 		created, err := fake.Create("u1", "alice", "")
 		require.NoError(t, err)
 
-		got, err := lookupValidSession(fake, created.ID)
+		got, err := lookupValidSession(fake, created.ID, slog.New(slog.NewTextHandler(io.Discard, nil)))
 		assert.Nil(t, got)
 		assert.ErrorIs(t, err, errSessionExpired)
 		remaining, getErr := fake.Get(created.ID)
@@ -1065,9 +1119,23 @@ func TestLookupValidSession(t *testing.T) {
 		assert.Nil(t, remaining)
 	})
 
+	t.Run("delete failure is warned", func(t *testing.T) {
+		fake := newFakeSessionStore()
+		created, err := fake.Create("u1", "alice", store.RoleMember)
+		require.NoError(t, err)
+		created.ExpiresAt = time.Now().Add(-time.Hour)
+		var buf bytes.Buffer
+		store := deleteFailSessionStore{fakeSessionStore: fake, err: errors.New("disk full")}
+
+		got, err := lookupValidSession(store, created.ID, testLogger(&buf))
+		assert.Nil(t, got)
+		assert.ErrorIs(t, err, errSessionExpired)
+		assert.Contains(t, buf.String(), "failed to delete refused session")
+	})
+
 	t.Run("store error is returned", func(t *testing.T) {
 		boom := errors.New("store down")
-		got, err := lookupValidSession(errorSessionStore{err: boom}, "any")
+		got, err := lookupValidSession(errorSessionStore{err: boom}, "any", slog.New(slog.NewTextHandler(io.Discard, nil)))
 		assert.Nil(t, got)
 		assert.ErrorIs(t, err, boom)
 	})
