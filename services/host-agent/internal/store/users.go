@@ -36,14 +36,14 @@ func NewPreferencesStore(db *sql.DB) *PreferencesStore {
 	return &PreferencesStore{db: db}
 }
 
-// HasUsers checks if any users exist (fast - stops at first row)
+// HasUsers checks if any users exist (stops at the first row)
 func (s *PreferencesStore) HasUsers() (bool, error) {
-	var count int
-	err := s.db.QueryRow("SELECT COUNT(*) FROM user_preferences").Scan(&count)
+	var exists int
+	err := s.db.QueryRow("SELECT EXISTS(SELECT 1 FROM user_preferences)").Scan(&exists)
 	if err != nil {
 		return false, fmt.Errorf("failed to check users: %w", err)
 	}
-	return count > 0, nil
+	return exists != 0, nil
 }
 
 // EnsureUser creates a user preferences row if it doesn't already exist

@@ -262,7 +262,7 @@ func TestOperationStore_ConcurrentNodesOfOneAppDoNotContend(t *testing.T) {
 					errCh <- err
 					return
 				}
-				for _, phase := range []string{OpPhasePrestart, OpPhaseHealth, OpPhasePoststart} {
+				for _, phase := range []OperationPhase{OpPhasePrestart, OpPhaseHealth, OpPhasePoststart} {
 					if err := s.AdvancePhase("immich", node, phase); err != nil {
 						errCh <- err
 						return

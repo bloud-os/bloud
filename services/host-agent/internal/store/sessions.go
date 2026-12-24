@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -86,7 +87,7 @@ func (s *SessionStore) Get(sessionID string) (*Session, error) {
 		"SELECT user_id, username, role, created_at, expires_at FROM sessions WHERE id = ?",
 		sessionID,
 	).Scan(&userID, &username, &role, &createdAt, &expiresAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil // Session not found
 	}
 	if err != nil {
@@ -139,23 +140,20 @@ func (s *SessionStore) DeleteByUsername(username string) error {
 }
 
 func (s *SessionStore) Refresh(sessionID string) error {
-	// Get current session
-	session, err := s.Get(sessionID)
-	if err != nil {
-		return fmt.Errorf("failed to get session: %w", err)
-	}
-	if session == nil {
-		return fmt.Errorf("session not found")
-	}
-
-	// Update expiry
 	newExpiresAt := time.Now().Add(s.ttl)
-	_, err = s.db.Exec(
+	res, err := s.db.Exec(
 		"UPDATE sessions SET expires_at = ? WHERE id = ?",
 		formatSessionTime(newExpiresAt), sessionID,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to update session: %w", err)
+	}
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("failed to count refreshed sessions: %w", err)
+	}
+	if rows == 0 {
+		return fmt.Errorf("session not found")
 	}
 	return nil
 }

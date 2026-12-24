@@ -136,17 +136,6 @@ func ExternalSecretScope(id string) string {
 	return "external/" + id
 }
 
-// ExternalAppStoreInterface is the read/write surface for external apps.
-type ExternalAppStoreInterface interface {
-	GetAll() ([]*ExternalApp, error)
-	Get(id string) (*ExternalApp, error)
-	FindBySource(source string) (*ExternalApp, error)
-	FindAllBySource(source string) ([]*ExternalApp, error)
-	Upsert(app *ExternalApp) error
-	Delete(id string) error
-	SetOnChange(fn func(Change))
-}
-
 // ExternalAppStore manages the external_apps table.
 type ExternalAppStore struct {
 	db       *sql.DB
@@ -175,34 +164,19 @@ const externalAppColumns = "id, kind, source, name, url, icon, values_json, crea
 
 // GetAll returns every external app, ordered by name for a stable grid order.
 func (s *ExternalAppStore) GetAll() ([]*ExternalApp, error) {
-	rows, err := s.db.Query("SELECT " + externalAppColumns + " FROM external_apps ORDER BY name, id")
+	apps, err := s.queryApps("SELECT " + externalAppColumns + " FROM external_apps ORDER BY name, id")
 	if err != nil {
 		return nil, fmt.Errorf("query external apps: %w", err)
 	}
-	defer func() { _ = rows.Close() }()
-
-	apps := []*ExternalApp{}
-	for rows.Next() {
-		app, err := scanExternalApp(rows.Scan)
-		if err != nil {
-			return nil, err
-		}
-		apps = append(apps, app)
+	if apps == nil {
+		apps = []*ExternalApp{}
 	}
-	return apps, rows.Err()
+	return apps, nil
 }
 
 // Get returns one external app by id, or nil when it does not exist.
 func (s *ExternalAppStore) Get(id string) (*ExternalApp, error) {
-	row := s.db.QueryRow("SELECT "+externalAppColumns+" FROM external_apps WHERE id = ?", id)
-	app, err := scanExternalApp(row.Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return app, nil
+	return s.queryApp("SELECT "+externalAppColumns+" FROM external_apps WHERE id = ?", id)
 }
 
 // FindBySource returns the first external app whose source matches exactly.
@@ -213,15 +187,7 @@ func (s *ExternalAppStore) FindBySource(source string) (*ExternalApp, error) {
 	if source == "" {
 		return nil, nil
 	}
-	row := s.db.QueryRow("SELECT "+externalAppColumns+" FROM external_apps WHERE source = ? ORDER BY id", source)
-	app, err := scanExternalApp(row.Scan)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return app, nil
+	return s.queryApp("SELECT "+externalAppColumns+" FROM external_apps WHERE source = ? ORDER BY id", source)
 }
 
 // FindAllBySource returns every record carrying one exact source value.
@@ -235,21 +201,41 @@ func (s *ExternalAppStore) FindAllBySource(source string) ([]*ExternalApp, error
 	if source == "" {
 		return nil, nil
 	}
-	rows, err := s.db.Query("SELECT "+externalAppColumns+" FROM external_apps WHERE source = ? ORDER BY id", source)
+	return s.queryApps("SELECT "+externalAppColumns+" FROM external_apps WHERE source = ? ORDER BY id", source)
+}
+
+// queryApps runs a multi-row external app query through the shared scanner.
+func (s *ExternalAppStore) queryApps(query string, args ...any) ([]*ExternalApp, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
 
-	var out []*ExternalApp
+	var apps []*ExternalApp
 	for rows.Next() {
 		app, err := scanExternalApp(rows.Scan)
 		if err != nil {
 			return nil, err
 		}
-		out = append(out, app)
+		apps = append(apps, app)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return apps, nil
+}
+
+// queryApp runs a single-row external app lookup, returning nil when absent.
+func (s *ExternalAppStore) queryApp(query string, args ...any) (*ExternalApp, error) {
+	app, err := scanExternalApp(s.db.QueryRow(query, args...).Scan)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return app, nil
 }
 
 // Upsert inserts or replaces an external app row, preserving created_at on

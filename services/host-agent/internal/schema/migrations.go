@@ -285,24 +285,7 @@ type queryable interface {
 //
 //nolint:unparam // table keeps its parameter so the helper reads like ensureColumnIfTable, and a future migration on another table should not force a signature change
 func ensureColumn(table, column, definition string) func(*sql.Tx) error {
-	return func(tx *sql.Tx) error {
-		ok, err := tableExists(tx, table)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return fmt.Errorf("table %s not found", table)
-		}
-		has, err := columnExists(tx, table, column)
-		if err != nil {
-			return err
-		}
-		if has {
-			return nil
-		}
-		_, err = tx.Exec(fmt.Sprintf("ALTER TABLE %s ADD COLUMN %s %s", table, column, definition))
-		return err
-	}
+	return ensureColumnWithPolicy(table, column, definition, false)
 }
 
 // ensureColumnIfTable is ensureColumn for a table that a later migration
@@ -311,10 +294,22 @@ func ensureColumn(table, column, definition string) func(*sql.Tx) error {
 // this, a fresh install (whose baseline schema.sql no longer creates the table)
 // dies in the ledger on a migration that has nothing left to do.
 func ensureColumnIfTable(table, column, definition string) func(*sql.Tx) error {
+	return ensureColumnWithPolicy(table, column, definition, true)
+}
+
+// ensureColumnWithPolicy adds a missing column, optionally treating a missing
+// table as obsolete rather than an error.
+func ensureColumnWithPolicy(table, column, definition string, allowMissingTable bool) func(*sql.Tx) error {
 	return func(tx *sql.Tx) error {
 		ok, err := tableExists(tx, table)
-		if err != nil || !ok {
+		if err != nil {
 			return err
+		}
+		if !ok {
+			if allowMissingTable {
+				return nil
+			}
+			return fmt.Errorf("table %s not found", table)
 		}
 		has, err := columnExists(tx, table, column)
 		if err != nil || has {

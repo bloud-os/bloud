@@ -4,6 +4,7 @@ package store
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 )
 
@@ -24,20 +25,6 @@ type ChatMessage struct {
 	CreatedAt string `json:"created_at"`
 }
 
-// ChatStoreInterface is the read/write surface the chat API needs. It lives
-// behind an interface so the router can be handed a fake in tests.
-type ChatStoreInterface interface {
-	CreateSession(id, title string) (*ChatSession, error)
-	ListSessions() ([]*ChatSession, error)
-	GetSession(id string) (*ChatSession, error)
-	DeleteSession(id string) error
-	SetTitle(id, title string) error
-	Touch(id string) error
-	AddMessage(sessionID, role, content string) (*ChatMessage, error)
-	GetMessages(sessionID string) ([]*ChatMessage, error)
-	DeleteMessage(id int64) error
-}
-
 // ChatStore persists chat sessions and messages in SQLite.
 type ChatStore struct {
 	db *sql.DB
@@ -47,8 +34,6 @@ type ChatStore struct {
 func NewChatStore(db *sql.DB) *ChatStore {
 	return &ChatStore{db: db}
 }
-
-var _ ChatStoreInterface = (*ChatStore)(nil)
 
 const sessionColumns = "id, title, created_at, updated_at"
 
@@ -86,7 +71,7 @@ func (s *ChatStore) GetSession(id string) (*ChatSession, error) {
 	err := s.db.QueryRow(
 		`SELECT `+sessionColumns+` FROM chat_sessions WHERE id = ?`, id,
 	).Scan(&sess.ID, &sess.Title, &sess.CreatedAt, &sess.UpdatedAt)
-	if err == sql.ErrNoRows {
+	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
 	}
 	if err != nil {

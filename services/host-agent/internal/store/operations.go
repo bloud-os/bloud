@@ -8,33 +8,41 @@ import (
 	"fmt"
 )
 
-// Operation type values. Kept to what drive paths actually record: a
-// constant with no writer is vocabulary nobody can observe. When a
-// deliberate reconfigure flow lands, add OpTypeReconfigure with it.
+// OperationType names what a drive does. The set is closed to what drive
+// paths actually record.
+type OperationType string
+
+// OperationType values.
 const (
-	OpTypeInstall   = "install"
-	OpTypeUninstall = "uninstall"
-	OpTypeReconcile = "reconcile"
+	OpTypeInstall   OperationType = "install"
+	OpTypeUninstall OperationType = "uninstall"
+	OpTypeReconcile OperationType = "reconcile"
 )
 
-// Operation phase values: the phases runFullLifecycle records on entry.
-// Routing and sharing are deliberately absent: route generation is not
-// recorded as an operation phase (that step is its own open debt; see
+// OperationPhase names the lifecycle phase a drive reached. Routing and
+// sharing are deliberately absent: route generation is not recorded as an
+// operation phase (that step is its own open debt; see
 // docs/operations/tech-debt.md).
+type OperationPhase string
+
+// OperationPhase values: the phases runFullLifecycle records on entry.
 const (
-	OpPhasePlanning  = "planning"
-	OpPhaseTopology  = "topology"
-	OpPhasePrestart  = "prestart"
-	OpPhaseHealth    = "health"
-	OpPhasePoststart = "poststart"
-	OpPhaseComplete  = "complete"
+	OpPhasePlanning  OperationPhase = "planning"
+	OpPhaseTopology  OperationPhase = "topology"
+	OpPhasePrestart  OperationPhase = "prestart"
+	OpPhaseHealth    OperationPhase = "health"
+	OpPhasePoststart OperationPhase = "poststart"
+	OpPhaseComplete  OperationPhase = "complete"
 )
 
-// Operation status values.
+// OperationStatus names the drive's terminal-or-live state.
+type OperationStatus string
+
+// OperationStatus values.
 const (
-	OpStatusRunning = "running"
-	OpStatusFailed  = "failed"
-	OpStatusDone    = "complete"
+	OpStatusRunning OperationStatus = "running"
+	OpStatusFailed  OperationStatus = "failed"
+	OpStatusDone    OperationStatus = "complete"
 )
 
 // Operation is the current-or-last lifecycle drive for one container
@@ -51,16 +59,16 @@ const (
 // outcome ONLY. Graph node status remains authoritative for convergence
 // control; no consumer may read both to decide one thing.
 type Operation struct {
-	AppName   string `json:"app"`
-	Node      string `json:"node"`
-	ID        string `json:"id"`
-	Type      string `json:"type"`
-	Phase     string `json:"phase"`
-	Status    string `json:"status"`
-	Retryable bool   `json:"retryable"`
-	Cause     string `json:"cause"`
-	StartedAt string `json:"startedAt"`
-	UpdatedAt string `json:"updatedAt"`
+	AppName   string          `json:"app"`
+	Node      string          `json:"node"`
+	ID        string          `json:"id"`
+	Type      OperationType   `json:"type"`
+	Phase     OperationPhase  `json:"phase"`
+	Status    OperationStatus `json:"status"`
+	Retryable bool            `json:"retryable"`
+	Cause     string          `json:"cause"`
+	StartedAt string          `json:"startedAt"`
+	UpdatedAt string          `json:"updatedAt"`
 }
 
 // OperationStore persists lifecycle operation state. Writes come only
@@ -74,24 +82,35 @@ func NewOperationStore(db *sql.DB) *OperationStore {
 	return &OperationStore{db: db}
 }
 
+// operationColumns is the one column list every operation reader selects.
+// Its order matches scanOperation.
+const operationColumns = "app_name, node, id, type, phase, status, retryable, cause, started_at, updated_at"
+
+// operationSelect reads the full operation row shape.
+const operationSelect = "SELECT " + operationColumns + " FROM operations"
+
+// operationUpsertSQL replaces one node's row in place. Ensure appends its
+// running-only guard to this statement.
+const operationUpsertSQL = `
+	INSERT INTO operations (` + operationColumns + `)
+	VALUES (?, ?, ?, ?, ?, ?, 1, '', datetime('now'), datetime('now'))
+	ON CONFLICT(app_name, node) DO UPDATE SET
+		id = excluded.id,
+		type = excluded.type,
+		phase = excluded.phase,
+		status = excluded.status,
+		retryable = 1,
+		cause = '',
+		started_at = excluded.started_at,
+		updated_at = excluded.updated_at`
+
 // Start begins operation opID for one node of appName as opType at the
 // given phase, replacing any previous row for that node. The write
 // happens BEFORE the work starts: a crash after this point leaves a
 // "running" row naming the last-entered phase, which is the crash
 // detector.
-func (s *OperationStore) Start(appName, node, opID, opType, phase string) error {
-	_, err := s.db.Exec(`
-		INSERT INTO operations (app_name, node, id, type, phase, status, retryable, cause, started_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, 1, '', datetime('now'), datetime('now'))
-		ON CONFLICT(app_name, node) DO UPDATE SET
-			id = excluded.id,
-			type = excluded.type,
-			phase = excluded.phase,
-			status = excluded.status,
-			retryable = 1,
-			cause = '',
-			started_at = excluded.started_at,
-			updated_at = excluded.updated_at`,
+func (s *OperationStore) Start(appName, node, opID string, opType OperationType, phase OperationPhase) error {
+	_, err := s.db.Exec(operationUpsertSQL,
 		appName, node, opID, opType, phase, OpStatusRunning)
 	if err != nil {
 		return fmt.Errorf("start operation %s/%s: %w", appName, opType, err)
@@ -103,19 +122,8 @@ func (s *OperationStore) Start(appName, node, opID, opType, phase string) error 
 // in, without disturbing a row that is already running. A node that
 // joins a drive in progress needs its own row so its own failures land
 // somewhere; the drive identity comes from the drive, not from the node.
-func (s *OperationStore) Ensure(appName, node, opID, opType, phase string) error {
-	_, err := s.db.Exec(`
-		INSERT INTO operations (app_name, node, id, type, phase, status, retryable, cause, started_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, 1, '', datetime('now'), datetime('now'))
-		ON CONFLICT(app_name, node) DO UPDATE SET
-			id = excluded.id,
-			type = excluded.type,
-			phase = excluded.phase,
-			status = excluded.status,
-			retryable = 1,
-			cause = '',
-			started_at = excluded.started_at,
-			updated_at = excluded.updated_at
+func (s *OperationStore) Ensure(appName, node, opID string, opType OperationType, phase OperationPhase) error {
+	_, err := s.db.Exec(operationUpsertSQL+`
 		WHERE operations.status <> ?`,
 		appName, node, opID, opType, phase, OpStatusRunning, OpStatusRunning)
 	if err != nil {
@@ -127,7 +135,7 @@ func (s *OperationStore) Ensure(appName, node, opID, opType, phase string) error
 // AdvancePhase records entry into a new phase of the node's running
 // operation. It only touches a row that is currently running: a phase
 // update must never resurrect or overwrite a terminal state.
-func (s *OperationStore) AdvancePhase(appName, node, phase string) error {
+func (s *OperationStore) AdvancePhase(appName, node string, phase OperationPhase) error {
 	_, err := s.db.Exec(`
 		UPDATE operations
 		SET phase = ?, updated_at = datetime('now')
@@ -142,7 +150,7 @@ func (s *OperationStore) AdvancePhase(appName, node, phase string) error {
 // Fail records a failed terminal state for the node's running
 // operation, naming the phase the failure happened in and whether retry
 // is expected to help.
-func (s *OperationStore) Fail(appName, node, phase, cause string, retryable bool) error {
+func (s *OperationStore) Fail(appName, node string, phase OperationPhase, cause string, retryable bool) error {
 	_, err := s.db.Exec(`
 		UPDATE operations
 		SET phase = ?, status = ?, cause = ?, retryable = ?, updated_at = datetime('now')
@@ -191,36 +199,23 @@ func (s *OperationStore) Complete(appName, node string) error {
 // timestamps. This is a projection, not storage: nothing is written, and
 // the per-node rows stay the record.
 func (s *OperationStore) Get(appName string) (*Operation, error) {
-	rows, err := s.db.Query(`
-		SELECT app_name, node, id, type, phase, status, retryable, cause, started_at, updated_at
-		FROM operations WHERE app_name = ?`, appName)
+	rows, err := s.db.Query(operationSelect+` WHERE app_name = ?`, appName)
 	if err != nil {
 		return nil, fmt.Errorf("get operation %s: %w", appName, err)
 	}
 	defer func() { _ = rows.Close() }()
 
-	var best *Operation
-	for rows.Next() {
-		op, err := scanOperation(rows)
-		if err != nil {
-			return nil, fmt.Errorf("get operation %s: %w", appName, err)
-		}
-		if best == nil || ranksAbove(op, best) {
-			best = op
-		}
-	}
-	if err := rows.Err(); err != nil {
+	best, err := bestOperations(rows)
+	if err != nil {
 		return nil, fmt.Errorf("get operation %s: %w", appName, err)
 	}
-	return best, nil
+	return best[appName], nil
 }
 
 // GetNode returns the recorded operation for one node, or nil when that
 // node has none.
 func (s *OperationStore) GetNode(appName, node string) (*Operation, error) {
-	row := s.db.QueryRow(`
-		SELECT app_name, node, id, type, phase, status, retryable, cause, started_at, updated_at
-		FROM operations WHERE app_name = ? AND node = ?`, appName, node)
+	row := s.db.QueryRow(operationSelect+` WHERE app_name = ? AND node = ?`, appName, node)
 	op, err := scanOperation(row)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, nil
@@ -244,9 +239,27 @@ func ranksAbove(a, b *Operation) bool {
 	return a.Node < b.Node
 }
 
+// bestOperations folds per-node rows into the winning operation per app.
+func bestOperations(rows *sql.Rows) (map[string]*Operation, error) {
+	best := map[string]*Operation{}
+	for rows.Next() {
+		op, err := scanOperation(rows)
+		if err != nil {
+			return nil, err
+		}
+		if cur, ok := best[op.AppName]; !ok || ranksAbove(op, cur) {
+			best[op.AppName] = op
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return best, nil
+}
+
 // statusRank orders the three terminal-and-live states for the app
 // projection. Higher wins.
-func statusRank(status string) int {
+func statusRank(status OperationStatus) int {
 	switch status {
 	case OpStatusFailed:
 		return 3

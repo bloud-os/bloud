@@ -45,7 +45,7 @@ func opCause(nodeID, owner string, err error) error {
 }
 
 // recordOpStart begins a new operation row for one node of an app.
-func (o *Orchestrator) recordOpStart(appName, node, opType, phase string) {
+func (o *Orchestrator) recordOpStart(appName, node string, opType store.OperationType, phase store.OperationPhase) {
 	if o.config.Stores.Operations == nil {
 		return
 	}
@@ -83,7 +83,7 @@ func (o *Orchestrator) ensureOpDrive(appName, node string) {
 
 // recordOpPhase advances the running operation row into a new phase.
 // Only running rows move; terminal rows are never resurrected.
-func (o *Orchestrator) recordOpPhase(appName, node, phase string) {
+func (o *Orchestrator) recordOpPhase(appName, node string, phase store.OperationPhase) {
 	if o.config.Stores.Operations == nil {
 		return
 	}
@@ -96,7 +96,7 @@ func (o *Orchestrator) recordOpPhase(appName, node, phase string) {
 // failure the orchestrator records is retryable: the self-healing timer drives
 // the retry, so a failure row is the signal to run again rather than a
 // terminal verdict.
-func (o *Orchestrator) recordOpFail(appName, node, phase string, cause error) {
+func (o *Orchestrator) recordOpFail(appName, node string, phase store.OperationPhase, cause error) {
 	if o.config.Stores.Operations == nil || cause == nil {
 		return
 	}

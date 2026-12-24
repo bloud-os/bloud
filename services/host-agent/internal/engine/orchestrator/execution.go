@@ -547,7 +547,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 // failNode parks a node in ERROR and records the failure on its operation row.
 // Every phase failure goes through here so the log line, the status write, and
 // the ledger entry cannot drift apart.
-func (o *Orchestrator) failNode(id, owner, phase string, err error, msg string) {
+func (o *Orchestrator) failNode(id, owner string, phase store.OperationPhase, err error, msg string) {
 	err = o.annotateUpstreamFailure(owner, err)
 	o.logger.Warn(msg, "app", id, "error", err)
 	_ = o.graph.SetActualStatus(id, graph.StatusError, err.Error())

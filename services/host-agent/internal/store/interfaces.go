@@ -64,3 +64,47 @@ type SessionStoreInterface interface {
 
 // Compile-time assertion that SessionStore implements SessionStoreInterface
 var _ SessionStoreInterface = (*SessionStore)(nil)
+
+// SettingsStoreInterface defines the interface for instance settings.
+type SettingsStoreInterface interface {
+	// Get returns the value stored under key, or "" when the key is unset.
+	Get(key string) (string, error)
+	// Set stores value under key, replacing any previous value. An empty
+	// string clears the key, which returns resolution to whatever the
+	// fallback source is.
+	Set(key, value string) error
+}
+
+// Compile-time assertion that SettingsStore implements SettingsStoreInterface
+var _ SettingsStoreInterface = (*SettingsStore)(nil)
+
+// ExternalAppStoreInterface is the read/write surface for external apps.
+type ExternalAppStoreInterface interface {
+	GetAll() ([]*ExternalApp, error)
+	Get(id string) (*ExternalApp, error)
+	FindBySource(source string) (*ExternalApp, error)
+	FindAllBySource(source string) ([]*ExternalApp, error)
+	Upsert(app *ExternalApp) error
+	Delete(id string) error
+	SetOnChange(fn func(Change))
+}
+
+// Compile-time assertion that ExternalAppStore implements ExternalAppStoreInterface
+var _ ExternalAppStoreInterface = (*ExternalAppStore)(nil)
+
+// ChatStoreInterface is the read/write surface the chat API needs. It lives
+// behind an interface so the router can be handed a fake in tests.
+type ChatStoreInterface interface {
+	CreateSession(id, title string) (*ChatSession, error)
+	ListSessions() ([]*ChatSession, error)
+	GetSession(id string) (*ChatSession, error)
+	DeleteSession(id string) error
+	SetTitle(id, title string) error
+	Touch(id string) error
+	AddMessage(sessionID, role, content string) (*ChatMessage, error)
+	GetMessages(sessionID string) ([]*ChatMessage, error)
+	DeleteMessage(id int64) error
+}
+
+// Compile-time assertion that ChatStore implements ChatStoreInterface
+var _ ChatStoreInterface = (*ChatStore)(nil)

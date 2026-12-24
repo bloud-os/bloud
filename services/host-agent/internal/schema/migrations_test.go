@@ -273,6 +273,12 @@ func TestLatestVersion_MatchesLedgerTop(t *testing.T) {
 		t.Errorf("LatestVersion() = %d, want len(Migrations) = %d (ledger must stay gapless from 1)",
 			LatestVersion(), len(Migrations))
 	}
+	for i, m := range Migrations {
+		if m.Version != i+1 {
+			t.Errorf("Migrations[%d].Version = %d, want %d (ledger entries must be ordered and contiguous)",
+				i, m.Version, i+1)
+		}
+	}
 }
 
 // TestMigrate_AppsConfigColumn covers migration 16: an apps table from

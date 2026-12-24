@@ -51,17 +51,24 @@ func (s *PositionStore) GetForUser(username string) ([]Position, error) {
 		if err := rows.Scan(&p.ElementID, &p.ElementType, &x, &y, &p.W, &p.H); err != nil {
 			return nil, fmt.Errorf("scan position: %w", err)
 		}
-		if x.Valid {
-			v := int(x.Int64)
-			p.X = &v
-		}
-		if y.Valid {
-			v := int(y.Int64)
-			p.Y = &v
-		}
+		p.X = nullableInt(x)
+		p.Y = nullableInt(y)
 		positions = append(positions, p)
 	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("query positions: %w", err)
+	}
 	return positions, nil
+}
+
+// nullableInt converts one SQLite nullable integer into the pointer shape a
+// Position carries.
+func nullableInt(n sql.NullInt64) *int {
+	if !n.Valid {
+		return nil
+	}
+	v := int(n.Int64)
+	return &v
 }
 
 // SetForUser replaces all positions for a user in a single transaction.

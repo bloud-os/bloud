@@ -416,6 +416,71 @@ func TestManager_WritesAPITokenFile(t *testing.T) {
 	}
 }
 
+// A crash between the secrets file and the derived token file must not leave
+// the CLI without a credential: the next load repairs a missing token file
+// without rewriting secrets.json.
+func TestManager_LoadRepairsMissingAPITokenFile(t *testing.T) {
+	tmpDir := t.TempDir()
+	secretsPath := filepath.Join(tmpDir, "secrets.json")
+
+	m := NewManager(secretsPath)
+	if err := m.Load(); err != nil {
+		t.Fatalf("failed to load: %v", err)
+	}
+	tokenPath := filepath.Join(tmpDir, APITokenFileName)
+	if err := os.Remove(tokenPath); err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.Stat(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	again := NewManager(secretsPath)
+	if err := again.Load(); err != nil {
+		t.Fatalf("failed to reload: %v", err)
+	}
+	if got := again.GetAPIToken(); got != m.GetAPIToken() {
+		t.Errorf("apiToken changed across reload: %q != %q", got, m.GetAPIToken())
+	}
+	data, err := os.ReadFile(tokenPath)
+	if err != nil {
+		t.Fatalf("API token file was not repaired: %v", err)
+	}
+	if string(data) != m.GetAPIToken()+"\n" {
+		t.Errorf("repaired API token file content mismatch: %q", string(data))
+	}
+	after, err := os.Stat(secretsPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !after.ModTime().Equal(before.ModTime()) {
+		t.Error("repairing the token file rewrote secrets.json")
+	}
+}
+
+// A failed token-file write must surface as an error rather than report the
+// secret as saved.
+func TestManager_SaveReportsAPITokenFileError(t *testing.T) {
+	tmpDir := t.TempDir()
+	secretsPath := filepath.Join(tmpDir, "secrets.json")
+
+	m := NewManager(secretsPath)
+	if err := m.Load(); err != nil {
+		t.Fatalf("failed to load: %v", err)
+	}
+	tokenPath := filepath.Join(tmpDir, APITokenFileName)
+	if err := os.Remove(tokenPath); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(tokenPath, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.SetAppSecret("app", "adminPassword", "secret"); err == nil {
+		t.Fatal("expected save to fail when the token path is a directory")
+	}
+}
+
 // The CLI (a separate Go module) mirrors this filename in
 // cli/executor.DataDirs.APITokenPath, and e2e/lib/api.ts reads the same file.
 // Renaming it here means updating both.
