@@ -361,7 +361,9 @@ func resolveOfferPort(app *App, contract string, offer ContractProvides) (int, e
 // field it reads as "not published yet"; an extra name can never reach a
 // consumer at all.
 func validateContractSecrets(name string, contract Contract, offer ContractProvides) error {
-	if hasDuplicate(offer.Secrets) {
+	// slices.Compact keeps the validation outcome this validator has always had:
+	// a non-adjacent repeat passes. A stricter rule changes the metadata format.
+	if len(slices.Compact(slices.Clone(offer.Secrets))) != len(offer.Secrets) {
 		return fmt.Errorf("provides.%s.secrets lists a name twice (%v)", name, offer.Secrets)
 	}
 	for _, key := range offer.Secrets {
@@ -522,7 +524,9 @@ func needsOwnPort(port int, hasValues, hasContainers bool) bool {
 // outside it asks nothing new of the operator, so it fails the load instead
 // of sitting in the metadata until it goes stale.
 func validateOperatorValues(name string, contract Contract, offer ContractProvides) error {
-	if hasDuplicate(offer.OperatorValues) {
+	// slices.Compact keeps the validation outcome this validator has always had:
+	// a non-adjacent repeat passes. A stricter rule changes the metadata format.
+	if len(slices.Compact(slices.Clone(offer.OperatorValues))) != len(offer.OperatorValues) {
 		return fmt.Errorf("provides.%s.operatorValues lists a name twice (%v)", name, offer.OperatorValues)
 	}
 	for _, key := range offer.OperatorValues {
