@@ -93,9 +93,11 @@ func (o *Orchestrator) removeApp(ctx context.Context, appName string, clearData 
 
 	// Single-container (or system) app. Only a configurator that owns teardown
 	// gets a Remove call; container and data removal are the orchestrator's.
-	if r, ok := o.registry.Get(appName).(configurator.Remover); ok {
+	if r, ok := o.getConfigurator(appName).(configurator.Remover); ok {
 		state := o.buildAppState(appName)
-		if err := r.Remove(ctx, state, clearData); err != nil {
+		if err := o.guardAppCall(appName, "Remove", func() error {
+			return r.Remove(ctx, state, clearData)
+		}); err != nil {
 			return fmt.Errorf("remove app %q: %w", appName, err)
 		}
 	}
@@ -144,9 +146,11 @@ func (o *Orchestrator) deleteGraphNode(nodeID string) {
 // not turn a completed removal into a retry.
 func (o *Orchestrator) removeMultiContainerApp(ctx context.Context, appName string, defs []catalog.ContainerDef, clearData bool) error {
 	for _, def := range defs {
-		if r, ok := o.registry.Get(def.Name).(configurator.Remover); ok {
+		if r, ok := o.getConfigurator(def.Name).(configurator.Remover); ok {
 			state := o.buildAppState(def.Name)
-			if err := r.Remove(ctx, state, clearData); err != nil {
+			if err := o.guardAppCall(def.Name, "Remove", func() error {
+				return r.Remove(ctx, state, clearData)
+			}); err != nil {
 				return fmt.Errorf("configurator remove %s: %w", def.Name, err)
 			}
 		}

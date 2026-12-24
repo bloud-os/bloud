@@ -92,9 +92,11 @@ func hasContainerDef(defs []catalog.ContainerDef, name string) bool {
 func (o *Orchestrator) pruneContainer(ctx context.Context, appID, name string) {
 	o.logger.Info("catalog update: pruning removed container", "app", appID, "container", name)
 
-	if r, ok := o.registry.Get(name).(configurator.Remover); ok {
+	if r, ok := o.getConfigurator(name).(configurator.Remover); ok {
 		state := o.buildAppState(appID)
-		if err := r.Remove(ctx, state, false); err != nil {
+		if err := o.guardAppCall(name, "Remove", func() error {
+			return r.Remove(ctx, state, false)
+		}); err != nil {
 			o.logger.Warn("catalog update: configurator remove failed", "container", name, "error", err)
 		}
 	}

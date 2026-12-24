@@ -76,7 +76,7 @@ func (o *Orchestrator) CanRevokeClientSessions(appName string) bool {
 		return false
 	}
 	for _, nodeID := range o.appNodeIDs(appName) {
-		if _, ok := o.registry.Get(nodeID).(configurator.SessionRevoker); ok {
+		if _, ok := o.getConfigurator(nodeID).(configurator.SessionRevoker); ok {
 			return true
 		}
 	}
@@ -140,7 +140,9 @@ func (o *Orchestrator) handlePendingSessionRevoke(ctx context.Context, id string
 	pctx, cancel := o.appPhaseCtx(ctx)
 	defer cancel()
 
-	if err := revoker.RevokeSessions(pctx, state); err != nil {
+	if err := o.guardAppCall(id, "RevokeSessions", func() error {
+		return revoker.RevokeSessions(pctx, state)
+	}); err != nil {
 		// The request stays consumed. A revoke that silently retried on every
 		// pass would hammer a container whose exec path is broken, and the
 		// operator would get no signal that it never worked.
