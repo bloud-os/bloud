@@ -11,7 +11,7 @@
   (`/api/system/status`, `/api/system/storage`, `/api/system/developer`)
   report the host and its container topology and sit behind the session.
 - Until the first convergence pass finishes, `/api/*` and the root `/health`
-  probe answer 503 `{"error":"starting"}` (`bootstrapGate`,
+  probe answer 503 `{"error":"starting","code":"starting"}` (`bootstrapGate`,
   `internal/api/loading.go`); `/fonts/`, `/favicon.*`, and `/bloud-loading/`
   pass through so the waiting pages render in the brand. A 200 from
   `GET /api/health` means the

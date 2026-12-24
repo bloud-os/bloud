@@ -108,10 +108,14 @@ func (e *firstUserError) Error() string { return e.msg }
 func respondSetupFailure(w http.ResponseWriter, err error) {
 	var fail *firstUserError
 	if errors.As(err, &fail) {
-		respondJSON(w, fail.status, CreateUserResponse{Success: false, Error: fail.msg})
+		respondJSON(w, fail.status, setupErrorResponse(fail.status, fail.msg))
 		return
 	}
-	respondJSON(w, http.StatusInternalServerError, CreateUserResponse{Success: false, Error: err.Error()})
+	respondJSON(w, http.StatusInternalServerError, setupErrorResponse(http.StatusInternalServerError, err.Error()))
+}
+
+func setupErrorResponse(status int, message string) CreateUserResponse {
+	return CreateUserResponse{Success: false, Error: message, Code: errorCodeForStatus(status)}
 }
 
 // decodeFirstUser reads and validates the setup request, refusing it when setup
@@ -121,42 +125,32 @@ func (m *settingsModule) decodeFirstUser(w http.ResponseWriter, r *http.Request)
 	hasUsers, err := m.prefsStore.HasUsers()
 	if err != nil {
 		m.logger.Error("failed to check existing users", "error", err)
-		respondJSON(w, http.StatusInternalServerError, CreateUserResponse{
-			Success: false,
-			Error:   "Failed to check existing users",
-		})
+		respondJSON(w, http.StatusInternalServerError, setupErrorResponse(
+			http.StatusInternalServerError, "Failed to check existing users"))
 		return CreateUserRequest{}, false
 	}
 	if hasUsers {
-		respondJSON(w, http.StatusConflict, CreateUserResponse{
-			Success: false,
-			Error:   "Setup already completed",
-		})
+		respondJSON(w, http.StatusConflict, setupErrorResponse(
+			http.StatusConflict, "Setup already completed"))
 		return CreateUserRequest{}, false
 	}
 
 	if m.authentikClient == nil || !m.authentikClientIsAvailable(r.Context(), m.authentikClient) {
-		respondJSON(w, http.StatusServiceUnavailable, CreateUserResponse{
-			Success: false,
-			Error:   "Authentik is not available. Please wait for it to start.",
-		})
+		respondJSON(w, http.StatusServiceUnavailable, setupErrorResponse(
+			http.StatusServiceUnavailable, "Authentik is not available. Please wait for it to start."))
 		return CreateUserRequest{}, false
 	}
 
 	var req CreateUserRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondJSON(w, http.StatusBadRequest, CreateUserResponse{
-			Success: false,
-			Error:   "Invalid request body",
-		})
+		respondJSON(w, http.StatusBadRequest, setupErrorResponse(
+			http.StatusBadRequest, "Invalid request body"))
 		return CreateUserRequest{}, false
 	}
 
 	if err := validateCreateUserRequest(req); err != nil {
-		respondJSON(w, http.StatusBadRequest, CreateUserResponse{
-			Success: false,
-			Error:   err.Error(),
-		})
+		respondJSON(w, http.StatusBadRequest, setupErrorResponse(
+			http.StatusBadRequest, err.Error()))
 		return CreateUserRequest{}, false
 	}
 	return req, true
@@ -200,10 +194,8 @@ func (m *settingsModule) finishFirstUser(w http.ResponseWriter, r *http.Request,
 
 	if err := m.prefsStore.EnsureUser(req.Username); err != nil {
 		m.logger.Error("failed to create local user", "error", err)
-		respondJSON(w, http.StatusInternalServerError, CreateUserResponse{
-			Success: false,
-			Error:   "Failed to create local user record",
-		})
+		respondJSON(w, http.StatusInternalServerError, setupErrorResponse(
+			http.StatusInternalServerError, "Failed to create local user record"))
 		return
 	}
 
@@ -236,6 +228,7 @@ type CreateUserRequest struct {
 type CreateUserResponse struct {
 	Success bool   `json:"success"`
 	Error   string `json:"error,omitempty"`
+	Code    string `json:"code,omitempty"`
 	// AdoptedURL is the origin first-run setup adopted for the install, when
 	// it differed from the default. Empty when nothing was adopted. The wizard
 	// uses its presence to know the SSO stack is about to be re-provisioned

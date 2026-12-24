@@ -220,7 +220,7 @@ func (m *mcpModule) withBearer(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		want := m.secrets.GetAppSecret(mcpAppName, "httpToken")
 		if want == "" || !bearerMatches(r, want) {
-			respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "not authorized"})
+			respondError(w, http.StatusUnauthorized, "not authorized")
 			return
 		}
 		next.ServeHTTP(w, r)

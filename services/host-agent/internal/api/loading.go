@@ -39,7 +39,7 @@ func passesThroughGate(path string) bool {
 	return false
 }
 
-// answersStarting reports the paths that must answer 503 {"error":"starting"}
+// answersStarting reports the paths that must answer 503 {"error":"starting","code":"starting"}
 // while the system converges: the API surface, and the root health probe.
 //
 // The health probe is in that set on purpose. Left out, the gate would answer it
@@ -79,7 +79,7 @@ func bootstrapGate(ready <-chan struct{}, next http.Handler) http.Handler {
 			w.Header().Set("Content-Type", "application/json")
 			w.Header().Set("Retry-After", "2")
 			w.WriteHeader(http.StatusServiceUnavailable)
-			_, _ = w.Write([]byte(`{"error":"starting"}`))
+			_, _ = w.Write([]byte(`{"error":"starting","code":"starting"}`))
 			return
 		}
 
