@@ -147,7 +147,7 @@ The orchestrator already processes nodes in topological order. The only changes:
 
 - Topological-level convergence algorithm
 - Staleness propagation (dependency restarted → downstream re-checks)
-- Error handling (ERROR is terminal per-node until reset)
+- Error handling (ERROR is terminal per-node within a pass; the self-heal pass resets retryable failures)
 - Intent processing (install/uninstall intents)
 - Route regeneration after convergence
 - Per-node configurator PreStart/PostStart (just registered by container name now)

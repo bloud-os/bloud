@@ -111,9 +111,11 @@ Details that matter:
   the media server has not published it yet (a wait), or this app did not
   declare `requires: [adminPassword]` under `integrations.mediaServer` (a
   metadata mistake the next reconciliation cannot fix).
-  The node stays RUNNING rather than ERROR on purpose: ERROR is terminal, so an
-  app installed before its provider would never converge once the provider
-  appeared. The cost is stated plainly: an instance that has never finished
+  The node stays RUNNING rather than ERROR on purpose: failing it would put the
+  node in ERROR and block dependents until the self-healing pass re-drove it,
+  so an app installed before its provider would stay unavailable until then
+  instead of converging on the next resync. The cost is stated plainly: an
+  instance that has never finished
   onboarding serves its first-run wizard to anyone who can reach it, and whoever
   completes it becomes Seerr's admin. With no SSO integration there is no gate in
   front of that, which is why the deferral is logged at Warn: the operator can

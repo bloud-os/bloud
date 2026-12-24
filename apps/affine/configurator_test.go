@@ -366,7 +366,8 @@ func TestEnsureBootstrapAdmin_IdempotentWhenOwnerExists(t *testing.T) {
 	c := configuratorForServer(t, handler, &fakeSecrets{password: "test-password-123"})
 
 	// Every reconciliation re-runs PostStart; the "already created" answer
-	// must be treated as success, not an error (ERROR is terminal).
+	// must be treated as success, not an error (a failure would park the node in
+	// ERROR until the self-healing pass re-drove it).
 	require.NoError(t, c.ensureBootstrapAdmin(context.Background()))
 }
 

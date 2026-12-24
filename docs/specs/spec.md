@@ -560,11 +560,12 @@ Each managed app reports exactly one status: `installing`, `running`, `stopped`,
 `failed`, `error`, or `uninstalling`. The state machine:
 
 - `installing → running | failed`: the install lifecycle converged, or a
-  step (pull, configuration, startup) failed terminally.
+  step (pull, configuration, startup) failed.
 - `running → error`: degraded: a container stopped or went unhealthy.
-  The graph's ERROR state is terminal for the reconciler: the convergence
-  pass never retries an errored node on its own, so recovery is an explicit
-  user action (Retry install or uninstall/reinstall).
+  ERROR is terminal for ordinary convergence: a pass skips errored nodes. The
+  self-heal pass resets a node whose operation failure is marked retryable and
+  re-drives it. An install intent resets errored nodes too, so recovery is a
+  self-heal retry or an explicit user action (Retry install or uninstall/reinstall).
 - `failed → installing`: user retry re-runs the lifecycle; the install
   intent resets any of the app's errored nodes before the pass runs, and
   `last_error` is cleared when the retry is accepted.
@@ -575,13 +576,13 @@ Each managed app reports exactly one status: `installing`, `running`, `stopped`,
 - `* → uninstalling`: explicit user action; the row is removed once its
   containers are gone.
 
-`failed` and `error` are deliberately distinct: `failed` is a terminal
-install outcome, while `error` is a degraded but previously working app.
-Both carry the most recent failure detail in `last_error` and both recover
-the same way: an explicit retry (a new install intent) resets the errored
-nodes and re-runs the lifecycle. Status transitions are written by the
-orchestrator from graph node events (the single authoritative path); API
-handlers never set lifecycle status directly.
+`failed` and `error` are deliberately distinct: `failed` is an install
+outcome, while `error` is a degraded but previously working app. Both carry
+the most recent failure detail in `last_error` and both recover through a reset:
+an explicit retry (a new install intent) resets the errored nodes and re-runs
+the lifecycle, and the self-heal pass retries a retryable failure on its own.
+Status transitions are written by the orchestrator from graph node events (the
+single authoritative path); API handlers never set lifecycle status directly.
 
 ### 5. Durable Integration State
 

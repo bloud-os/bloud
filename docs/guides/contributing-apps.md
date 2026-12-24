@@ -328,8 +328,14 @@ Teardown is the orchestrator's job: it removes the app's containers and, on a
 clear-data uninstall, the app data directory. A configurator only implements
 `configurator.Remover` (`Remove(ctx, state, clearData bool) error`) when it owns
 teardown the orchestrator cannot express; most apps do not. A `PostStart` that
-returns an error is terminal for the node, so resolve transient conditions
-(waits, retries) inside it and return an error only for a real fault.
+returns an error records a retryable failure. On the full lifecycle path, the
+error also parks the node in ERROR; the self-heal pass re-drives the node on a
+later pass, and an install intent resets it too. A resync that needs no restart
+records a retryable failure and leaves a RUNNING node running for the next pass.
+A resync that restarts the node drives the full lifecycle, so a PostStart error
+can park the node in ERROR there too. Resolve transient conditions (waits,
+retries) inside it and return an error only for a real fault. Do not use the
+self-heal retry as a substitute for a declared readiness wait.
 
 Readiness comes from the `healthCheck:` block you declared in `metadata.yaml`,
 which the orchestrator enforces between PreStart and PostStart. There is no

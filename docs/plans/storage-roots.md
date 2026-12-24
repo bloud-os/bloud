@@ -191,8 +191,9 @@ Verified against the tree, and against the cited sources, at the time of writing
   [`docs/architecture/work-colors.md`](../architecture/work-colors.md) records why
   the nudge carries no value.
 - **Node status carries a message** (`graph.SetActualStatus(id, status, msg)`),
-  and `INITIALIZING` is not terminal. `ERROR` is: the media-stack plan records a
-  node parked in `ERROR` with "no way back". A missing root must not use it.
+  and `INITIALIZING` is not terminal. `ERROR` is loud and blocks dependents
+  until the self-healing pass retries a retryable failure. A missing root must
+  not use it.
 - **The self-healing pass already exists** as the retry driver
   (`orchestrator/selfheal.go`, invariant 8), so a root that failed because the
   NAS was asleep gets retried without new machinery.
@@ -479,9 +480,10 @@ The chmod the arr configurators do today must tolerate `EPERM` on a remote root,
 in the same spirit as `managedfile.EnsureWritable`, which leaves a directory the
 container already took over alone instead of failing. A library the host agent
 cannot chmod is a warning, not a failed node. Today `pkg/servarr/pvr.go:174`
-turns a failed `MkdirAll` into a `PreStart` error, and a `PreStart` error is
-terminal for the node. So the guard runs before that call: when the root is not
-mounted the node waits, and when the root is mounted but unwritable it warns.
+turns a failed `MkdirAll` into a `PreStart` error, and a `PreStart` error puts
+the node in ERROR and blocks dependents until the self-healing pass retries it.
+So the guard runs before that call: when the root is not mounted the node waits,
+and when the root is mounted but unwritable it warns.
 
 ### 9. The write cache
 

@@ -117,7 +117,8 @@ func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppSta
 //
 // An empty token means the account could not be verified. The caller must skip
 // the work that needs an admin rather than fail the node: SSO users do not
-// depend on this account, and ERROR here would be terminal.
+// depend on this account, and a failure here would put the node in ERROR and
+// block dependents until the self-healing pass re-drove it.
 func (c *Configurator) ensureAdminAndLogin(ctx context.Context) (string, error) {
 	token, _, err := bootstrap.Ensure(ctx, c.logger, appName, c.secrets,
 		bootstrap.Account{Username: bootstrapAdminUsername},

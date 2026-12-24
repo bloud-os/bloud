@@ -356,10 +356,10 @@ compares elements by name and value. This is not a boundary defect: `HasConfig`
 already compares values rather than bytes, which is why the product tolerates it.
 
 **3. Errors lose their type across `net/rpc`.** A Go error becomes a string, so
-the sentinel type is gone on the host side. The orchestrator treats any
-`PostStart` error as terminal for the node, so today that is safe. Any future
-need to distinguish a transient failure from a permanent one has to be carried
-in the reply struct, not in the error.
+the sentinel type is gone on the host side. The orchestrator records any
+`PostStart` error as a retryable failure, so the reply does not classify it
+today. Any future need to treat a transient failure differently from a permanent
+one must carry that distinction in the reply struct, not in the error.
 
 **4. The plugin has no context deadline.** `net/rpc` carries no context, so the
 plugin runs each phase with `context.Background()`. The host enforces the budget

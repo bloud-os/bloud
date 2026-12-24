@@ -217,9 +217,10 @@ func (c *Client) ensureIdentificationStageUsernameOnly(ctx context.Context, stag
 //
 // The default brand is created by an Authentik migration, which can lag
 // behind the server readiness probe on slow hosts (cold CI runners). A
-// PostStart error is terminal in the reconciler (ERROR status is never
-// retried), so a single transient "brand not found" would brick the SSO
-// stack. Retry while the brand is absent; other API errors fail fast.
+// PostStart error puts the node in ERROR and blocks the SSO stack until the
+// self-healing pass re-drives it, so a single transient "brand not found"
+// must not fail the phase. Retry while the brand is absent; other API errors
+// fail fast.
 func (c *Client) EnsureBranding(ctx context.Context, css string) error {
 	const (
 		maxAttempts = 15

@@ -166,10 +166,10 @@ func (c *ServerConfigurator) PreStart(_ context.Context, state *configurator.App
 // Django shell spawn, a 3 second sleep, or one of Authentik's slow flow reads
 // costs it once a minute forever.
 //
-// Per the framework's PostStart contract, a returned error is terminal for the
-// node; the calls here are single-shot by design (the container health check
-// gates this phase), and a transient failure is retried by the next
-// reconciliation pass.
+// Per the framework's PostStart contract, a returned error records a retryable
+// failure, and the self-healing pass re-drives the node; the calls here are
+// single-shot by design (the container health check gates this phase), and a
+// transient failure is retried by the next reconciliation pass.
 func (c *ServerConfigurator) PostStart(ctx context.Context, state *configurator.AppState) error {
 	client := authentikClient.NewClient(fmt.Sprintf("http://localhost:%d", c.params.Port), c.params.TokenKey).
 		WithClientFactory(c.deps.HTTP)

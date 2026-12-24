@@ -1138,10 +1138,11 @@ func TestPostStart_ProviderGoneWithNothingToPruneIsANoOp(t *testing.T) {
 }
 
 // An installed provider that is up but failing *transiently* must not fail the
-// node: ERROR is terminal in the orchestrator, so the app would stay "failed"
-// over a condition the next reconciliation fixes by itself. It must not be
-// mistaken for a provider that is gone either - the entry Bloud wrote is left
-// in place, because the provider is still installed and will answer again.
+// node: failing it would put the app in ERROR and block dependents until a
+// later self-healing pass re-drove it, over a condition the next reconciliation
+// fixes by itself. It must not be mistaken for a provider that is gone either -
+// the entry Bloud wrote is left in place, because the provider is still
+// installed and will answer again.
 func TestPostStart_TransientProviderFailureIsSkipped(t *testing.T) {
 	instance := newFakeInstance("external")
 	instance.clients = []fakeClient{bloudClient(3)}
@@ -1202,7 +1203,8 @@ func TestPostStart_RejectedCategorySurfacesError(t *testing.T) {
 // subuid the host agent is neither owner nor group member of, and Bloud's own
 // later writes go through the directory (pkg/managedfile creates its temp file
 // there), so a 0755 config dir turns the next auth repair into an EACCES
-// PreStart failure, which is terminal for the node.
+// PreStart failure, which puts the node in ERROR until the self-healing pass
+// re-drives it.
 func TestPreStart_MakesTheContainerWritableDirectoriesWorldWritable(t *testing.T) {
 	c := configuratorFor(t, newFakeInstance("external"), nil)
 	state := appState(t)

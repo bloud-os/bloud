@@ -18,8 +18,8 @@ import (
 // per-request deadline (Timeout) and the total wait budget (Wait.Within). Before
 // this existed neither was wired: Timeout stored a value nothing read, and a
 // readiness wait ran on DefaultRetry's 5 attempts / 30s, so an app whose
-// first boot outlasted that landed in a terminal ERROR the orchestrator
-// never retries.
+// first boot outlasted that failed into ERROR and waited for a later
+// self-healing pass to re-drive it.
 
 // blockingHandler sleeps up to sleepFor, but reports immediately if the
 // request's own context is canceled first, so a test can tell "the server

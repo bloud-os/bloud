@@ -237,10 +237,10 @@ A PVR that is installed but has published no key yet is a third case:
 published it, and a keyless entry would only have to be corrected later, so the
 link is skipped with a warning and the next reconciliation picks the key up. A
 *transient* failure of Prowlarr or of the sibling (a connection failure, a 5xx, a
-429) is logged and retried on the next reconciliation instead; ERROR is terminal
-in the orchestrator, so a restarting PVR must not park this app in `failed`. A
-4xx (a key the PVR rejects, an invalid document) is a real fault and does fail
-the node.
+429) is logged and retried on the next reconciliation instead. A restarting PVR
+must not park this app in `failed`: that puts the node in ERROR and blocks
+dependents until the self-healing pass re-drives it. A 4xx (a key the PVR
+rejects, an invalid document) is a real fault and does fail the node.
 
 ## Security consequence (read this)
 

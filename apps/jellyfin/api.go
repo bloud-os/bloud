@@ -174,8 +174,9 @@ func (a *jellyfinAPI) getSystemInfo(ctx context.Context) (*SystemInfo, error) {
 // waitForSystemInfo polls /System/Info/Public until it answers 200 with JSON.
 // The container health check passes on the first 200, but Jellyfin oscillates
 // during first-run init (briefly 200 then 503 "Server is loading"). A single
-// 503 here must not fail PostStart (the reconciler treats PostStart errors as a
-// terminal node ERROR), so wait out the transient.
+// 503 here must not fail PostStart (a PostStart error records a retryable
+// failure and can park the node in ERROR until the self-healing pass re-drives
+// it), so wait out the transient.
 func (a *jellyfinAPI) waitForSystemInfo(ctx context.Context) (*SystemInfo, error) {
 	var info SystemInfo
 	err := a.cl.GET("/System/Info/Public").
@@ -253,9 +254,10 @@ func (a *jellyfinAPI) setStartupConfiguration(ctx context.Context) error {
 // credentials.
 func (a *jellyfinAPI) setStartupUser(ctx context.Context, username, password string) error {
 	// Best-effort wait for the async initial user to appear. A slow cold start
-	// must not fail PostStart (the node would land in terminal ERROR), and the
-	// POST below is the authoritative, idempotent step, so the wait's terminal
-	// error is deliberately ignored.
+	// must not fail PostStart (a PostStart error can park the node in ERROR until
+	// the self-healing pass re-drives it), and the POST below is the
+	// authoritative, idempotent step, so the wait's terminal error is
+	// deliberately ignored.
 	_ = a.cl.GET("/Startup/User").
 		Wait(appclient.StatusIs(http.StatusOK)).
 		WithRetry(startupUserPolicy).

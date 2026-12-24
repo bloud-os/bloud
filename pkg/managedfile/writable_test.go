@@ -50,8 +50,9 @@ func TestEnsureWritable_ModeIsTheWant(t *testing.T) {
 // TestEnsureWritable_AlreadyWritableIsUntouched pins the case the helper exists
 // for: a path that a container has taken over already carries the permission, so
 // it must be reported as done rather than chmodded. The chmod would fail with
-// EPERM against the container's subordinate uid, and a PreStart that fails is
-// terminal for the node.
+// EPERM against the container's subordinate uid, and a PreStart that fails puts
+// the node in ERROR and blocks dependents until the self-healing pass retries
+// it.
 //
 // The ownership that makes the chmod fail cannot be reproduced unprivileged, so
 // the decision on that failure is pinned in TestContainerOwned and this test

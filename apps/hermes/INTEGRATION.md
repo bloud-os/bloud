@@ -253,7 +253,7 @@ Measured with the real install ordering (host uid 1000, directory already
 | host agent writes it (temp + rename in the `0777` dir) | ok |
 
 So the agent can always write and can never read: the reverse of layer 1,
-landing on the same terminal error.
+landing on the same failure.
 
 It is the shell hook that sets the mode, not Hermes' Python. `save_config` →
 `atomic_yaml_write` → `_mode_for_write` *preserves* the existing mode, so a
