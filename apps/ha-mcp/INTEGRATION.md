@@ -289,10 +289,11 @@ system/normal tokens alone.
 **Provider removed under the consumer.** With `ha-mcp` installed and Home
 Assistant uninstalled, the env file dropped both `HOMEASSISTANT_*` keys, the
 server exited 1 (no configuration), and the node went to `ERROR` while the gate
-held the app up. Reinstalling brought it back with the new token. `ERROR` is
-terminal by engine design (`levels.go`: "never retry without an explicit status
-reset"), so this is the honest shape: a consumer whose provider was taken away
-says so until the operator acts, rather than pretending to serve.
+held the app up. Reinstalling brought it back with the new token. The
+orchestrator records the failure as retryable, so a later self-healing pass
+re-drives the node, and it returns to `ERROR` while the provider stays absent.
+This is the honest shape: a consumer whose provider was taken away says so
+until the operator acts, rather than pretending to serve.
 
 **The remote provider path is unit-tested, not live-verified.** Registering
 someone else's Home Assistant and reading the env file that lands is pinned by

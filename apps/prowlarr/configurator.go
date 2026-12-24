@@ -165,7 +165,8 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 	//     created *inside* the target directory, and after the first boot that
 	//     directory belongs to abc's subuid, so without world-write the next
 	//     auth repair (a UI settings save rewrites config.xml) fails with
-	//     EACCES, and a PreStart failure is terminal for the node.
+	//     EACCES, and a PreStart failure puts the node in ERROR until the
+	//     self-healing pass re-drives it.
 	//   - The shared downloads dir, which Prowlarr itself never mounts but the
 	//     PVRs do: whoever mounts it last owns its mode, and the container that
 	//     ends up running the import has to be able to write it.
@@ -277,10 +278,10 @@ func (c *Configurator) syncPvrApplications(ctx context.Context, state *configura
 // The one failure policy worth stating: a *transient* failure of the provider or
 // of Prowlarr itself (a connection failure, a 5xx, a 429; see
 // servarr.TransientFailure) leaves the link as it is and returns nil, because
-// ERROR is terminal in the orchestrator: failing the node over a provider that
-// is restarting would leave the app "failed" until an operator reinstalls it,
-// while the next reconciliation would have wired the link by itself. A 4xx is a
-// real fault (a rejected key, an invalid document) and is reported.
+// failing the node over a provider that is restarting would put the app in
+// ERROR and block dependents until the self-healing pass re-drove it, while the
+// next reconciliation would have wired the link by itself. A 4xx is a real
+// fault (a rejected key, an invalid document) and is reported.
 func (c *Configurator) reconcilePvrApplication(
 	ctx context.Context,
 	apps *applicationsAPI,
@@ -543,8 +544,8 @@ func applicationMatches(current, desired application) bool {
 // *transient* failure of the PVR or of Prowlarr itself (a connection failure, a
 // 5xx, a 429; see servarr.TransientFailure) is logged and returns nil, so the
 // phase ends and the next reconciliation retries the link. Anything else (a
-// rejected key, an invalid document) is returned, because ERROR is terminal in
-// the orchestrator and a real fault has to surface.
+// rejected key, an invalid document) is returned, because a real fault has to
+// surface as a failed node.
 func (c *Configurator) transientOrError(err error, target pvrTarget, message string) error {
 	if !servarr.TransientFailure(err) {
 		return err

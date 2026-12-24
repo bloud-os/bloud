@@ -612,8 +612,8 @@ func TestPreStartNoAPIKeyWritesNoCredential(t *testing.T) {
 // undo that from outside, because the directory belongs to the container's uid
 // mapped into the rootless podman subuid range (chmod is EPERM). These two
 // env vars are the only thing between a second reconciliation pass and a node
-// parked in error forever, so they are asserted here rather than trusted to a
-// comment beside them.
+// that keeps falling into ERROR, so they are asserted here rather than trusted
+// to a comment beside them.
 func TestMetadata_DeclaresTheDataDirPermissionContract(t *testing.T) {
 	raw, err := os.ReadFile("metadata.yaml")
 	if err != nil {
@@ -931,7 +931,7 @@ func TestReadConfig_NoRuntimeNamesTheCause(t *testing.T) {
 // end to end: the container owns config.yaml at a mode the host cannot read,
 // the operator's own keys live in it, and Bloud still has to merge its SSO
 // keys without losing them. Before the fallback this failed the pass and parked
-// the node in error permanently.
+// the node in error.
 func TestPreStart_MergesOverAConfigOnlyTheContainerCanRead(t *testing.T) {
 	dir := t.TempDir()
 	dataDir := filepath.Join(dir, "data")

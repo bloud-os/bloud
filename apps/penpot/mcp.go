@@ -73,9 +73,10 @@ type mcpPublisher struct {
 // sync reads the operator's MCP key and publishes or unpublishes the contract.
 //
 // Every failure path logs and returns nil. Penpot is a working design tool with
-// or without this wiring, and PostStart errors are terminal for the node, so a
-// database that is briefly unreachable would take the app out of the dashboard
-// to report a missing tool namespace. The periodic reconciliation pass re-runs
+// or without this wiring, and a PostStart error can park the node in ERROR
+// until the self-healing pass re-drives it, so a database that is briefly
+// unreachable would take the app out of the dashboard to report a missing tool
+// namespace. The periodic reconciliation pass re-runs
 // this, which is what makes "not now" a fine answer: the operator enabling MCP in
 // Penpot's UI is an outside-world change with no intent behind it, and the resync
 // is how Bloud notices that class of thing at all.

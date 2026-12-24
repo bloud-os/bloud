@@ -225,8 +225,9 @@ uninstall: the entry is kept, a warning is logged, and the next reconciliation
 retries. `Installed` is what decides between wiring and pruning, and a probe
 cannot stand in for it, because a probe could not tell "not installed" from
 "restarting": pruning on a probe verdict deleted wiring that was still wanted.
-ERROR is terminal in the orchestrator, so a restarting provider must not erase
-the wiring.
+Failing the node would park the app in ERROR and block dependents until the
+self-healing pass re-drove it, so a restarting provider must not erase the
+wiring.
 
 The prune only runs when this configurator's `PostStart` runs: a full lifecycle
 pass, or a staleness re-run. Uninstalling qBittorrent deletes its node, and a

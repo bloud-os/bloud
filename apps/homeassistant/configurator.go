@@ -305,9 +305,9 @@ func (c *Configurator) postStart(ctx context.Context, state *configurator.AppSta
 			// The OIDC provider registers at HA startup and its /auth/oidc/welcome
 			// view answers only once setup + discovery succeed. A fresh container can
 			// still be mid-boot (or mid first-run onboarding) when this probe runs, so
-			// a timeout is usually transient, but the orchestrator treats PostStart
-			// errors as terminal ERROR (only an explicit install intent resets them),
-			// so word this as a recoverable retry rather than a hard failure.
+			// a timeout is usually transient, but a PostStart error can park the node
+			// in ERROR until the self-healing pass re-drives it, so word this as a
+			// recoverable retry rather than a hard failure.
 			return fmt.Errorf("OIDC provider not yet live (%v); retry the install to reconcile and re-check it", err)
 		}
 		return nil

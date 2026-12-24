@@ -410,9 +410,10 @@ was **not** the image pull. The chain:
    set on disk (`ensureReverseProxy` → no change) and skipped the restart entirely:
    it never fixed the token; it just avoided the step that needed one, while the
    container kept running with a HA process that had loaded its own (unpatched)
-   entry. The pass itself had failed: the node landed in ERROR, which the
-   orchestrator treats as terminal. Nothing auto-reconciles it; only an explicit
-   install intent resets errored nodes (`pipeline.resetErroredNodes`).
+   entry. The pass itself had failed: the node landed in ERROR. Today the
+   orchestrator records that failure as retryable, and the self-healing pass
+   re-drives the node; an install intent resets errored nodes too
+   (`pipeline.resetErroredNodes`).
 
 Historical fix (token exchange): the onboarding authorization code is now
 exchanged for a real access token (see "First-run onboarding" above), which

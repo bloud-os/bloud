@@ -314,8 +314,10 @@ func (c *Configurator) onboardSeerr(ctx context.Context, state *configurator.App
 	// completes it (pointing Seerr at a Jellyfin they control) becomes its
 	// admin. With `sso.strategy: none` there is no gate in front of that, so the
 	// operator has to know. The node is deliberately left RUNNING rather than
-	// ERROR: ERROR is terminal, so a Seerr installed before its media server
-	// would never converge once Jellyfin appeared.
+	// ERROR: failing it would put the node in ERROR and block dependents until
+	// the self-healing pass re-drove it, so a Seerr installed before its media
+	// server would stay unavailable until then instead of converging on the next
+	// resync.
 	jellyfin, ok := mediaServerBinding(state)
 	if !ok {
 		c.logger.Warn("No media server is installed, so Seerr's onboarding is deferred; until one is, the instance is unconfigured and its setup wizard is reachable by anyone who can reach it",

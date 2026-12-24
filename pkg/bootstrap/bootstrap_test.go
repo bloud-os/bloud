@@ -83,8 +83,9 @@ func TestEnsureCreatesWhenLoginFails(t *testing.T) {
 }
 
 // The policy this package exists to enforce: an unverifiable admin is reported,
-// never a failure. A node that went ERROR here would stay failed until a human
-// intervened, over a condition that does not stop SSO users using the app.
+// never a failure. Failing the node here would put it in ERROR and block
+// dependents until a later self-healing pass re-drives it, over a condition
+// that does not stop SSO users using the app.
 func TestEnsureUnverifiedIsNotAnError(t *testing.T) {
 	ops, _, creates := scriptOps(
 		[]string{"", ""},

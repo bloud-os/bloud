@@ -757,8 +757,9 @@ func TestConfigurator_PostStart_WizardAlreadyComplete(t *testing.T) {
 func TestConfigurator_PostStart_ToleratesTransient503(t *testing.T) {
 	// Jellyfin serves /System/Info/Public as 200 during first-run init and then
 	// oscillates back to 503 "Server is loading" before stabilising. PostStart
-	// must wait this out rather than fail (a PostStart error is terminal in the
-	// reconciler, so the app would never reach RUNNING). Serve 503 twice, then 200.
+	// must wait this out rather than fail (a PostStart error can park the node in
+	// ERROR until the self-healing pass re-drives it, so this pass would not
+	// reach RUNNING). Serve 503 twice, then 200.
 	var infoCalls int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -856,8 +857,9 @@ func TestConfigurator_PostStart_WizardCheckNeverFailsPostStartOn503(t *testing.T
 	// Regression: on a cold install the API answered the health check with
 	// 200 (wizard pending), then stayed on 503 "Server is loading" past
 	// the old 5-attempt cap, and the loop's leftover error failed PostStart:
-	// a terminal node ERROR the reconciler never retries, so the install
-	// hung until the e2e timeout. The 503s must instead fall through to
+	// a node ERROR the reconciler would retry only on a later self-healing pass,
+	// so the install hung until the e2e timeout. The 503s must instead fall
+	// through to
 	// completeStartupWizard, which waits on /Startup/Configuration itself.
 	// Here the wizard reports ready via 401 (complete), so PostStart
 	// finishes; the point is that it does NOT error out of the wizard

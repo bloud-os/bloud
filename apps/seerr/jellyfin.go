@@ -212,7 +212,7 @@ func (c *Configurator) pushJellyfinKey(ctx context.Context, seerrKey, jellyfinKe
 // Jellyfin, push it into Seerr) and it is deliberately not fatal: Seerr itself
 // keeps working (its own login, requests, and the PVR links are unaffected), so
 // a failure here is logged and retried on the next reconciliation instead of
-// parking the node in the terminal ERROR state.
+// parking the node in ERROR until the self-healing pass re-drives it.
 func (c *Configurator) reconcileJellyfinCoupling(
 	ctx context.Context,
 	settingsPath string,

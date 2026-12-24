@@ -165,11 +165,13 @@ type NodeLifecycle interface {
 	//
 	// Error contract: PostStart has no retry of its own. On the full lifecycle
 	// path, a returned error records a retryable operation row and parks the
-	// node in ERROR. The self-heal pass resets retryable errors and re-drives
-	// the node, and an install intent resets them too. On the resync path, a
-	// returned error records a retryable failure and leaves a RUNNING node
-	// running for the next pass. The error is loud and blocks dependents, and
-	// the retry is a full lifecycle re-drive, not a wait. A configurator must
+	// node in ERROR. The error is loud and blocks dependents, and the self-heal
+	// pass resets retryable errors and re-drives the node. An install intent
+	// resets them too. A resync that needs no restart records a retryable
+	// failure and leaves the RUNNING node running for the next pass. A resync
+	// whose PreStart asks for a restart drives the full lifecycle, so a
+	// PostStart error can park the node in ERROR and block dependents too. The
+	// retry is a full lifecycle re-drive, not a wait. A configurator must
 	// therefore resolve transient conditions itself - wait for readiness or
 	// tolerate the failure - and return an error only for a genuine, persistent
 	// fault. A best-effort check that cannot be proven now should log and return

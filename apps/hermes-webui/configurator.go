@@ -127,8 +127,9 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 //
 // This is a best-effort check that logs rather than fails. The app can be
 // healthy and still have auth disabled if neither the password nor OIDC reached
-// it, and that is worth a WARN on the log; failing the node for it would be
-// terminal for a condition the next pass may well resolve.
+// it, and that is worth a WARN on the log; failing the node for it would park
+// it in ERROR and block dependents until the self-healing pass re-drove it,
+// over a condition the next pass may well resolve.
 func (c *Configurator) PostStart(_ context.Context, _ *configurator.AppState) error {
 	c.logger.Info("post-start: client password is published under the clientPassword contract",
 		"secret", clientPasswordSecret)

@@ -123,7 +123,8 @@ func TestPreStartFreshConfWritesManagedKeys(t *testing.T) {
 // host agent is neither owner nor group member of, and its init chowns what it
 // mounts. So every path Bloud merges into or pre-creates has to stay writable by
 // both; otherwise the merge that repairs a drifted WebUI key fails with EACCES,
-// and a PreStart failure is terminal for the node.
+// and a PreStart failure puts the node in ERROR until the self-healing pass
+// re-drives it.
 func TestPreStartMakesItsWritablePathsWorldWritable(t *testing.T) {
 	state := testState(t)
 	c := NewConfigurator(0, configurator.Deps{Logger: quietLogger(), HTTP: appclient.Factory{}})
