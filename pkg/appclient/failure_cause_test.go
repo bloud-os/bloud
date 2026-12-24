@@ -58,3 +58,20 @@ func TestWaitErrorNamesConnectionFailure(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "connection failure")
 }
+
+func TestWaitErrorNamesWithinTimeoutOnNonReadyStatus(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer srv.Close()
+
+	c := New(Spec{Name: "app", BaseURL: srv.URL})
+	err := c.GET("/probe").
+		Wait(StatusIs(http.StatusAccepted)).
+		Within(25 * time.Millisecond).
+		Interval(5 * time.Millisecond).
+		Do(context.Background())
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "timeout")
+	assert.ErrorIs(t, err, context.DeadlineExceeded)
+}

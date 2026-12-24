@@ -156,18 +156,6 @@ func (o *Orchestrator) recheckUpstreamHealth(appID string) {
 		if health != endpoints.HealthFailed && health != endpoints.HealthSuspect {
 			continue
 		}
-		health, _ = o.ai.Probe(context.Background(), use.endpoint.ID)
-		if health == endpoints.HealthFailed {
-			continue
-		}
-		for _, capability := range use.capabilities {
-			if capability != endpoints.ContractEmbeddings {
-				continue
-			}
-			health, _ = o.ai.ProbeCapability(context.Background(), use.endpoint.ID, capability, use.models[capability])
-			if health == endpoints.HealthFailed {
-				break
-			}
-		}
+		_, _ = o.ai.ProbeSelections(context.Background(), use.endpoint.ID)
 	}
 }

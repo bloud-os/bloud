@@ -120,10 +120,19 @@ func (r *Reader) SetDiscovery(id string, models []string, errText string) error 
 	if e.ModelsError != "" {
 		e.Health = HealthFailed
 		e.HealthError = e.ModelsError
-	} else {
-		e.Health = HealthHealthy
-		e.HealthError = ""
+		return r.Save(e)
 	}
+	if e.Health == HealthFailed {
+		// Save the discovered list before probing, because each probe persists its
+		// own health result from a fresh read of the record.
+		if err := r.Save(e); err != nil {
+			return err
+		}
+		r.ProbeSelections(context.Background(), id)
+		return nil
+	}
+	e.Health = HealthHealthy
+	e.HealthError = ""
 	return r.Save(e)
 }
 
@@ -177,6 +186,31 @@ func (r *Reader) Probe(ctx context.Context, id string) (string, string) {
 		return r.recordProbeFailure(id, "invalid endpoint: "+err.Error())
 	}
 	return r.probeRequest(ctx, id, http.MethodGet, ep.ModelsURL(), nil, "")
+}
+
+// ProbeSelections probes the endpoint model list and every capability whose
+// selection points at the endpoint. It stops at the first failure so a later
+// passing probe cannot clear an earlier failure.
+func (r *Reader) ProbeSelections(ctx context.Context, id string) (string, string) {
+	health, cause := r.Probe(ctx, id)
+	if health == HealthFailed {
+		return health, cause
+	}
+	sels, err := r.Selections()
+	if err != nil {
+		return health, cause
+	}
+	for _, capability := range Capabilities {
+		sel, ok := sels[capability]
+		if !ok || sel.EndpointID != id {
+			continue
+		}
+		health, cause = r.ProbeCapability(ctx, id, capability, sel.Model)
+		if health == HealthFailed {
+			return health, cause
+		}
+	}
+	return health, cause
 }
 
 // ProbeCapability probes the route one capability dials with its selected model,

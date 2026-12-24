@@ -243,3 +243,29 @@ func TestBlockedDependentSaysItIsWaitingOnFailedDependency(t *testing.T) {
 	assert.Equal(t, graph.StatusInitializing, nodeB.ActualStatus, "blocked is not a failure")
 	assert.Contains(t, nodeB.Error, "waiting on failed dependency a")
 }
+
+func TestRecheckUpstreamHealthProbesEverySelectedCapability(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/embeddings":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		}
+	}))
+	defer upstream.Close()
+
+	appStore := NewFakeAppStore()
+	install(t, appStore, "hermes", nil)
+	orch, _ := bindingsOrchestrator(t, appStore, inferenceConsumer("hermes", instanceSrc))
+	pointCapability(t, orch, endpoints.ContractInference, "shared", "Shared", upstream.URL+"/v1", "chat")
+	require.NoError(t, orch.ai.SetSelection(endpoints.ContractEmbeddings, endpoints.Selection{EndpointID: "shared", Model: "embed"}))
+	require.NoError(t, orch.ai.SetHealth("shared", endpoints.HealthFailed, "HTTP 500"))
+
+	orch.recheckUpstreamHealth("hermes")
+
+	health, cause := orch.ai.Health("shared")
+	assert.Equal(t, endpoints.HealthFailed, health, "an inference success must not hide a failing embeddings selection")
+	assert.Contains(t, cause, "500")
+}

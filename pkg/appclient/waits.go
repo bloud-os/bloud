@@ -171,7 +171,7 @@ func (w *Wait) Do(ctx context.Context) error {
 			return w.conclude(st.sawGood, attempt, st.lastStatus, st.lastBody, st.lastErr, fmt.Errorf("exhausted %d attempts", attempt))
 		}
 		if policy.Deadline > 0 && time.Since(start) >= policy.Deadline {
-			return w.conclude(st.sawGood, attempt, st.lastStatus, st.lastBody, st.lastErr, fmt.Errorf("deadline exceeded"))
+			return w.conclude(st.sawGood, attempt, st.lastStatus, st.lastBody, st.lastErr, fmt.Errorf("deadline exceeded: %w", context.DeadlineExceeded))
 		}
 		w.call.c.sleeper(w.call.nextDelay(policy, attempt, st.lastErr))
 	}

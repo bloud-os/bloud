@@ -149,3 +149,27 @@ func TestMarkSuspectDoesNotDowngradeFailure(t *testing.T) {
 	assert.Equal(t, HealthHealthy, got)
 	assert.Empty(t, cause)
 }
+
+func TestSetDiscoveryKeepsFailedCapabilityYetUnhealthy(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/embeddings":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		}
+	}))
+	defer upstream.Close()
+
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "embed", Name: "Embedder", BaseURL: upstream.URL + "/v1"}))
+	require.NoError(t, r.SetSelection(ContractEmbeddings, Selection{EndpointID: "embed", Model: "m"}))
+	require.NoError(t, r.SetHealth("embed", HealthFailed, "HTTP 500"))
+
+	require.NoError(t, r.SetDiscovery("embed", []string{"m"}, ""))
+
+	health, cause := r.Health("embed")
+	assert.Equal(t, HealthFailed, health, "a model list success must not clear a failed capability probe")
+	assert.Contains(t, cause, "500")
+}
