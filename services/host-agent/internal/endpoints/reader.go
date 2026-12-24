@@ -3,6 +3,7 @@
 package endpoints
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -173,41 +174,76 @@ func (r *Reader) Probe(ctx context.Context, id string) (string, string) {
 	}
 	ep, err := inference.ParseEndpoint(e.BaseURL)
 	if err != nil {
-		cause := "invalid endpoint: " + err.Error()
-		_ = r.SetHealth(id, HealthFailed, cause)
-		return HealthFailed, cause
+		return r.recordProbeFailure(id, "invalid endpoint: "+err.Error())
 	}
+	return r.probeRequest(ctx, id, http.MethodGet, ep.ModelsURL(), nil, "")
+}
+
+// ProbeCapability probes the route one capability dials with its selected model,
+// so a server that answers /models while failing /embeddings is still recorded
+// failed. Capabilities without a cheap capability probe fall back to the
+// model-list probe.
+func (r *Reader) ProbeCapability(ctx context.Context, id, capability, model string) (string, string) {
+	if capability != ContractEmbeddings {
+		return r.Probe(ctx, id)
+	}
+	e, ok := r.Find(id)
+	if !ok {
+		return "", ""
+	}
+	ep, err := inference.ParseEndpoint(e.BaseURL)
+	if err != nil {
+		return r.recordProbeFailure(id, "invalid endpoint: "+err.Error())
+	}
+	payload := map[string]any{"input": "health check"}
+	if m := strings.TrimSpace(model); m != "" {
+		payload["model"] = m
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return r.recordProbeFailure(id, "invalid probe request: "+err.Error())
+	}
+	return r.probeRequest(ctx, id, http.MethodPost, ep.String()+"/embeddings", body, "application/json")
+}
+
+// probeRequest performs one bounded health probe and records the resulting
+// signal. A nil body sends no request body.
+func (r *Reader) probeRequest(ctx context.Context, id, method, rawURL string, body []byte, contentType string) (string, string) {
 	probeCtx, cancel := context.WithTimeout(ctx, ProbeTimeout)
 	defer cancel()
-	req, err := http.NewRequestWithContext(probeCtx, http.MethodGet, ep.ModelsURL(), nil)
-	if err != nil {
-		cause := "connection failure: " + err.Error()
-		_ = r.SetHealth(id, HealthFailed, cause)
-		return HealthFailed, cause
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
 	}
+	req, err := http.NewRequestWithContext(probeCtx, method, rawURL, reader)
+	if err != nil {
+		return r.recordProbeFailure(id, "connection failure: "+err.Error())
+	}
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	req.Header.Set("Accept", "application/json")
 	if key := r.APIKey(id); key != "" {
 		req.Header.Set("Authorization", "Bearer "+key)
 	}
-	req.Header.Set("Accept", "application/json")
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
-		cause := probeErrorCause(probeCtx, err)
-		_ = r.SetHealth(id, HealthFailed, cause)
-		return HealthFailed, cause
+		return r.recordProbeFailure(id, probeErrorCause(probeCtx, err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
-		cause := probeErrorCause(probeCtx, err)
-		_ = r.SetHealth(id, HealthFailed, cause)
-		return HealthFailed, cause
+		return r.recordProbeFailure(id, probeErrorCause(probeCtx, err))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		cause := fmt.Sprintf("HTTP %s", resp.Status)
-		_ = r.SetHealth(id, HealthFailed, cause)
-		return HealthFailed, cause
+		return r.recordProbeFailure(id, fmt.Sprintf("HTTP %s", resp.Status))
 	}
 	_ = r.SetHealth(id, HealthHealthy, "")
 	return HealthHealthy, ""
+}
+
+func (r *Reader) recordProbeFailure(id, cause string) (string, string) {
+	_ = r.SetHealth(id, HealthFailed, cause)
+	return HealthFailed, cause
 }
 
 // probeErrorCause names a transport failure as a timeout or a connection failure

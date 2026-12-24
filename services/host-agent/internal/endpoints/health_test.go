@@ -4,6 +4,7 @@ package endpoints
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -86,6 +87,46 @@ func TestProbeRecordsBodyTimeout(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, HealthFailed, got.Health)
 	assert.Contains(t, got.HealthError, "timeout")
+}
+
+func TestProbeCapabilityChecksEmbeddingsRoute(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		case "/v1/embeddings":
+			if r.Method != http.MethodPost {
+				w.WriteHeader(http.StatusMethodNotAllowed)
+				return
+			}
+			var body struct {
+				Model string `json:"model"`
+				Input string `json:"input"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Model != "m" || body.Input == "" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer upstream.Close()
+
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "embed", Name: "Embedder", BaseURL: upstream.URL + "/v1"}))
+	require.NoError(t, r.SaveAPIKey("embed", "sk-test"))
+
+	health, cause := r.ProbeCapability(context.Background(), "embed", ContractEmbeddings, "m")
+	assert.Equal(t, HealthFailed, health)
+	assert.Contains(t, cause, "500")
+
+	got, ok := r.Find("embed")
+	require.True(t, ok)
+	assert.Equal(t, HealthFailed, got.Health)
+	assert.Contains(t, got.HealthError, "500")
 }
 
 func TestMarkSuspectDoesNotDowngradeFailure(t *testing.T) {

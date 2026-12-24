@@ -4,6 +4,7 @@ package orchestrator
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -14,6 +15,7 @@ import (
 	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/graph"
@@ -53,6 +55,75 @@ func TestAnnotateUpstreamFailureNamesEndpointAndCause(t *testing.T) {
 	assert.Contains(t, cause, "500")
 }
 
+func TestAnnotateUpstreamFailureProbesEmbeddingsRoute(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/v1/embeddings" {
+			if r.Method != http.MethodPost || r.Header.Get("Authorization") != "Bearer sk-test" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			var body struct {
+				Model string `json:"model"`
+			}
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Model != "m" {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer upstream.Close()
+
+	appStore := NewFakeAppStore()
+	install(t, appStore, "hindsight", nil)
+	orch, _ := bindingsOrchestrator(t, appStore, embeddingConsumer("hindsight"))
+	pointCapability(t, orch, endpoints.ContractEmbeddings, "embed", "Embedder", upstream.URL+"/v1", "m")
+	require.NoError(t, orch.ai.SaveAPIKey("embed", "sk-test"))
+
+	got := orch.annotateUpstreamFailure("hindsight", errors.New("gate probe failed"))
+	require.Error(t, got)
+	assert.Contains(t, got.Error(), "embeddings")
+	assert.Contains(t, got.Error(), "Embedder")
+	assert.Contains(t, got.Error(), upstream.URL+"/v1")
+	assert.Contains(t, got.Error(), "500")
+	assert.Contains(t, got.Error(), "gate probe failed")
+
+	health, cause := orch.ai.Health("embed")
+	assert.Equal(t, endpoints.HealthFailed, health)
+	assert.Contains(t, cause, "500")
+}
+
+func TestAnnotateUpstreamFailureClassifiesConsumerEndpointError(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer upstream.Close()
+
+	appStore := NewFakeAppStore()
+	install(t, appStore, "hindsight", nil)
+	orch, _ := bindingsOrchestrator(t, appStore, embeddingConsumer("hindsight"))
+	pointCapability(t, orch, endpoints.ContractEmbeddings, "embed", "Embedder", upstream.URL+"/v1", "m")
+
+	got := orch.annotateUpstreamFailure("hindsight", &appclient.HTTPError{
+		Name:   "hindsight",
+		Method: http.MethodPost,
+		URL:    upstream.URL + "/v1/embeddings",
+		Status: http.StatusInternalServerError,
+		Body:   []byte("upstream exploded"),
+	})
+	require.Error(t, got)
+	assert.Contains(t, got.Error(), "Embedder")
+	assert.Contains(t, got.Error(), "500")
+
+	health, cause := orch.ai.Health("embed")
+	assert.Equal(t, endpoints.HealthFailed, health)
+	assert.Contains(t, cause, "500")
+}
+
 func TestAnnotateUpstreamFailureMarksSuspectWhenProbePasses(t *testing.T) {
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -67,7 +138,11 @@ func TestAnnotateUpstreamFailureMarksSuspectWhenProbePasses(t *testing.T) {
 
 	got := orch.annotateUpstreamFailure("hindsight", errors.New("gate probe failed"))
 	require.Error(t, got)
-	assert.Equal(t, "gate probe failed", got.Error())
+	assert.Contains(t, got.Error(), "embeddings")
+	assert.Contains(t, got.Error(), "Embedder")
+	assert.Contains(t, got.Error(), upstream.URL+"/v1")
+	assert.Contains(t, got.Error(), "consumer hindsight failed: gate probe failed")
+	assert.Contains(t, got.Error(), "suspect")
 
 	health, cause := orch.ai.Health("embed")
 	assert.Equal(t, endpoints.HealthSuspect, health)
