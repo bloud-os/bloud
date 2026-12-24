@@ -1,11 +1,23 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 	import Callout from './Callout.svelte';
+	import IconButton from './IconButton.svelte';
 	import { usePublicUrl } from '$lib/store';
 
 	// The platform owns the store, the draft, the read state and the consent gate.
 	// This component owns the markup.
 	const url = usePublicUrl();
+	let copied = $state(false);
+
+	async function copyAddress() {
+		if (!url.edit) return;
+		try {
+			await navigator.clipboard.writeText(url.edit);
+			copied = true;
+		} catch {
+			// Clipboard unavailable; the address stays on screen to select by hand.
+		}
+	}
 </script>
 
 <section class="section address-section">
@@ -54,6 +66,12 @@
 				spellcheck="false"
 				required
 				bind:value={url.edit}
+				oninput={() => (copied = false)}
+			/>
+			<IconButton
+				icon={copied ? 'check-circle' : 'copy'}
+				title={copied ? 'Copied' : 'Copy address'}
+				onclick={() => void copyAddress()}
 			/>
 			<button
 				class="btn btn-primary"
@@ -63,6 +81,9 @@
 				Save
 			</button>
 		</form>
+		{#if copied}
+			<span class="visually-hidden" role="status">Public address copied to the clipboard.</span>
+		{/if}
 	{/if}
 
 	{#if url.error}
@@ -182,6 +203,10 @@
 		.address-form {
 			flex-direction: column;
 			align-items: stretch;
+		}
+
+		.address-form :global(.icon-btn) {
+			align-self: flex-start;
 		}
 
 		.address-form .btn {

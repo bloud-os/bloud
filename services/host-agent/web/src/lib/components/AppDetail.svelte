@@ -1,5 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
+	import { browser } from '$app/environment';
 	import AppIcon from './AppIcon.svelte';
 	import Button from './Button.svelte';
 	import CloseButton from './CloseButton.svelte';
@@ -7,6 +8,7 @@
 	import Icon from './Icon.svelte';
 	import type { CatalogApp } from '$lib/types';
 	import type { BriefSection } from '$lib/utils/installBrief';
+	import { getAppUrl } from '$lib/utils/appUrl';
 	import { isAdmin, select } from '$lib/store';
 
 	const admin = select(isAdmin);
@@ -59,6 +61,19 @@
 	// the backend would refuse.
 	let blockers = $derived(app.installBlockers ?? []);
 	let blocked = $derived(!installed && !installing && blockers.length > 0);
+	let launchUrl = $derived(browser ? getAppUrl(app.catalogId) : '');
+	let copiedUrl = $state<string | null>(null);
+	let copied = $derived(copiedUrl !== null && copiedUrl === launchUrl);
+
+	async function copyLaunchUrl() {
+		if (!launchUrl) return;
+		try {
+			await navigator.clipboard.writeText(launchUrl);
+			copiedUrl = launchUrl;
+		} catch {
+			// Clipboard unavailable; the address stays on screen to select by hand.
+		}
+	}
 
 	function doInstall() {
 		oninstall(app.catalogId);
@@ -139,6 +154,20 @@
 			<Icon name="check-circle" size={20} />
 			<span>This app is installed</span>
 		</div>
+		{#if launchUrl}
+			<div class="launch-url">
+				<span class="launch-label">Launch URL</span>
+				<code>{launchUrl}</code>
+				<IconButton
+					icon={copied ? 'check-circle' : 'copy'}
+					title={copied ? 'Copied' : 'Copy launch URL'}
+					onclick={() => void copyLaunchUrl()}
+				/>
+				{#if copied}
+					<span class="visually-hidden" role="status">Launch URL copied to the clipboard.</span>
+				{/if}
+			</div>
+		{/if}
 	{/if}
 </div>
 
@@ -281,6 +310,35 @@
 		background: var(--color-success-bg);
 		color: var(--color-success);
 		border-radius: var(--radius-md);
+	}
+
+	.launch-url {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto;
+		align-items: center;
+		gap: var(--space-xs) var(--space-sm);
+		margin-top: var(--space-md);
+		padding: var(--space-sm) var(--space-sm) var(--space-sm) var(--space-md);
+		background: var(--color-bg-subtle);
+		border: 1px solid var(--color-border);
+		border-radius: var(--radius-md);
+	}
+
+	.launch-label {
+		grid-column: 1 / -1;
+		font-size: 0.6875rem;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+		color: var(--color-text-muted);
+	}
+
+	.launch-url code {
+		min-width: 0;
+		overflow-wrap: anywhere;
+		font-family: var(--font-mono);
+		font-size: 0.8125rem;
+		color: var(--color-text-secondary);
 	}
 
 	.alert {
