@@ -328,9 +328,11 @@ Teardown is the orchestrator's job: it removes the app's containers and, on a
 clear-data uninstall, the app data directory. A configurator only implements
 `configurator.Remover` (`Remove(ctx, state, clearData bool) error`) when it owns
 teardown the orchestrator cannot express; most apps do not. A `PostStart` that
-returns an error puts the node in ERROR and records a retryable failure. The
-self-heal pass re-drives the node on a later pass, and an install intent resets
-it too. Resolve transient conditions (waits, retries) inside it and return an
+returns an error records a retryable failure. On the full lifecycle path, the
+error also parks the node in ERROR; the self-heal pass re-drives the node on a
+later pass, and an install intent resets it too. On the resync path, the error
+records a retryable failure and leaves a RUNNING node running for the next pass.
+Resolve transient conditions (waits, retries) inside it and return an
 error only for a real fault. Do not use the self-heal retry as a substitute for a
 declared readiness wait.
 
