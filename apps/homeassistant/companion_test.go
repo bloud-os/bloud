@@ -42,6 +42,9 @@ type fakeCompanionHA struct {
 
 	mints   int
 	deletes []string
+	// closeOnDelete models Home Assistant closing the WebSocket session that
+	// used the token it just deleted, before it sends the result.
+	closeOnDelete bool
 	// configStatus answers GET /api/config: 200 for a live token, 401 for a
 	// dead one. A test can pin it to 500 to model an unreachable instance.
 	configStatus int
@@ -190,6 +193,13 @@ func (f *fakeCompanionHA) handleWS(w http.ResponseWriter, r *http.Request) {
 			f.tokenEntries = kept
 			delete(f.validTokens, "long-lived-1")
 			f.mu.Unlock()
+			if f.closeOnDelete {
+				_ = conn.WriteMessage(
+					websocket.CloseMessage,
+					websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
+				)
+				return
+			}
 			_ = conn.WriteJSON(map[string]any{"id": msg["id"], "type": "result", "success": true, "result": map[string]any{}})
 		default:
 			_ = conn.WriteJSON(map[string]any{"id": id, "type": "result", "success": false, "message": "unknown command"})
@@ -338,6 +348,27 @@ func TestRevokeCompanionTokenOnlyDeletesItsOwn(t *testing.T) {
 		"id": "someone-elses", "client_name": "GPS Logger", "type": longLivedTokenType,
 	})
 	fake.mu.Unlock()
+
+	require.NoError(t, c.revokeCompanionToken(ctx))
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Equal(t, []string{"entry-1"}, fake.deletes)
+}
+
+// TestRevokeCompanionTokenWhenHomeAssistantClosesTheSession covers the real
+// server: deleting the token that authenticated the WebSocket ends the session
+// before a result arrives, and the uninstall must still see a clean revoke.
+func TestRevokeCompanionTokenWhenHomeAssistantClosesTheSession(t *testing.T) {
+	fake := newFakeCompanionHA(t)
+	fake.closeOnDelete = true
+	secrets := newCompanionSecrets()
+	c := newCompanionConfigurator(t, fake, secrets)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.ensureCompanionToken(ctx)
+	require.NoError(t, err)
 
 	require.NoError(t, c.revokeCompanionToken(ctx))
 

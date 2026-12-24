@@ -5,7 +5,10 @@ package homeassistant
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+
+	"github.com/gorilla/websocket"
 
 	"github.com/bloud-os/bloud/pkg/configurator"
 )
@@ -173,6 +176,13 @@ func (c *Configurator) revokeCompanionToken(ctx context.Context) error {
 			"type":             "auth/delete_refresh_token",
 			"refresh_token_id": t.ID,
 		}); err != nil {
+			// Home Assistant closes the session that used the token it just
+			// deleted, so the connection ends before the result arrives. The
+			// delete itself succeeded.
+			if isTokenRevokedClose(err) {
+				deleted++
+				break
+			}
 			return err
 		}
 		deleted++
@@ -181,6 +191,13 @@ func (c *Configurator) revokeCompanionToken(ctx context.Context) error {
 		c.logger.Info("revoked the Home Assistant companion tokens", "count", deleted)
 	}
 	return nil
+}
+
+// isTokenRevokedClose reports the close Home Assistant sends after deleting the
+// token that authenticated this WebSocket.
+func isTokenRevokedClose(err error) bool {
+	var closeErr *websocket.CloseError
+	return errors.As(err, &closeErr) && closeErr.Code == websocket.CloseNormalClosure
 }
 
 // Remove revokes the companion token while Home Assistant can still be reached.
