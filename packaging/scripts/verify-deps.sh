@@ -30,6 +30,11 @@ if [ ! -f "$DEB" ]; then
 	exit 1
 fi
 
+# Packages host-agent and the maintainer scripts invoke directly. The package
+# must declare each one; sections 2 and 4 check the declaration and the apt
+# plan against this same list.
+REQUIRED_PACKAGES="podman uidmap dbus-user-session ca-certificates adduser systemd"
+
 fail() {
 	printf 'FAIL: %s\n' "$1" >&2
 	exit 1
@@ -75,7 +80,7 @@ while read -r name; do
 done <"/tmp/bloud-declared"
 
 printf '\n== 2. the runtime set host-agent needs is declared ==\n'
-for name in podman uidmap dbus-user-session ca-certificates adduser systemd; do
+for name in $REQUIRED_PACKAGES; do
 	if ! is_declared "$name"; then
 		fail "Depends does not declare $name"
 	fi
@@ -104,7 +109,7 @@ if ! apt-get install -s -y "$DEB" >/tmp/bloud-apt-plan.out 2>&1; then
 	sed -n '1,40p' /tmp/bloud-apt-plan.out
 	fail "apt could not resolve the package's dependencies"
 fi
-for name in podman uidmap dbus-user-session ca-certificates adduser systemd; do
+for name in $REQUIRED_PACKAGES; do
 	if ! is_planned_or_installed "$name"; then
 		fail "the apt install plan does not include $name"
 	fi

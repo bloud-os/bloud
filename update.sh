@@ -10,7 +10,7 @@
 # upgrade that goes wrong has a restore point. If install.sh fails, Bloud is
 # already back up and running the previous version.
 #
-# Expects install.sh (and backup.sh) to sit next to this script in a checkout.
+# Expects install.sh, backup.sh, and scripts/ops-common.sh in this checkout.
 # Run it through sudo, like install.sh.
 #
 # Usage: sudo ./update.sh [options]
@@ -27,16 +27,10 @@ set -eu
 
 PROG=update.sh
 script_dir="$(cd "$(dirname "$0")" && pwd -P)"
+. "$script_dir/scripts/ops-common.sh"
 backup_sh="$script_dir/backup.sh"
 install_sh="$script_dir/install.sh"
 port="${BLOUD_PORT:-3000}"
-
-log() { printf '==> %s\n' "$*"; }
-warn() { printf '%s: %s\n' "$PROG" "$*" >&2; }
-die() {
-	printf '%s: %s\n' "$PROG" "$*" >&2
-	exit 1
-}
 
 usage() {
 	sed -n '3,24p' "$0" | sed 's/^# \{0,1\}//'
