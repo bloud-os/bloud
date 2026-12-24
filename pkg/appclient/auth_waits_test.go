@@ -4,6 +4,7 @@ package appclient
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -60,6 +61,39 @@ func TestToken_Still401AfterRefresh_SurfacesError(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, 401, StatusOf(err))
 	assert.Equal(t, int32(2), atomic.LoadInt32(&fetches), "initial fetch + one refresh, no more")
+}
+
+// Stream shares the 401 refresh path with plain calls: it invalidates the
+// cached token once, refetches, and streams the retried response.
+func TestStream_RefreshesTokenOnceOn401(t *testing.T) {
+	var fetches int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "Bearer tok-1" {
+			_, _ = w.Write([]byte("ok"))
+			return
+		}
+		w.WriteHeader(http.StatusUnauthorized)
+	}))
+	t.Cleanup(srv.Close)
+	src := CachedToken(func(ctx context.Context) (string, error) {
+		n := atomic.AddInt32(&fetches, 1)
+		if n == 1 {
+			return "bad", nil
+		}
+		return "tok-1", nil
+	})
+	c := New(Spec{Name: "t", BaseURL: srv.URL, Tokens: &TokenSpec{Source: src}})
+	c.WithSleeper(func(time.Duration) {})
+
+	var body string
+	err := c.GET("/stream").Stream(context.Background(), func(r io.Reader) error {
+		b, err := io.ReadAll(r)
+		body = string(b)
+		return err
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "ok", body)
+	assert.Equal(t, int32(2), atomic.LoadInt32(&fetches), "refetched once after 401")
 }
 
 func TestCachedToken_SingleFlight(t *testing.T) {

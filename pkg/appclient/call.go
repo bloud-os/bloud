@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strings"
 	"time"
 )
 
@@ -372,22 +373,13 @@ func (x *Call) fullURL() string {
 	base := x.c.resolveBaseURL()
 	full := base + x.path
 	if len(x.query) > 0 {
-		if containsByte(full, '?') {
+		if strings.Contains(full, "?") {
 			full += "&" + x.query.Encode()
 		} else {
 			full += "?" + x.query.Encode()
 		}
 	}
 	return full
-}
-
-func containsByte(s string, b byte) bool {
-	for i := 0; i < len(s); i++ {
-		if s[i] == b {
-			return true
-		}
-	}
-	return false
 }
 
 // applyAuth attaches credentials to the request per the client's auth config.
@@ -416,6 +408,17 @@ func (x *Call) effectivePolicy() RetryPolicy {
 
 // run executes the call with the retry policy and returns the result.
 func (x *Call) run(ctx context.Context) (result, error) {
+	return x.withRetry(ctx, func(ctx context.Context, attempt int) (result, error) {
+		// nil predicate: this is a plain call, not a wait probe, so the body
+		// is read to EOF rather than to the first acceptable chunk.
+		return x.attemptOnce(ctx, attempt, nil)
+	})
+}
+
+// withRetry is the one retry loop for plain calls and streams. Transient
+// failures retry when the verb allows it, the policy budget ends the loop, and
+// caller cancellation is terminal.
+func (x *Call) withRetry(ctx context.Context, attemptFn func(ctx context.Context, attempt int) (result, error)) (result, error) {
 	if x.buildErr != nil {
 		return result{}, x.buildErr
 	}
@@ -431,9 +434,7 @@ func (x *Call) run(ctx context.Context) (result, error) {
 			return result{}, err
 		}
 		attempt++
-		// nil predicate: this is a plain call, not a wait probe, so the body
-		// is read to EOF rather than to the first acceptable chunk.
-		res, err := x.attemptOnce(ctx, attempt, nil)
+		res, err := attemptFn(ctx, attempt)
 		if err == nil {
 			return res, nil
 		}

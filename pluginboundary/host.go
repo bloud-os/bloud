@@ -52,12 +52,13 @@ type HostConfig struct {
 	// TraefikPort is the local proxy port, for host-side URLs.
 	TraefikPort int
 
-	// Contracts lists the contracts the plugin may read. Empty sends none,
-	// which is the deny default.
+	// Contracts is the declared contract scope sent to the plugin at Configure.
+	// The host does not filter PhaseArgs.Integrations by it yet.
 	Contracts []string
 
-	// Containers lists the container names the plugin may act on. Empty sends
-	// none.
+	// Containers is the declared container scope sent to the plugin at
+	// Configure. The host does not wire Runtime callbacks across the boundary
+	// yet.
 	Containers []string
 
 	// PhaseBudget bounds each phase call. Zero uses configurator.PhaseBudget.
@@ -137,19 +138,19 @@ func NewHost(cfg HostConfig) (*Host, error) {
 		client.Kill()
 		return nil, fmt.Errorf("pluginboundary: %q dispensed %T", PluginName, raw)
 	}
-	node.protocol = client.NegotiatedVersion()
+	protocol := client.NegotiatedVersion()
 
 	h := &Host{
 		client:   client,
 		node:     node,
-		protocol: node.protocol,
+		protocol: protocol,
 		cfg:      cfg,
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), cfg.PhaseBudget)
 	defer cancel()
 	resp, err := node.Configure(ctx, ConfigureArgs{
-		Protocol:         node.protocol,
+		Protocol:         protocol,
 		Node:             cfg.Node,
 		App:              cfg.App,
 		OperatorEmail:    cfg.OperatorEmail,
@@ -203,10 +204,9 @@ func (p *nodeClientPlugin) Client(b *plugin.MuxBroker, c *rpc.Client) (interface
 // uses Client.Go and races the deadline, which lets the host abandon a wedged
 // plugin instead of blocking the pass.
 type nodeRPCClient struct {
-	broker   *plugin.MuxBroker
-	rpc      *rpc.Client
-	cfg      HostConfig
-	protocol int
+	broker *plugin.MuxBroker
+	rpc    *rpc.Client
+	cfg    HostConfig
 }
 
 func (n *nodeRPCClient) Configure(ctx context.Context, args ConfigureArgs) (ConfigureResp, error) {
@@ -214,7 +214,6 @@ func (n *nodeRPCClient) Configure(ctx context.Context, args ConfigureArgs) (Conf
 	go n.broker.AcceptAndServe(id, &secretsServer{
 		provider: n.cfg.Secrets,
 		app:      n.cfg.App,
-		logger:   n.cfg.Logger,
 	})
 	args.SecretsBrokerID = id
 

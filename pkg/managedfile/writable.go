@@ -36,12 +36,19 @@ func EnsureWritable(path string, mode os.FileMode) error {
 		return nil
 	}
 	if err := os.Chmod(path, mode); err != nil {
-		if errors.Is(err, fs.ErrPermission) && containerOwned(info) {
+		if toleratesChmodFailure(err, info) {
 			return nil
 		}
 		return err
 	}
 	return nil
+}
+
+// toleratesChmodFailure reports whether a chmod refusal is the permanent
+// foreign-owner case. The owner is the process that writes there, so both
+// mode helpers accept it instead of failing the pass.
+func toleratesChmodFailure(err error, info fs.FileInfo) bool {
+	return errors.Is(err, fs.ErrPermission) && containerOwned(info)
 }
 
 // containerOwned reports whether path belongs to a user other than the one

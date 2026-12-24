@@ -5,6 +5,7 @@ package appclient
 import (
 	"context"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/http/httptest"
@@ -282,4 +283,28 @@ func TestCaptureHeader_LatestSuccessfulAttemptWins(t *testing.T) {
 		CaptureHeader("Mcp-Session-Id", &session).Do(context.Background())
 	require.NoError(t, err)
 	assert.Equal(t, "session-2", session)
+}
+
+// Stream shares the call retry loop, so a transient status retries and the
+// consume callback sees only a successful body.
+func TestStream_RetriesTransientThenSucceeds(t *testing.T) {
+	var calls int32
+	c := newTestClient(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := atomic.AddInt32(&calls, 1)
+		if n < 3 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("streamed"))
+	}))
+
+	var got string
+	err := c.GET("/stream").Stream(context.Background(), func(body io.Reader) error {
+		b, err := io.ReadAll(body)
+		got = string(b)
+		return err
+	})
+	require.NoError(t, err)
+	assert.Equal(t, "streamed", got)
+	assert.Equal(t, int32(3), atomic.LoadInt32(&calls), "stream retries 503 until success")
 }

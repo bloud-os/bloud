@@ -84,13 +84,14 @@ type ConfigureArgs struct {
 	// on. The plugin dials it once and reuses the connection.
 	SecretsBrokerID uint32
 
-	// Contracts lists the contracts this plugin may read. The host sends only
-	// these in PhaseArgs.Integrations, which is how "declare a contract" stays
-	// distinct from "receive every contract".
+	// Contracts lists the contracts this plugin declares it reads. The host
+	// carries the list in Configure, but PhaseArgs still sends every resolved
+	// integration. Filtering is not implemented yet.
 	Contracts []string
 
-	// Containers lists the container names this plugin may act on. The host
-	// checks ownership against the io.bloud.app label before it runs anything.
+	// Containers lists the container names this plugin declares it may act on.
+	// The host carries the list in Configure. Runtime callbacks are not wired
+	// across the boundary yet.
 	Containers []string
 }
 

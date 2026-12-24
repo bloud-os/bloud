@@ -47,13 +47,6 @@ const (
 	// downloadClientPriority is the vendor default for a torrent client; the
 	// field decides the order clients are asked for a release.
 	downloadClientPriority = 1
-
-	// APIKeyHeader is the header every Servarr API request authenticates with
-	// (the API also accepts ?apikey=). pkg/servarr's own client sends it as
-	// apiKeyHeader; consumers that make their own calls through pkg/appclient
-	// (the root-folder step Sonarr and Radarr own) send the same header
-	// through this name rather than repeating the literal.
-	APIKeyHeader = apiKeyHeader
 )
 
 // DownloadClientSpec is the qBittorrent download client one Servarr instance

@@ -103,8 +103,8 @@ func (a PVRApp) RootFolderResource() string { return "/" + a.APIPath + "/rootfol
 // library root folder, always, and the qBittorrent download client whenever
 // that provider is installed.
 type PVRConfigurator struct {
+	configurator.Base
 	app    PVRApp
-	port   int
 	logger *slog.Logger
 	api    *Client
 
@@ -122,53 +122,27 @@ type PVRConfigurator struct {
 	// consumers. Nil in degraded contexts (no secret store), which only skips
 	// the publication.
 	secrets configurator.AppSecretsProvider
-
-	// baseURL is a test seam: when set, the own-API clients resolve to it
-	// instead of localhost:port.
-	baseURL string
 }
 
 // NewPVRConfigurator builds the shared configurator for one Servarr app.
 func NewPVRConfigurator(app PVRApp, port int, deps configurator.Deps) *PVRConfigurator {
-	if port == 0 {
-		port = app.DefaultPort
-	}
 	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 	c := &PVRConfigurator{
+		Base:    configurator.NewBase(port, app.DefaultPort, app.NodeName()),
 		app:     app,
-		port:    port,
 		logger:  logger.With("app", app.Name),
 		clients: deps.HTTP,
 		secrets: deps.Secrets,
 	}
 	if deps.HTTP != nil {
-		c.api = NewClient(deps.HTTP, app.Name, app.APIPath, c.ownBaseURL)
-		c.own = deps.HTTP.New(appclient.Spec{Name: app.Name, BaseURLFn: c.ownBaseURL})
+		c.api = NewClient(deps.HTTP, app.Name, app.APIPath, c.BaseURLFn())
+		c.own = deps.HTTP.New(appclient.Spec{Name: app.Name, BaseURLFn: c.BaseURLFn()})
 	}
 	return c
 }
-
-// SetBaseURL points the own-API clients at a test server instead of
-// localhost:port.
-func (c *PVRConfigurator) SetBaseURL(u string) { c.baseURL = u }
-
-// Port is the port this instance's API is reached on.
-func (c *PVRConfigurator) Port() int { return c.port }
-
-// ownBaseURL is where this instance's API answers: the test seam when set,
-// otherwise its published host port.
-func (c *PVRConfigurator) ownBaseURL() string {
-	if c.baseURL != "" {
-		return c.baseURL
-	}
-	return fmt.Sprintf("http://localhost:%d", c.port)
-}
-
-// Name returns the graph node this configurator owns.
-func (c *PVRConfigurator) Name() string { return c.app.NodeName() }
 
 // configPath returns the host path of the instance's settings document.
 func (c *PVRConfigurator) configPath(state *configurator.AppState) string {
@@ -492,12 +466,9 @@ func (c *PVRConfigurator) ensureDownloadClient(ctx context.Context, apiKey strin
 // downloadClientBinding returns the downloadClient provider Bloud wires, or
 // false when the catalog declares no such provider.
 func downloadClientBinding(state *configurator.AppState) (bindings.DownloadClientBinding, bool) {
-	for _, binding := range state.Integrations.DownloadClients {
-		if binding.App == QBittorrentAppID {
-			return binding, true
-		}
-	}
-	return bindings.DownloadClientBinding{}, false
+	return bindings.First(state.Integrations.DownloadClients, func(binding bindings.DownloadClientBinding) bool {
+		return binding.App == QBittorrentAppID
+	})
 }
 
 // ensureDownloadCategory creates the category the download client stores.
