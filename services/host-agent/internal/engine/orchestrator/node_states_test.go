@@ -66,17 +66,3 @@ func TestNodeStates_ActiveNodeIsInFlightAtItsTarget(t *testing.T) {
 	done()
 	assert.Empty(t, to.orch.ActiveNodes())
 }
-
-// NodePhases is the projection the developer graph's status column reads; it
-// stays consistent with NodeStates rather than being computed twice.
-func TestNodeStates_ProjectionMatchesPhases(t *testing.T) {
-	to := newTestOrchestrator()
-
-	require.NoError(t, to.g.AddNode("apps-immich-server"))
-	require.NoError(t, to.g.SetActualStatus("apps-immich-server", graph.StatusPostStartConfig, ""))
-
-	states := to.orch.NodeStates()
-	phases := to.orch.NodePhases()
-	require.Len(t, phases, len(states))
-	assert.Equal(t, states["apps-immich-server"].Phase, phases["apps-immich-server"])
-}

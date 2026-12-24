@@ -48,27 +48,16 @@ func (o *Orchestrator) setupStatusSync() {
 	}
 	o.graph.On(graph.EventNodeUpdated, func(node graph.Node) {
 		appID := o.ownerApp(node.ID)
-		if appID == node.ID {
-			// Single-container node: direct status mapping.
-			switch node.ActualStatus {
-			case graph.StatusRunning:
-				o.bufferStatusWrites(statusWrite{appID: appID, status: store.AppStatusRunning, clearErr: true, opNode: node.ID})
-			case graph.StatusError:
-				o.bufferStatusWrites(statusWrite{appID: appID, status: store.AppStatusError, lastErr: node.Error})
-			}
-			return
-		}
-		// Multi-container node: aggregate across all containers.
-		// Error fires immediately on any container; running only when all are up.
 		switch node.ActualStatus {
 		case graph.StatusError:
+			// Error fires immediately on any container.
 			o.bufferStatusWrites(statusWrite{appID: appID, status: store.AppStatusError, lastErr: node.Error})
 		case graph.StatusRunning:
-			// The node reached RUNNING, so this node's own drive row is
-			// done. Whether the app as a whole is Running is the separate,
-			// aggregated question on the next line.
+			// The node reached RUNNING, so this node's own drive row is done.
+			// A single-container app is Running at once; a multi-container
+			// app is Running only when every container is.
 			write := statusWrite{appID: appID, opNode: node.ID}
-			if o.allContainersRunning(appID) {
+			if appID == node.ID || o.allContainersRunning(appID) {
 				write.status = store.AppStatusRunning
 				write.clearErr = true
 			}
@@ -272,22 +261,6 @@ func (o *Orchestrator) Status() OrchestratorStatus {
 		ResyncRestartSignals: o.ResyncRestartSignals(),
 		ResyncCostSignals:    o.ResyncCostSignals(),
 	}
-}
-
-// NodePhases returns the user-facing phase (see phaseForStatus) of every
-// lifecycle graph node, keyed by node ID: the container name for
-// multi-container apps, the catalog ID for single-container apps. Read-only
-// snapshot for the developer dashboard; nil when the graph is unavailable.
-func (o *Orchestrator) NodePhases() map[string]string {
-	states := o.NodeStates()
-	if states == nil {
-		return nil
-	}
-	phases := make(map[string]string, len(states))
-	for id, state := range states {
-		phases[id] = state.Phase
-	}
-	return phases
 }
 
 // NodeState is the live lifecycle view of one graph node, as the developer

@@ -174,7 +174,7 @@ func (o *Orchestrator) blockingDependency(id string, changedIDs map[string]bool)
 // `managedfile.Write` that reports changed=false, which is what makes this
 // affordable on a 60s floor. What it is not affordable as is a configurator
 // that reports a change every time: that one restarts its container once a
-// minute, which is why the resync breaker caps it.
+// minute, and the resync watch raises a signal for it without withholding work.
 //
 // Idempotent in effect is not the same as idempotent in cost, and the bargain
 // above is about cost. A config phase that spends 15 seconds re-asserting facts

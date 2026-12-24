@@ -108,38 +108,3 @@ func (r *SQLiteRepository) GetDependencies(nodeID string) ([]string, error) {
 	}
 	return deps, rows.Err()
 }
-
-func (r *SQLiteRepository) GetDependents(nodeID string) ([]string, error) {
-	rows, err := r.db.Query(
-		`SELECT dependent_id FROM graph_edges WHERE dependency_id = ?`, nodeID,
-	)
-	if err != nil {
-		return nil, fmt.Errorf("get dependents for %q: %w", nodeID, err)
-	}
-	defer func() { _ = rows.Close() }()
-
-	var deps []string
-	for rows.Next() {
-		var dep string
-		if err := rows.Scan(&dep); err != nil {
-			return nil, err
-		}
-		deps = append(deps, dep)
-	}
-	return deps, rows.Err()
-}
-
-func (r *SQLiteRepository) DeleteEdge(dependentID, dependencyID string) error {
-	result, err := r.db.Exec(
-		`DELETE FROM graph_edges WHERE dependent_id = ? AND dependency_id = ?`,
-		dependentID, dependencyID,
-	)
-	if err != nil {
-		return err
-	}
-	n, _ := result.RowsAffected()
-	if n == 0 {
-		return fmt.Errorf("edge %q → %q not found", dependentID, dependencyID)
-	}
-	return nil
-}

@@ -15,8 +15,6 @@ type GraphRepository interface {
 	DeleteNode(id string) error
 	SaveEdge(dependentID, dependencyID string) error
 	GetDependencies(nodeID string) ([]string, error)
-	GetDependents(nodeID string) ([]string, error)
-	DeleteEdge(dependentID, dependencyID string) error
 }
 
 // MapRepository is a thread-safe in-memory implementation of GraphRepository.
@@ -96,29 +94,4 @@ func (r *MapRepository) GetDependencies(nodeID string) ([]string, error) {
 		result = append(result, dep)
 	}
 	return result, nil
-}
-
-func (r *MapRepository) GetDependents(nodeID string) ([]string, error) {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	var result []string
-	for dependent, deps := range r.edges {
-		if _, ok := deps[nodeID]; ok {
-			result = append(result, dependent)
-		}
-	}
-	return result, nil
-}
-
-func (r *MapRepository) DeleteEdge(dependentID, dependencyID string) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.edges[dependentID] == nil {
-		return fmt.Errorf("edge %q → %q not found", dependentID, dependencyID)
-	}
-	if _, ok := r.edges[dependentID][dependencyID]; !ok {
-		return fmt.Errorf("edge %q → %q not found", dependentID, dependencyID)
-	}
-	delete(r.edges[dependentID], dependencyID)
-	return nil
 }

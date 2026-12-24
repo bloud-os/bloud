@@ -144,9 +144,7 @@ func (o *Orchestrator) runResyncPreStart(ctx context.Context, id, appID string, 
 	// PreStart is app-supplied code on the periodic path now, so it gets the
 	// same ceiling PostStart has always had. Without one, a wedged podman exec
 	// or a black-holed app API stalls the whole intent queue.
-	pctx, cancel := o.appPhaseCtx(ctx)
-	defer cancel()
-	prestart, err := cfg.PreStart(pctx, state)
+	prestart, err := o.callPreStart(ctx, cfg, state)
 	if err != nil {
 		err = o.annotateUpstreamFailure(appID, err)
 		o.logger.Warn("resync: PreStart failed", "app", id, "error", err)
@@ -240,6 +238,14 @@ func (o *Orchestrator) appPhaseCtx(ctx context.Context) (context.Context, contex
 		budget = DefaultAppPhaseBudget
 	}
 	return context.WithTimeout(ctx, budget)
+}
+
+// callPreStart invokes a configurator's PreStart under the framework's
+// per-phase budget.
+func (o *Orchestrator) callPreStart(ctx context.Context, cfg configurator.NodeLifecycle, state *configurator.AppState) (configurator.PreStartResult, error) {
+	pctx, cancel := o.appPhaseCtx(ctx)
+	defer cancel()
+	return cfg.PreStart(pctx, state)
 }
 
 // runPostStart invokes a configurator's PostStart under the framework's
@@ -406,16 +412,7 @@ func (o *Orchestrator) offersOnExtraPort(providerID, contractName string) bool {
 // container references ("host" mode needs no creation). Failures are
 // logged, not fatal: Ensure() surfaces the real error later.
 func (o *Orchestrator) ensureNetworksForContainer(ctx context.Context, def *catalog.ContainerDef) {
-	var networks []string
-	if def.Network != "" {
-		networks = append(networks, def.Network)
-	}
-	for _, n := range def.Networks {
-		if n != def.Network {
-			networks = append(networks, n)
-		}
-	}
-	for _, network := range networks {
+	for _, network := range containerNetworks(*def) {
 		if network == "host" {
 			continue // host network mode doesn't need to be created
 		}
@@ -566,9 +563,7 @@ func (o *Orchestrator) runPreStartPhase(ctx context.Context, id, owner string, c
 	o.logger.Info("lifecycle phase: PreStart", "app", id)
 	o.recordOpPhase(owner, id, store.OpPhasePrestart)
 	_ = o.graph.SetActualStatus(id, graph.StatusPreStartConfig, "")
-	pctx, cancel := o.appPhaseCtx(ctx)
-	defer cancel()
-	prestart, err := cfg.PreStart(pctx, state)
+	prestart, err := o.callPreStart(ctx, cfg, state)
 	if err != nil {
 		o.failNode(id, owner, store.OpPhasePrestart, err, "PreStart failed")
 		return configurator.PreStartResult{}, false

@@ -23,7 +23,11 @@ func TestIntentTypeName_AllTypes(t *testing.T) {
 		{NewInstallAppIntent("x"), "InstallApp"},
 		{NewUninstallAppIntent("x", false), "UninstallApp"},
 		{NewRenameAppIntent("x", "y"), "RenameApp"},
+		{NewRevokeClientSessionsIntent("x"), "RevokeClientSessions"},
 		{NewReconcileIntent(), "Reconcile"},
+		{NewAddExternalAppIntent(ExternalAppSpec{}), "AddExternalApp"},
+		{NewUpdateExternalAppIntent(ExternalAppSpec{}), "UpdateExternalApp"},
+		{NewRemoveExternalAppIntent("x"), "RemoveExternalApp"},
 	}
 	for _, c := range cases {
 		if got := intentTypeName(c.intent); got != c.want {
@@ -55,9 +59,8 @@ func (h *captureHandler) WithGroup(string) slog.Handler { return h }
 // dead member. The drain switch in applyIntents ends in a default arm that
 // logs "unhandled intent type"; an intent type without a drain arm is a
 // request the orchestrator accepts and then drops. This list mirrors the
-// compile-time assertions in intent.go (plus RevokeClientSessionsIntent,
-// which carries the marker but no assertion), and every entry must drain
-// without that warning.
+// compile-time assertions in intent.go, and every entry must drain without
+// that warning.
 func TestNoIntentTypeFallsToUnhandledWarning(t *testing.T) {
 	intents := []Intent{
 		NewInstallAppIntent("x"),

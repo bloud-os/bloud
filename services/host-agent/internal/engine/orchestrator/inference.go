@@ -3,6 +3,8 @@
 package orchestrator
 
 import (
+	"slices"
+
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
@@ -146,24 +148,13 @@ func (o *Orchestrator) settingInferenceSource(requires []string) (bindings.Infer
 		// credential carried with it is theirs, not a gateway-issued one.
 		ViaGateway: false,
 	}
-	if secretAllowed(requires, "apiKey") && o.secrets != nil {
+	// Apply the contract's least-privilege gate to the instance's own scope too:
+	// a consumer that never declared `requires: [apiKey]` is not handed the
+	// operator's credential by accident.
+	if slices.Contains(requires, "apiKey") && o.secrets != nil {
 		binding.APIKey = bindings.Secret(o.ai.APIKey(endpoint.ID))
 	}
 	return binding, true
-}
-
-// secretAllowed applies the contract's least-privilege gate to a credential the
-// resolver reads from a non-catalog scope. The registry gate in publishedSecret
-// covers app providers; the instance's own scope needs the same rule, so a
-// consumer that never declared `requires: [apiKey]` is not handed the
-// operator's credential by accident.
-func secretAllowed(requires []string, name string) bool {
-	for _, r := range requires {
-		if r == name {
-			return true
-		}
-	}
-	return false
 }
 
 // providersOfContract returns every catalog app that declares `provides:` for the

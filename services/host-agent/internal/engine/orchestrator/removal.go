@@ -212,7 +212,7 @@ func declaredNetworks(defs []catalog.ContainerDef) []string {
 	var order []string
 	seen := map[string]bool{}
 	for _, def := range defs {
-		for _, network := range append([]string{def.Network}, def.Networks...) {
+		for _, network := range containerNetworks(def) {
 			if network == "" || network == sharedAppNetwork || seen[network] {
 				continue
 			}
