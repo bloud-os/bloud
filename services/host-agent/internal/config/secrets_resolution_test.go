@@ -25,15 +25,22 @@ func discardLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError + 1}))
 }
 
-// loadInDir runs Load with BLOUD_DATA_DIR pointed at dir and the four required
-// secret env vars cleared, so resolution is driven purely by the on-disk store.
+// loadInDir runs Load with BLOUD_DATA_DIR pointed at dir and every required
+// secret env var cleared, so resolution is driven purely by the on-disk store.
 func loadInDir(t *testing.T, dir string) (*Config, error) {
 	t.Helper()
 	t.Setenv("BLOUD_DATA_DIR", dir)
-	t.Setenv("BLOUD_POSTGRES_PASSWORD", "")
-	t.Setenv("BLOUD_SSO_HOST_SECRET", "")
-	t.Setenv("BLOUD_AUTHENTIK_ADMIN_PASSWORD", "")
-	t.Setenv("BLOUD_LDAP_BIND_PASSWORD", "")
+	for _, key := range []string{
+		"BLOUD_POSTGRES_PASSWORD",
+		"BLOUD_SSO_HOST_SECRET",
+		"BLOUD_AUTHENTIK_ADMIN_PASSWORD",
+		"BLOUD_LDAP_BIND_PASSWORD",
+		"BLOUD_CALDAV_SERVICE_PASSWORD",
+		"BLOUD_CALENDAR_SERVICE_PASSWORD",
+		"BLOUD_API_TOKEN",
+	} {
+		t.Setenv(key, "")
+	}
 	return LoadWithLogger(discardLogger())
 }
 
@@ -57,6 +64,9 @@ func TestLoad_MissingSecretsAutoGenerates(t *testing.T) {
 		"ssoHost":   cfg.SSOHostSecret,
 		"authentik": cfg.AuthentikAdminPassword,
 		"ldapBind":  cfg.LDAPBindPassword,
+		"caldav":    cfg.CalDAVServicePassword,
+		"calendar":  cfg.CalendarServicePassword,
+		"apiToken":  cfg.APIToken,
 	}
 	for name, val := range resolved {
 		if val == "" {

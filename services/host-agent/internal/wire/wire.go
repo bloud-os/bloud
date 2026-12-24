@@ -23,39 +23,32 @@ import (
 	"path/filepath"
 	"time"
 
-	"github.com/bloud-os/bloud/pkg/authentik"
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	containerruntime "github.com/bloud-os/bloud/services/host-agent/internal/container"
-	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/graph"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
-	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
-	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
 	"github.com/bloud-os/bloud/services/host-agent/internal/podman"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
-	"github.com/bloud-os/bloud/services/host-agent/internal/timezone"
 	"github.com/bloud-os/bloud/services/host-agent/internal/traefikgen"
 )
 
 // Input is everything Build needs to construct a fully wired orchestrator.
 //
 // The zero value is not usable: Logger, DB, Registry, and CatalogCache are
-// required. Optional collaborators disable the subsystem that reads them
-// rather than failing the build, which is how a runtime without an
-// identity provider still comes up.
+// required. The orchestrator's subsystem configs pass through directly, so a
+// subsystem owns its fields instead of wire mirroring each one. Build fills
+// the fields it owns: the Podman runtime when Containers is nil, the Traefik
+// generator from TraefikDynamicDir, and the operation and position stores from
+// DB.
 type Input struct {
 	// Logger is where construction and the orchestrator's own lifecycle log.
 	Logger *slog.Logger
 
-	// DB is the open SQLite handle. The operation store is built on it
-	// inside Build, so callers need not know which stores the orchestrator
-	// owns.
+	// DB is the open SQLite handle. Build constructs the operation and
+	// position stores on it, so callers need not know which stores the
+	// orchestrator owns.
 	DB *sql.DB
-
-	// AppStore is the installed-app store the orchestrator reads intent from
-	// and writes lifecycle state to.
-	AppStore store.AppStoreInterface
 
 	// CatalogCache is the in-memory app catalog. Required: without it the
 	// orchestrator cannot resolve an app's container definitions, so it
@@ -65,93 +58,34 @@ type Input struct {
 	// Registry resolves a graph node name to its configurator.
 	Registry configurator.RegistryInterface
 
-	// ContainerRuntime creates and manages app containers. When nil, Build
-	// constructs a Podman runtime itself. If neither is available the build
-	// fails: an appliance that cannot start a container has nothing to
-	// converge.
-	ContainerRuntime containerruntime.Runtime
-
-	// ContainerService reads container logs and runs one-shot commands for
-	// the orchestrator, such as an app's health check. Nil disables the
-	// health check. The product path builds it from the same podman client
-	// as the runtime.
-	ContainerService containersvc.Service
-
-	// EventsBus broadcasts lifecycle transitions to the SSE streams. Nil
-	// disables event publishing.
-	EventsBus *eventbus.Bus
-
-	// Authentik is the identity-provider client. Nil means no SSO
-	// provisioning: SSO-dependent apps will not come up, but the runtime
-	// still boots.
-	Authentik *authentik.Client
-
-	// Settings persists the instance settings, including the public address.
-	// Nil disables the address endpoints.
-	Settings store.SettingsStoreInterface
-
-	// Hosts is the live host-set state. When non-nil it supersedes the
-	// SSOBaseURL/SSOAuthentikURL/SSOIssuerURL strings, so admin host
-	// changes take effect without a restart.
-	Hosts *hostset.Resolver
-
-	// Timezone is the live instance clock. Every managed container gets it as
-	// TZ, so a change recreates them. Nil means Bloud states no zone.
-	Timezone *timezone.Resolver
-
 	// AppsDir is the catalog directory on disk.
 	AppsDir string
 	// DataDir is the Bloud data root (BLOUD_DATA_DIR).
 	DataDir string
 	// TraefikDynamicDir is where the generated app route file is written.
 	TraefikDynamicDir string
-	// TraefikPort is the port Traefik serves on inside the runtime.
-	TraefikPort int
 
-	// LDAPOutput is the LDAP provider endpoint handed to apps whose SSO
-	// strategy is ldap.
-	LDAPOutput *configurator.LDAPOutput
+	// Tuning passes through to the orchestrator config. Build resolves
+	// SelfHealInterval here: zero means the env knob was unset and Build
+	// applies orchestrator.DefaultSelfHealInterval, while a negative value
+	// disables the periodic pass.
+	Tuning orchestrator.TuningConfig
 
-	// TemplateVars are the variables container-spec templates render with
-	// (postgresPassword and the authentik values). A store rather than a map
-	// because the authentik configurator writes the LDAP outpost token into it
-	// at runtime while the orchestrator reads the rest.
-	TemplateVars *configurator.TemplateVars
+	// Runtime passes through to the orchestrator config. Build replaces
+	// Containers with a Podman runtime when it is nil and fills TraefikGen
+	// from TraefikDynamicDir.
+	Runtime orchestrator.RuntimeConfig
 
-	// SSOBaseURL, SSOHostSecret, SSOAuthentikURL, and SSOIssuerURL are the
-	// legacy single-host SSO settings. Hosts supersedes them when set.
-	SSOBaseURL      string
-	SSOHostSecret   string
-	SSOAuthentikURL string
-	SSOIssuerURL    string
+	// Stores passes through to the orchestrator config. Build fills
+	// Operations and Positions from DB.
+	Stores orchestrator.StoresConfig
 
-	// Secrets resolves a provider's published credentials into an
-	// integration binding. Nil disables publishing: bindings still carry
-	// the provider's identity and address.
-	Secrets configurator.AppSecretsProvider
+	// SSO passes through to the orchestrator config. A nil SSO provisioner
+	// disables SSO provisioning while the runtime still boots.
+	SSO orchestrator.SSOConfig
 
-	// ExternalApps is the operator-declared external app registry. Nil
-	// disables the feature (external apps are simply absent).
-	ExternalApps store.ExternalAppStoreInterface
-
-	// OnHostsChanged runs after a SetHosts intent is applied. The API layer
-	// passes a closure that re-ensures the dashboard OAuth app against the
-	// new redirect URIs. It crosses this boundary as a plain func so wire
-	// never imports the API package.
-	OnHostsChanged func()
-
-	// ReconcileInterval is how often the self-healing convergence pass
-	// runs (BLOUD_RECONCILE_INTERVAL). Zero means "not configured": Build
-	// substitutes orchestrator.DefaultSelfHealInterval. A negative value
-	// disables the periodic pass entirely.
-	ReconcileInterval time.Duration
-
-	// ImageGCGrace is how long an image must have been an undeclared removal
-	// candidate before the image collector removes it
-	// (BLOUD_IMAGE_GC_GRACE). The orchestrator owns the semantics: zero means
-	// "not configured" and applies orchestrator.DefaultImageGCGrace, a
-	// negative value disables the collector entirely.
-	ImageGCGrace time.Duration
+	// Hosts passes through to the orchestrator config unchanged.
+	Hosts orchestrator.HostsConfig
 }
 
 // Output is what Build hands back.
@@ -196,7 +130,7 @@ func Build(in Input) (*Output, error) {
 	traefikConfigPath := filepath.Join(in.TraefikDynamicDir, "apps-routes.yml")
 	logger.Info("orchestrator paths", "traefikConfigPath", traefikConfigPath)
 
-	runtime, err := resolveRuntime(in)
+	runtime, err := resolveRuntime(in.Runtime.Containers)
 	if err != nil {
 		return nil, err
 	}
@@ -222,9 +156,9 @@ func Build(in Input) (*Output, error) {
 // resolveRuntime picks the container runtime: the one supplied, or a Podman
 // runtime built here. An appliance that cannot start a container has nothing
 // to converge, so a failure here is fatal rather than degraded.
-func resolveRuntime(in Input) (containerruntime.Runtime, error) {
-	if in.ContainerRuntime != nil {
-		return in.ContainerRuntime, nil
+func resolveRuntime(supplied containerruntime.Runtime) (containerruntime.Runtime, error) {
+	if supplied != nil {
+		return supplied, nil
 	}
 	client, err := podman.NewClient()
 	if err != nil {
@@ -248,54 +182,31 @@ func loadCatalogGraph(in Input, logger *slog.Logger) *catalog.AppGraph {
 }
 
 // buildOrchestratorConfig fills the orchestrator's config from the wire input.
-// The SSO provisioner comes from the Authentik client when one was supplied;
-// it stays nil otherwise, which disables SSO provisioning while the runtime
-// still boots.
+// Each subsystem struct is passed through, and Build fills only the fields it
+// owns plus the resolved self-heal default.
 func buildOrchestratorConfig(
 	in Input,
 	runtime containerruntime.Runtime,
 	catalogGraph *catalog.AppGraph,
 	traefikConfigPath string,
 ) orchestrator.OrchestratorConfig {
-	var ssoProvisioner orchestrator.SSOProvisioner
-	if in.Authentik != nil {
-		ssoProvisioner = in.Authentik
-	}
+	tuning := in.Tuning
+	tuning.SelfHealInterval = resolveSelfHealInterval(tuning.SelfHealInterval)
+
+	runtimeCfg := in.Runtime
+	runtimeCfg.Containers = runtime
+	runtimeCfg.TraefikGen = traefikgen.NewGenerator(traefikConfigPath)
+
+	stores := in.Stores
+	stores.Operations = store.NewOperationStore(in.DB)
+	stores.Positions = store.NewPositionStore(in.DB)
 
 	return orchestrator.OrchestratorConfig{
-		Tuning: orchestrator.TuningConfig{
-			SelfHealInterval: resolveSelfHealInterval(in.ReconcileInterval),
-			ImageGCGrace:     in.ImageGCGrace,
-			Events:           in.EventsBus,
-		},
-		Runtime: orchestrator.RuntimeConfig{
-			Containers:       runtime,
-			ContainerService: in.ContainerService,
-			TemplateVars:     in.TemplateVars,
-			TraefikGen:       traefikgen.NewGenerator(traefikConfigPath),
-			TraefikPort:      in.TraefikPort,
-			Timezone:         in.Timezone,
-		},
-		Stores: orchestrator.StoresConfig{
-			AppStore:     in.AppStore,
-			Settings:     in.Settings,
-			Operations:   store.NewOperationStore(in.DB),
-			Secrets:      in.Secrets,
-			ExternalApps: in.ExternalApps,
-			Positions:    store.NewPositionStore(in.DB),
-		},
-		SSO: orchestrator.SSOConfig{
-			SSO:             ssoProvisioner,
-			LDAPOutput:      in.LDAPOutput,
-			SSOBaseURL:      in.SSOBaseURL,
-			SSOHostSecret:   in.SSOHostSecret,
-			SSOAuthentikURL: in.SSOAuthentikURL,
-			SSOIssuerURL:    in.SSOIssuerURL,
-		},
-		Hosts: orchestrator.HostsConfig{
-			Hosts:          in.Hosts,
-			OnHostsChanged: in.OnHostsChanged,
-		},
+		Tuning:       tuning,
+		Runtime:      runtimeCfg,
+		Stores:       stores,
+		SSO:          in.SSO,
+		Hosts:        in.Hosts,
 		CatalogGraph: catalogGraph,
 	}
 }

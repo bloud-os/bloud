@@ -25,7 +25,9 @@ const AppsSubdir = "apps"
 // Container specs resolve {{appDataDir}} here, and configurators receive
 // it as AppState.DataPath, so an app's config, its bundled database, and
 // anything else it declares all hang off this path. The app is named by its
-// catalog ID, which is also what the io.bloud.app label carries.
+// catalog ID, which is also what the io.bloud.app label carries. The caller
+// passes a catalog ID that catalog.ValidID accepted, so the name is one path
+// segment and cannot escape apps/.
 func AppDataDir(dataDir, app string) string {
 	return filepath.Join(dataDir, AppsSubdir, app)
 }

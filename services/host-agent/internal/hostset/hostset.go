@@ -24,6 +24,7 @@ import (
 	"net"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -41,6 +42,17 @@ var BuiltinHosts = []string{"localhost", "bloud.local"}
 // host 8080 to Traefik's canonical :80, and the native backend binds 8080
 // directly because it runs unprivileged.
 const DefaultPublicURL = "http://localhost:8080"
+
+// defaultPublicURL returns the parsed default origin. The constant is valid,
+// so the fallback is unreachable; it exists so callers never have to repeat
+// the parse-and-fallback ladder.
+func defaultPublicURL() PublicURL {
+	u, err := ParsePublicURL(DefaultPublicURL)
+	if err != nil {
+		return PublicURL{Scheme: SchemeHTTP, Host: "localhost", Port: 8080}
+	}
+	return u
+}
 
 // builtinPorts pins each built-in name to the port its browser-facing URL
 // uses. localhost carries the 8080 dev convention; bloud.local is served on
@@ -270,11 +282,7 @@ func New(public PublicURL) HostSet {
 // every install starts from, and the fallback every caller lands on when it
 // cannot resolve anything better.
 func Default() HostSet {
-	hs, err := ParsePublicURL(DefaultPublicURL)
-	if err != nil {
-		return New(PublicURL{})
-	}
-	return New(hs)
+	return New(defaultPublicURL())
 }
 
 func (h HostSet) Public() PublicURL { return h.public }
@@ -309,7 +317,7 @@ func (h HostSet) Contains(host string) bool {
 
 // IsBuiltin reports whether host is one of the built-in aliases.
 func (h HostSet) IsBuiltin(host string) bool {
-	return BuiltinSet()[strings.ToLower(strings.TrimSpace(host))]
+	return slices.Contains(BuiltinHosts, strings.ToLower(strings.TrimSpace(host)))
 }
 
 // BaseURLFor returns the base URL one reachable host is served under, or ""
@@ -328,7 +336,7 @@ func (h HostSet) BaseURLFor(host string) string {
 	if host == h.public.Host {
 		return h.public.Origin()
 	}
-	if !BuiltinSet()[host] {
+	if !slices.Contains(BuiltinHosts, host) {
 		return ""
 	}
 	return string(SchemeHTTP) + "://" + host + netutil.PortSuffix(builtinPorts[host])
@@ -341,7 +349,7 @@ func (h HostSet) SchemeFor(host string) Scheme {
 	if host == h.public.Host {
 		return h.public.Scheme
 	}
-	if BuiltinSet()[host] {
+	if slices.Contains(BuiltinHosts, host) {
 		return SchemeHTTP
 	}
 	return ""
@@ -603,11 +611,7 @@ func Resolve(in Input) (HostSet, error) {
 		}
 		public = PublicURL{Scheme: SchemeHTTP, Host: host}
 	default:
-		u, err := ParsePublicURL(DefaultPublicURL)
-		if err != nil {
-			return HostSet{}, err
-		}
-		public = u
+		public = defaultPublicURL()
 	}
 
 	if !schemeStated && strings.TrimSpace(in.PublicScheme) != "" {
@@ -703,11 +707,7 @@ func (r *Resolver) Get() HostSet {
 	})
 	if err != nil {
 		r.log().Warn("failed to resolve the public address, using defaults", "error", err)
-		def, derr := ParsePublicURL(DefaultPublicURL)
-		if derr != nil {
-			def = PublicURL{Scheme: SchemeHTTP, Host: "localhost", Port: 8080}
-		}
-		return New(def)
+		return Default()
 	}
 	return hs
 }

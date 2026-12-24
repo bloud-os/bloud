@@ -190,7 +190,6 @@ func getDefaultDataDir() string {
 	return filepath.Join(homeDir, ".local", "share", "bloud")
 }
 
-// getEnv reads an environment variable or returns a default value
 // splitNets parses a comma-separated list of IPs/CIDRs into a slice.
 // Invalid entries are dropped; an empty value yields no trusted nets.
 func splitNets(raw string) []string {
@@ -211,6 +210,7 @@ func splitNets(raw string) []string {
 	return nets
 }
 
+// getEnv reads an environment variable or returns a default value.
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
@@ -277,27 +277,25 @@ type resolvedSecrets struct {
 // api.authMiddlewareFn), so a resolution failure fails closed.
 func loadRequiredSecrets(mgr *secrets.Manager) (resolvedSecrets, error) {
 	var out resolvedSecrets
-	var err error
-	if out.postgresPassword, err = getSecret("BLOUD_POSTGRES_PASSWORD", mgr.GetPostgresPassword()); err != nil {
-		return out, err
+	required := []struct {
+		envKey string
+		stored string
+		dest   *string
+	}{
+		{"BLOUD_POSTGRES_PASSWORD", mgr.GetPostgresPassword(), &out.postgresPassword},
+		{"BLOUD_SSO_HOST_SECRET", mgr.GetSSOHostSecret(), &out.ssoHostSecret},
+		{"BLOUD_AUTHENTIK_ADMIN_PASSWORD", mgr.GetAuthentikBootstrapPassword(), &out.authentikAdmin},
+		{"BLOUD_LDAP_BIND_PASSWORD", mgr.GetLDAPBindPassword(), &out.ldapBindPassword},
+		{"BLOUD_CALDAV_SERVICE_PASSWORD", mgr.GetCalDAVServicePassword(), &out.caldavServicePassword},
+		{"BLOUD_CALENDAR_SERVICE_PASSWORD", mgr.GetCalendarServicePassword(), &out.calendarServicePassword},
+		{"BLOUD_API_TOKEN", mgr.GetAPIToken(), &out.apiToken},
 	}
-	if out.ssoHostSecret, err = getSecret("BLOUD_SSO_HOST_SECRET", mgr.GetSSOHostSecret()); err != nil {
-		return out, err
-	}
-	if out.authentikAdmin, err = getSecret("BLOUD_AUTHENTIK_ADMIN_PASSWORD", mgr.GetAuthentikBootstrapPassword()); err != nil {
-		return out, err
-	}
-	if out.ldapBindPassword, err = getSecret("BLOUD_LDAP_BIND_PASSWORD", mgr.GetLDAPBindPassword()); err != nil {
-		return out, err
-	}
-	if out.caldavServicePassword, err = getSecret("BLOUD_CALDAV_SERVICE_PASSWORD", mgr.GetCalDAVServicePassword()); err != nil {
-		return out, err
-	}
-	if out.calendarServicePassword, err = getSecret("BLOUD_CALENDAR_SERVICE_PASSWORD", mgr.GetCalendarServicePassword()); err != nil {
-		return out, err
-	}
-	if out.apiToken, err = getSecret("BLOUD_API_TOKEN", mgr.GetAPIToken()); err != nil {
-		return out, err
+	for _, item := range required {
+		value, err := getSecret(item.envKey, item.stored)
+		if err != nil {
+			return out, err
+		}
+		*item.dest = value
 	}
 	return out, nil
 }

@@ -420,34 +420,47 @@ func agentServerConfig(st *agentStack) api.ServerConfig {
 // wireInput maps the stack onto the orchestrator builder's input.
 func (st *agentStack) wireInput() wire.Input {
 	cfg := st.cfg
+	sso := orchestrator.SSOConfig{
+		LDAPOutput:      cfg.LDAPOutput(),
+		SSOBaseURL:      cfg.SSOBaseURL,
+		SSOHostSecret:   cfg.SSOHostSecret,
+		SSOAuthentikURL: cfg.SSOAuthentikURL,
+		SSOIssuerURL:    cfg.SSOIssuerURL,
+	}
+	if st.authClient != nil {
+		sso.SSO = st.authClient
+	}
 	return wire.Input{
 		Logger:            slog.Default(),
 		DB:                st.database,
-		AppStore:          st.app,
 		CatalogCache:      st.catalog,
 		Registry:          st.registry,
-		ContainerRuntime:  st.runtime,
-		ContainerService:  containersvc.NewPodman(st.client),
-		EventsBus:         st.eventsBus,
-		Authentik:         st.authClient,
-		Settings:          st.settings,
-		Hosts:             st.hosts,
-		Timezone:          st.timezone,
 		AppsDir:           cfg.AppsDir,
 		DataDir:           cfg.DataDir,
 		TraefikDynamicDir: cfg.TraefikDynamicDir,
-		TraefikPort:       cfg.TraefikPort,
-		ReconcileInterval: cfg.ReconcileInterval,
-		ImageGCGrace:      cfg.ImageGCGrace,
-		LDAPOutput:        cfg.LDAPOutput(),
-		TemplateVars:      st.vars,
-		SSOBaseURL:        cfg.SSOBaseURL,
-		SSOHostSecret:     cfg.SSOHostSecret,
-		SSOAuthentikURL:   cfg.SSOAuthentikURL,
-		SSOIssuerURL:      cfg.SSOIssuerURL,
-		Secrets:           cfg.Secrets,
-		ExternalApps:      st.externalApps,
-		OnHostsChanged:    st.authRef.Ensure,
+		Tuning: orchestrator.TuningConfig{
+			SelfHealInterval: cfg.ReconcileInterval,
+			ImageGCGrace:     cfg.ImageGCGrace,
+			Events:           st.eventsBus,
+		},
+		Runtime: orchestrator.RuntimeConfig{
+			Containers:       st.runtime,
+			ContainerService: containersvc.NewPodman(st.client),
+			TemplateVars:     st.vars,
+			TraefikPort:      cfg.TraefikPort,
+			Timezone:         st.timezone,
+		},
+		Stores: orchestrator.StoresConfig{
+			AppStore:     st.app,
+			Settings:     st.settings,
+			Secrets:      cfg.Secrets,
+			ExternalApps: st.externalApps,
+		},
+		SSO: sso,
+		Hosts: orchestrator.HostsConfig{
+			Hosts:          st.hosts,
+			OnHostsChanged: st.authRef.Ensure,
+		},
 	}
 }
 
