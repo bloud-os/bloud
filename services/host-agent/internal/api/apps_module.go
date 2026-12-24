@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
-	"github.com/bloud-os/bloud/services/host-agent/internal/dirs"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/go-chi/chi/v5"
@@ -56,8 +55,7 @@ type planSource interface {
 
 // AppsModule encapsulates all app catalog and lifecycle operations.
 // It is a deep module: the implementation hides catalog lookups, store
-// queries, orchestrator interactions, and filesystem operations for orphaned
-// data cleanup.
+// queries, and orchestrator interactions.
 type appsModule struct {
 	catalog  catalog.CacheInterface
 	appStore store.AppStoreInterface
@@ -66,8 +64,7 @@ type appsModule struct {
 	appsDir  string
 	// dataDir is BLOUD_DATA_DIR, the writable root that holds each app's
 	// private tree under apps/. Distinct from appsDir, which is the read-only
-	// catalog. Orphaned-data cleanup must use this one: joining the catalog
-	// instead deletes the installed app's source directory.
+	// catalog.
 	dataDir string
 	// imageSizeResolver returns the on-disk size (bytes) of a locally
 	// present image. Nil disables the catalog size fallback.
@@ -105,7 +102,7 @@ func NewAppsModule(
 
 // SetAppsDir sets the catalog directory (used for catalog reloads and for
 // serving app icons). This is the read-only install location, not where app
-// state lives; orphaned-data cleanup uses SetDataDir.
+// state lives.
 func (m *appsModule) SetAppsDir(dir string) {
 	m.appsDir = dir
 }
@@ -291,44 +288,6 @@ func (m *appsModule) Rename(name, displayName string) (*IntentRef, error) {
 	m.orch.Submit(intent)
 	m.logger.Info("rename intent submitted", "app", name, "displayName", displayName)
 	return &IntentRef{ID: intent.IntentID()}, nil
-}
-
-// ClearData handles clearing an app's data. If the app is installed, it
-// enqueues an uninstall intent with clearData=true. For orphaned data, it
-// removes the data directory directly.
-func (m *appsModule) ClearData(name string) (*IntentRef, error) {
-	// First check if it exists in the catalog
-	if _, err := m.catalog.Get(name); err != nil {
-		return nil, fmt.Errorf("%w: %s", errAppNotFound, name)
-	}
-
-	app, _ := m.appStore.GetByCatalogID(name)
-	if app != nil {
-		// App is installed: enqueue uninstall with clearData
-		if m.orch == nil {
-			return nil, fmt.Errorf("orchestrator not available")
-		}
-		intent := orchestrator.NewUninstallAppIntent(name, true)
-		m.orch.Submit(intent)
-		m.logger.Info("clear data: submitted uninstall intent", "app", name)
-		return &IntentRef{ID: intent.IntentID()}, nil
-	}
-
-	// Orphaned data: remove the app's private data directory directly. This
-	// is the writable tree under BLOUD_DATA_DIR, never the catalog.
-	if m.dataDir != "" {
-		appDataDir := dirs.AppDataDir(m.dataDir, name)
-		if _, err := os.Stat(appDataDir); err == nil {
-			if err := os.RemoveAll(appDataDir); err != nil {
-				m.logger.Error("failed to remove orphaned data dir", "app", name, "error", err)
-				return nil, fmt.Errorf("failed to remove data directory: %w", err)
-			}
-			m.logger.Info("removed orphaned app data", "app", name, "path", appDataDir)
-			return &IntentRef{ID: ""}, nil
-		}
-	}
-
-	return nil, fmt.Errorf("app %q not installed and no data directory found", name)
 }
 
 // buildLaunchPaths builds a map of catalog ID → SSO launch path through the
