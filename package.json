@@ -60,6 +60,7 @@
     "test:e2e": "npm --prefix e2e test",
     "browser": "node harness/bin/browser.mjs",
     "screenshots": "node harness/bin/browser.mjs run screenshots --out screenshots",
+    "demo": "node harness/bin/browser.mjs run demo --out docs/assets",
     "show-report": "cd e2e && npx playwright show-report"
   },
   "devDependencies": {

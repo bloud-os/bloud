@@ -266,6 +266,7 @@ worked example of the shape above.
 | `signin-theme` | Does the sign-in page paint a different, readable palette in each color scheme? |
 | `ux-review` | Every Bloud screen, photographed, with what each one recorded. |
 | `screenshots` | Every screen at every breakpoint, one stable file per pair, for a visual review. |
+| `demo` | Records the integration demo into `bloud-demo.mp4` and `bloud-demo.gif` under the output directory. |
 
 ```bash
 node harness/bin/browser.mjs checks                 # list them
@@ -316,6 +317,24 @@ screenshots` refreshes it. The check captures the sign-in page on a page with no
 session, because the run's own page holds one and signing it out would take the
 rest of the sweep with it. `BLOUD_SHOT_WIDTHS` replaces the width list; an
 unknown screen name fails the run rather than being dropped.
+
+### Record the demo
+
+`demo` produces the video at the top of the README. It signs in, installs
+Navidrome MCP and Hermes, shows the developer graph, opens the Hermes MCP page,
+installs AFFiNE, and signs in to AFFiNE through Bloud. It draws a cursor and a
+caption over the page, speeds up the install waits, and removes the three apps
+with their data at the end.
+
+```bash
+npm run demo                              # writes docs/assets/bloud-demo.{mp4,gif}
+node harness/bin/browser.mjs run demo --out /tmp/demo
+```
+
+The check needs a running instance with Navidrome installed, the apps
+`navidrome-mcp`, `hermes`, and `affine` absent, and `ffmpeg` on the `PATH`. The
+recorder behind it lives in `harness/demo/recorder.mjs`; the page object in
+`harness/src/page-objects/bloud.ts` owns the controls the demo clicks.
 
 ### Rules a check follows
 

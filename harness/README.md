@@ -26,7 +26,8 @@ design and the full command reference.
 | `src/check.ts` | The check contract: the collector, its assertions, and the report. |
 | `cli/` | The recipe runner: a Playwright config, `args.mjs`, and `recipe.spec.ts`. |
 | `bin/browser.mjs` | The agent entry. It sets the recipe in the environment and runs `cli/`. |
-| `checks/` | The built-in checks: `app-health`, `api-smoke`, `dashboard`, `screenshots`, `settings-roundtrip`, `ux-review`. |
+| `checks/` | The built-in checks: `app-health`, `api-smoke`, `dashboard`, `demo`, `screenshots`, `settings-roundtrip`, `signin-theme`, `ux-review`. |
+| `demo/` | The recorder for the `demo` check: overlay, frame capture, and MP4/GIF encoding. |
 | `test/` | Unit tests for the check contract, the report text, and the command line. |
 
 ## Install
@@ -66,6 +67,7 @@ node harness/bin/browser.mjs api GET /api/system/diagnostics
 node harness/bin/browser.mjs run app-health jellyfin  # a targeted check
 node harness/bin/browser.mjs run ux-review            # every screen, photographed
 node harness/bin/browser.mjs run screenshots --out screenshots  # every breakpoint
+node harness/bin/browser.mjs run demo --out docs/assets           # the README demo video
 node harness/bin/browser.mjs checks                 # list the built-in checks
 ```
 
