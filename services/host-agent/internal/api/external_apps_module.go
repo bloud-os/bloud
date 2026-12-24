@@ -260,8 +260,7 @@ func mustJSON(s string) []byte {
 // continue.
 func (m *externalAppsModule) decodeSpec(w http.ResponseWriter, r *http.Request, existingID string) (orchestrator.ExternalAppSpec, bool) {
 	var req setExternalAppRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		respondError(w, http.StatusBadRequest, "invalid request body")
+	if !decodeJSONBody(w, r, &req) {
 		return orchestrator.ExternalAppSpec{}, false
 	}
 	spec, err := m.validateSpec(req, existingID)

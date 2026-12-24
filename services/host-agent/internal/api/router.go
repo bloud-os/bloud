@@ -8,6 +8,7 @@ import (
 	"database/sql"
 	_ "embed"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"os"
@@ -667,34 +668,19 @@ func authMiddlewareFn(sessionStore store.SessionStoreInterface, logger *slog.Log
 
 			cookie, err := r.Cookie(sessionCookieName)
 			if err != nil || cookie.Value == "" {
-				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Not authenticated"})
+				respondError(w, http.StatusUnauthorized, "Not authenticated")
 				return
 			}
 
-			session, err := sessionStore.Get(cookie.Value)
+			session, err := lookupValidSession(sessionStore, cookie.Value)
 			if err != nil {
+				if errors.Is(err, errSessionExpired) {
+					http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
+					respondError(w, http.StatusUnauthorized, "Session expired")
+					return
+				}
 				logger.Error("failed to get session", "error", err)
-				respondJSON(w, http.StatusInternalServerError, map[string]string{"error": "Failed to validate session"})
-				return
-			}
-
-			if session == nil {
-				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
-				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
-				return
-			}
-
-			if time.Now().After(session.ExpiresAt) {
-				_ = sessionStore.Delete(session.ID)
-				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
-				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
-				return
-			}
-
-			if session.Role == "" {
-				_ = sessionStore.Delete(session.ID)
-				http.SetCookie(w, clearSessionCookie(hostSetServesHTTPS(hosts)))
-				respondJSON(w, http.StatusUnauthorized, map[string]string{"error": "Session expired"})
+				respondError(w, http.StatusInternalServerError, "Failed to validate session")
 				return
 			}
 
@@ -734,7 +720,7 @@ func adminMiddlewareFn(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		user := getUserFromContext(r.Context())
 		if user == nil || !user.IsAdmin() {
-			respondJSON(w, http.StatusForbidden, map[string]string{"error": "Admin access required"})
+			respondError(w, http.StatusForbidden, "Admin access required")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -751,4 +737,14 @@ func respondJSON(w http.ResponseWriter, status int, data any) {
 
 func respondError(w http.ResponseWriter, status int, message string) {
 	respondJSON(w, status, map[string]string{"error": message})
+}
+
+// decodeJSONBody decodes one JSON request body into dst, writing the standard
+// 400 response on failure and reporting whether the handler may continue.
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {
+	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+		respondError(w, http.StatusBadRequest, "invalid request body")
+		return false
+	}
+	return true
 }

@@ -5,6 +5,7 @@ package api
 import (
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -1008,3 +1009,66 @@ var _ = io.EOF
 var _ store.PreferencesStoreInterface = (*FakePreferencesStore)(nil)
 var _ = time.Now
 var _ = chi.NewRouter
+
+// errorSessionStore returns a store failure from Get, for the shared session
+// lookup's error path.
+type errorSessionStore struct{ err error }
+
+func (s errorSessionStore) Create(userID, username string, role store.Role) (*store.Session, error) {
+	return nil, s.err
+}
+func (s errorSessionStore) Get(string) (*store.Session, error) { return nil, s.err }
+func (s errorSessionStore) Delete(string) error                { return nil }
+
+func TestLookupValidSession(t *testing.T) {
+	t.Run("valid session is returned", func(t *testing.T) {
+		fake := newFakeSessionStore()
+		created, err := fake.Create("u1", "alice", store.RoleMember)
+		require.NoError(t, err)
+
+		got, err := lookupValidSession(fake, created.ID)
+		require.NoError(t, err)
+		require.NotNil(t, got)
+		assert.Equal(t, created.ID, got.ID)
+	})
+
+	t.Run("missing session is expired", func(t *testing.T) {
+		got, err := lookupValidSession(newFakeSessionStore(), "missing")
+		assert.Nil(t, got)
+		assert.ErrorIs(t, err, errSessionExpired)
+	})
+
+	t.Run("expired session is deleted", func(t *testing.T) {
+		fake := newFakeSessionStore()
+		created, err := fake.Create("u1", "alice", store.RoleMember)
+		require.NoError(t, err)
+		created.ExpiresAt = time.Now().Add(-time.Hour)
+
+		got, err := lookupValidSession(fake, created.ID)
+		assert.Nil(t, got)
+		assert.ErrorIs(t, err, errSessionExpired)
+		remaining, getErr := fake.Get(created.ID)
+		require.NoError(t, getErr)
+		assert.Nil(t, remaining)
+	})
+
+	t.Run("roleless session is deleted", func(t *testing.T) {
+		fake := newFakeSessionStore()
+		created, err := fake.Create("u1", "alice", "")
+		require.NoError(t, err)
+
+		got, err := lookupValidSession(fake, created.ID)
+		assert.Nil(t, got)
+		assert.ErrorIs(t, err, errSessionExpired)
+		remaining, getErr := fake.Get(created.ID)
+		require.NoError(t, getErr)
+		assert.Nil(t, remaining)
+	})
+
+	t.Run("store error is returned", func(t *testing.T) {
+		boom := errors.New("store down")
+		got, err := lookupValidSession(errorSessionStore{err: boom}, "any")
+		assert.Nil(t, got)
+		assert.ErrorIs(t, err, boom)
+	})
+}

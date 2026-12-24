@@ -3,8 +3,6 @@
 package api
 
 import (
-	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"strings"
@@ -74,20 +72,12 @@ type setPublicURLRequest struct {
 func (m *settingsModule) SetPublicURLHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req setPublicURLRequest
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			respondError(w, http.StatusBadRequest, "invalid request body")
+		if !decodeJSONBody(w, r, &req) {
 			return
 		}
 		origin, err := m.SetPublicURL(req.URL)
 		if err != nil {
-			switch {
-			case errors.Is(err, errSettingsUnavailable):
-				respondError(w, http.StatusServiceUnavailable, err.Error())
-			case errors.Is(err, errSettingStoreFailed):
-				respondError(w, http.StatusInternalServerError, "could not store the address")
-			default:
-				respondError(w, http.StatusBadRequest, err.Error())
-			}
+			respondSettingsWriteError(w, err, "could not store the address")
 			return
 		}
 
