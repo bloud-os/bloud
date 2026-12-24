@@ -20,7 +20,9 @@ drag-and-drop grid.
   tile leaves, and a snapshot never moves a tile already on the grid. GridStack
   owns where each tile sits while the page is open. The settled layout is sent
   back to `PUT /api/user/layout` as a side effect of every change, and
-  `store.SetForUser` replaces the whole position set in one transaction. The
+  `store.SetForUser` replaces the whole position set in one transaction. Each
+  save carries the layout revision it was read at. A stale revision is rejected,
+  and the dashboard refetches the stored layout instead of merging. The
   store mirrors each settled position through `LAYOUT_POSITIONS_SET`, so a
   snapshot landing mid-drag cannot snap a tile back to a stale place.
   Uninstalling an app deletes its position row, so a reinstall does not

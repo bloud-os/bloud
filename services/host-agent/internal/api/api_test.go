@@ -266,23 +266,38 @@ func (f *FakePreferencesStore) DeleteUser(username string) error {
 
 // FakePositionStore implements store.PositionStoreInterface for testing
 type FakePositionStore struct {
+	mu        sync.Mutex
 	positions map[string][]store.Position
+	revisions map[string]int
 }
 
 func NewFakePositionStore() *FakePositionStore {
-	return &FakePositionStore{positions: make(map[string][]store.Position)}
+	return &FakePositionStore{
+		positions: make(map[string][]store.Position),
+		revisions: make(map[string]int),
+	}
 }
 
-func (f *FakePositionStore) GetForUser(username string) ([]store.Position, error) {
-	return f.positions[username], nil
+func (f *FakePositionStore) GetForUser(username string) ([]store.Position, int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.positions[username], f.revisions[username], nil
 }
 
-func (f *FakePositionStore) SetForUser(username string, positions []store.Position) error {
+func (f *FakePositionStore) SetForUser(username string, positions []store.Position, revision int) (int, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.revisions[username] != revision {
+		return 0, &store.RevisionConflictError{CurrentRevision: f.revisions[username]}
+	}
 	f.positions[username] = positions
-	return nil
+	f.revisions[username] = revision + 1
+	return revision + 1, nil
 }
 
 func (f *FakePositionStore) DeleteForElement(elementID, elementType string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	for user, positions := range f.positions {
 		filtered := positions[:0]
 		for _, p := range positions {
@@ -471,7 +486,8 @@ func initTestDB(db *sql.DB) error {
 			PRIMARY KEY (username, element_id)
 		)`,
 		`CREATE TABLE IF NOT EXISTS user_preferences (
-			username TEXT PRIMARY KEY
+			username TEXT PRIMARY KEY,
+			layout_revision INTEGER NOT NULL DEFAULT 0
 		)`,
 		`CREATE TABLE IF NOT EXISTS sessions (
 			id         TEXT PRIMARY KEY,

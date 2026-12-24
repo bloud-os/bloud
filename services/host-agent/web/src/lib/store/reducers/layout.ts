@@ -17,7 +17,9 @@ import {
 	HOME_SNAPSHOT,
 	LAYOUT_ELEMENT_ADDED,
 	LAYOUT_ELEMENT_REMOVED,
-	LAYOUT_POSITIONS_SET
+	LAYOUT_POSITIONS_SET,
+	LAYOUT_REPLACED,
+	LAYOUT_REVISION_SET
 } from '../actions';
 import type { Action } from '../actions';
 import { readPayload } from './readPayload';
@@ -29,32 +31,62 @@ const APP_SIZE = 1;
 
 export interface LayoutState {
 	elements: GridElement[];
+	revision: number;
+	/** Bumped only when a refetch replaces the layout, so the grid moves tiles there. */
+	replaceEpoch: number;
 }
 
-export const initialLayout: LayoutState = { elements: [] };
+export const initialLayout: LayoutState = { elements: [], revision: 0, replaceEpoch: 0 };
 
 export function layout(state = initialLayout, action: Action): LayoutState {
 	switch (action.type) {
-		case HOME_SNAPSHOT: {
-			const elements = reconcileMembership(state.elements, elementsFromHome(readPayload<HomeData>(action)));
-			// Same element array means membership did not change: return the prior
-			// state object so a status-only snapshot notifies nobody.
-			return elements === state.elements ? state : { elements };
-		}
-		case LAYOUT_ELEMENT_ADDED: {
-			const el = readPayload<GridElement>(action);
-			if (state.elements.some((e) => e.type === el.type && e.id === el.id)) return state;
-			return { elements: [...state.elements, el] };
-		}
-		case LAYOUT_ELEMENT_REMOVED: {
-			const { type, id } = readPayload<{ type: GridElement['type']; id: string }>(action);
-			return { elements: state.elements.filter((e) => !(e.type === type && e.id === id)) };
-		}
+		case HOME_SNAPSHOT:
+			return applySnapshot(state, readPayload<HomeData>(action));
+		case LAYOUT_ELEMENT_ADDED:
+			return addElement(state, readPayload<GridElement>(action));
+		case LAYOUT_ELEMENT_REMOVED:
+			return removeElement(state, readPayload<{ type: GridElement['type']; id: string }>(action));
 		case LAYOUT_POSITIONS_SET:
 			return mergePositions(state, readPayload<GridElement[]>(action));
+		case LAYOUT_REVISION_SET:
+			return setRevision(state, readPayload<number>(action));
+		case LAYOUT_REPLACED:
+			return replaceFromHome(state, readPayload<HomeData>(action));
 		default:
 			return state;
 	}
+}
+
+function applySnapshot(state: LayoutState, data: HomeData): LayoutState {
+	const elements = reconcileMembership(state.elements, elementsFromHome(data));
+	const revision = data.layoutRevision ?? 0;
+	// Same element array and revision means nothing changed: return the prior
+	// state object so a status-only snapshot notifies nobody.
+	return elements === state.elements && revision === state.revision
+		? state
+		: { ...state, elements, revision };
+}
+
+function addElement(state: LayoutState, el: GridElement): LayoutState {
+	if (state.elements.some((e) => e.type === el.type && e.id === el.id)) return state;
+	return { ...state, elements: [...state.elements, el] };
+}
+
+function removeElement(state: LayoutState, removed: { type: GridElement['type']; id: string }): LayoutState {
+	const { type, id } = removed;
+	return { ...state, elements: state.elements.filter((e) => !(e.type === type && e.id === id)) };
+}
+
+function setRevision(state: LayoutState, revision: number): LayoutState {
+	return revision === state.revision ? state : { ...state, revision };
+}
+
+function replaceFromHome(state: LayoutState, data: HomeData): LayoutState {
+	return {
+		elements: elementsFromHome(data),
+		revision: data.layoutRevision ?? 0,
+		replaceEpoch: state.replaceEpoch + 1
+	};
 }
 
 /** Stable identity for a grid element. Grid ids are unique per type. */
@@ -101,7 +133,7 @@ function mergePositions(state: LayoutState, positions: GridElement[]): LayoutSta
 		changed = true;
 		return { ...el, x: p.x, y: p.y, w: p.w, h: p.h };
 	});
-	return changed ? { elements } : state;
+	return changed ? { ...state, elements } : state;
 }
 
 /** App tiles, skipping system apps and the headless ones with no UI to open. */

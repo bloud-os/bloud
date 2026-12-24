@@ -3,6 +3,7 @@
 package api
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -72,7 +73,7 @@ func (m *homeModuleSimple) GetLayout(username string) (*homeResponse, error) {
 		return nil, fmt.Errorf("get apps for home: %w", err)
 	}
 
-	positions, err := m.positionStore.GetForUser(username)
+	positions, revision, err := m.positionStore.GetForUser(username)
 	if err != nil {
 		return nil, fmt.Errorf("get positions for home: %w", err)
 	}
@@ -88,9 +89,10 @@ func (m *homeModuleSimple) GetLayout(username string) (*homeResponse, error) {
 	}
 
 	return &homeResponse{
-		Apps:      m.homeAppItems(apps, posMap),
-		Launchers: launchers,
-		Widgets:   homeWidgetItems(positions),
+		Apps:           m.homeAppItems(apps, posMap),
+		Launchers:      launchers,
+		Widgets:        homeWidgetItems(positions),
+		LayoutRevision: revision,
 	}, nil
 }
 
@@ -206,12 +208,18 @@ func atLeastOne(p store.Position) (w, h int) {
 	return w, h
 }
 
-// SetLayout replaces the user's full grid layout.
-func (m *homeModuleSimple) SetLayout(username string, positions []store.Position) error {
-	if err := m.positionStore.SetForUser(username, positions); err != nil {
-		return fmt.Errorf("save layout: %w", err)
+// SetLayout replaces the user's full grid layout when revision matches the
+// stored one, and returns the new revision.
+func (m *homeModuleSimple) SetLayout(username string, positions []store.Position, revision int) (int, error) {
+	newRevision, err := m.positionStore.SetForUser(username, positions, revision)
+	if err != nil {
+		var conflict *store.RevisionConflictError
+		if errors.As(err, &conflict) {
+			return 0, conflict
+		}
+		return 0, fmt.Errorf("save layout: %w", err)
 	}
-	return nil
+	return newRevision, nil
 }
 
 // NewHomeRouter registers home layout routes on the given router.
@@ -238,6 +246,11 @@ func (m *homeModuleSimple) GetLayoutHandler() http.HandlerFunc {
 	}
 }
 
+type setLayoutRequest struct {
+	Revision  *int             `json:"revision"`
+	Positions []store.Position `json:"positions"`
+}
+
 // SetLayoutHandler saves the user's grid layout.
 func (m *homeModuleSimple) SetLayoutHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -246,17 +259,30 @@ func (m *homeModuleSimple) SetLayoutHandler() http.HandlerFunc {
 			username = user.Username
 		}
 
-		var positions []store.Position
-		if !decodeJSONBody(w, r, &positions) {
+		var req setLayoutRequest
+		if !decodeJSONBody(w, r, &req) {
+			return
+		}
+		if req.Revision == nil {
+			respondError(w, http.StatusBadRequest, "revision is required")
 			return
 		}
 
-		if err := m.SetLayout(username, positions); err != nil {
+		revision, err := m.SetLayout(username, req.Positions, *req.Revision)
+		if err != nil {
+			var conflict *store.RevisionConflictError
+			if errors.As(err, &conflict) {
+				respondJSON(w, http.StatusConflict, map[string]any{
+					"error":    conflict.Error(),
+					"revision": conflict.CurrentRevision,
+				})
+				return
+			}
 			m.logger.Error("failed to set layout", "error", err)
 			respondError(w, http.StatusInternalServerError, "failed to save layout")
 			return
 		}
-		respondJSON(w, http.StatusOK, map[string]string{"status": "saved"})
+		respondJSON(w, http.StatusOK, map[string]any{"status": "saved", "revision": revision})
 	}
 }
 
@@ -285,9 +311,10 @@ type widgetPosition struct {
 }
 
 type homeResponse struct {
-	Apps      []appWithPosition      `json:"apps"`
-	Launchers []launcherWithPosition `json:"launchers"`
-	Widgets   []widgetPosition       `json:"widgets"`
+	Apps           []appWithPosition      `json:"apps"`
+	Launchers      []launcherWithPosition `json:"launchers"`
+	Widgets        []widgetPosition       `json:"widgets"`
+	LayoutRevision int                    `json:"layoutRevision"`
 }
 
 type launcherWithPosition struct {

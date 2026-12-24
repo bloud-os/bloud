@@ -61,8 +61,8 @@ Not landed, and named so the next reader does not assume otherwise:
   reads are still component-local. The write-path check covers writes only,
   because the wider rule needs those reads migrated first.
 - **Phase 5.** The widgets still own their timers (a row each in the `EXCEPTIONS`
-  table of `scripts/no-component-timers.mjs`), and the layout write has no
-  revision, so two tabs still clobber each other.
+  table of `scripts/no-component-timers.mjs`). The layout write now carries a
+  revision and rejects a stale save.
 - **`check:no-legacy-store`** is in, with an empty exception table: nothing in the
   tree imports `svelte/store`, and the check is what keeps it that way.
 - **`check:no-component-fetch` and `check:bundle-budget`.** The fetch check needs
@@ -729,11 +729,11 @@ check first:
   command is superseded, and a superseded command raises no toast.
 
 The grid is the open case, and it is the part the first draft hand-waved. Its
-claim is a whole element list, and the write has no revision to guard it.
-`GridStackGrid` holds positions the server has not confirmed yet, `PUT
-/api/user/layout` replaces the whole set, and the next snapshot overwrites
-whatever the user just moved. So optimistic edits live in their own slice,
-`commands.optimistic`, and one selector applies them *over* the confirmed state:
+claim is a whole element list. `GridStackGrid` holds positions the server has not
+confirmed yet, `PUT /api/user/layout` replaces the whole set, and the next
+snapshot overwrites whatever the user just moved. So optimistic edits live in
+their own slice, `commands.optimistic`, and one selector applies them *over* the
+confirmed state:
 
 ```
 layout selector = confirm(state.layout) ⊕ overlay(state.commands.optimistic.layout)
@@ -743,11 +743,12 @@ A confirmed save drops the overlay entries; a failed save drops them and the
 pre-edit positions reappear with no rollback code, because nothing was ever
 overwritten. That also gives the layout its real sync machine
 (`clean → dirty → saving → clean | conflict`), and it exposes the bug the current
-shape hides: `PUT /api/user/layout` is last-writer-wins with no revision, so two
-open tabs silently clobber each other. The fix is a revision on the position set
-and a rejected write on a stale one, which is one column and a `WHERE` clause
-(schema migration 10). Optimistic concurrency, not a merge: two tabs dragging the
-same tile is a conflict to report, not a document to reconcile.
+shape hides. `PUT /api/user/layout` carries a revision on the position set and
+rejects a stale write, which is one column and a `WHERE` clause (schema migration
+17). The client refetches the authoritative layout on a conflict and reports it.
+Writes serialize so the next save uses the revision the previous response
+returned. Optimistic concurrency, not a merge: two tabs dragging the same tile is
+a conflict to report, not a document to reconcile.
 
 ## State shape
 
@@ -800,7 +801,7 @@ writes. The target above is not a stretch goal to reach if time allows.
 | 2 | The mirror as reducers over the node/pull events; toasts; correction fixtures | `mergeSnapshot`'s settled heuristic, `lastStatuses` module memory | S |
 | 3 | Catalog (plus plans), graph as a store-owned poll, external providers, widget polls | The developer page's interval and `inflight`, the widget timers, `developer/+page.svelte`'s six `$state` | M |
 | 4 | **Partly landed.** Settings and users are resources with declared settle kinds, the command module is the only write path, and the address, time zone, AI and endpoint loops are gone. Remaining: setup wizard, `load()` for route data, and the component-local reads | The address convergence loop and the AI save's fake success are deleted. The `saving` booleans and inline save errors went with them | M |
-| 5 | Layout as a versioned document (schema migration 10), optimistic overlay for grid edits, component test harness, bundle budget, docs | `gridElements`' direct-mutation API (`addApp`, `toggleWidget`), the last `fetch` allowlist entries | M |
+| 5 | Layout as a versioned document (schema migration 17), optimistic overlay for grid edits, component test harness, bundle budget, docs | `gridElements`' direct-mutation API (`addApp`, `toggleWidget`), the last `fetch` allowlist entries | M |
 
 Three ordering notes, because these are the calls that look arbitrary:
 
@@ -912,7 +913,7 @@ the point of choosing rather than at the point of discovering it.
 |---|---|---|
 | Runes binding via one `select()` | `svelte/store` `readable` wrappers | The wrapper is a shim with no deletion criterion, and shims attract new code in the old idiom. Costs touching every component once |
 | Generated API types | A hand-maintained `lib/types.ts` | The file already claims to match a Go struct in a comment, and `PHASE_ORDER` duplicates `phaseForStatus`. Costs a generator and a `--check` gate, both of which this repo already knows how to build |
-| Layout revision and rejected stale writes | Last-writer-wins `PUT /api/user/layout` | Two open tabs clobber each other today and neither notices. Costs one column, one `WHERE` clause, and migration 10 |
+| Layout revision and rejected stale writes | Last-writer-wins `PUT /api/user/layout` | Two open tabs used to clobber each other and neither noticed. Costs one column, one `WHERE` clause, and migration 17 |
 | SvelteKit `load()` for route data | `onMount` fetches | Parallel loads, real error boundaries, no shell flash before a redirect, and the data need is declared where the route lives. Costs moving six `onMount` bodies, plus `ssr = false` on those routes: adapter-static prerenders at build time, when there is no API to talk to, which is exactly why the current code hides its fetches in `onMount` |
 
 ### Considered and rejected

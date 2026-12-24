@@ -23,6 +23,7 @@ CREATE INDEX IF NOT EXISTS idx_apps_status ON apps(status);
 CREATE TABLE IF NOT EXISTS user_preferences (
     username TEXT PRIMARY KEY,
     layout TEXT DEFAULT '[]',
+    layout_revision INTEGER NOT NULL DEFAULT 0,
     created_at TEXT DEFAULT (datetime('now'))
 );
 

@@ -7,7 +7,9 @@
 	import type { GridElement } from '$lib/types';
 
 	const gridElements = select((s) => s.layout.elements);
+	const gridReplaceEpoch = select((s) => s.layout.replaceEpoch);
 	const gridActions = useGridActions();
+	let appliedReplaceEpoch = 0;
 	import { getWidgetById } from '$lib/widgets/registry';
 		import { type App } from '$lib/types';
 	import AppTile from './AppTile.svelte';
@@ -198,9 +200,9 @@
 
 	/**
 	 * Apply a grid diff to the DOM. Membership (add/remove) is always applied;
-	 * geometry (update) only when `applyGeometry` is set, which happens solely on
-	 * a column change. The grid owns tile positions, so a steady-state store
-	 * change must never move a tile the user placed.
+	 * geometry (update) only when `applyGeometry` is set, which happens on a
+	 * column change and on a conflict refetch. The grid owns tile positions, so a
+	 * steady-state store change must never move a tile the user placed.
 	 *
 	 * A membership change (install, uninstall, widget toggle) *is* the new
 	 * layout. GridStack announces it only via a 'change' event, and it swallows
@@ -244,6 +246,10 @@
 	function reconcile(elements: GridElement[]) {
 		if (!grid) return;
 
+		const replaceEpoch = gridReplaceEpoch.current;
+		const replaced = replaceEpoch !== appliedReplaceEpoch;
+		appliedReplaceEpoch = replaceEpoch;
+
 		const next = grid.getColumn();
 		const columnChanged = next !== columns;
 		if (columnChanged) {
@@ -259,9 +265,10 @@
 		const target = columns === DESKTOP_COLUMNS ? elements : previewElements(elements, columns);
 
 		// Membership is always reconciled. Geometry is re-laid out only when the
-		// column count changed: the grid owns tile positions, so a steady-state
-		// store change (a snapshot landing) must never move a tile the user placed.
-		applyDiff(diffGrid(currentGridState(), target, false), target, columnChanged);
+		// column count changed or the layout was replaced after a conflict: the grid
+		// owns tile positions, so a steady-state store change (a snapshot landing)
+		// must never move a tile the user placed.
+		applyDiff(diffGrid(currentGridState(), target, false), target, columnChanged || replaced);
 	}
 
 	/**

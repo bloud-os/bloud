@@ -88,6 +88,8 @@ export const layoutElementAdded = (payload: GridElement) => action(actionTypes.L
 export const layoutElementRemoved = (payload: { type: GridElement['type']; id: string }) =>
 	action(actionTypes.LAYOUT_ELEMENT_REMOVED, payload);
 export const layoutPositionsSet = (payload: GridElement[]) => action(actionTypes.LAYOUT_POSITIONS_SET, payload);
+export const layoutRevisionSet = (payload: number) => action(actionTypes.LAYOUT_REVISION_SET, payload);
+export const layoutReplaced = (payload: HomeData) => action(actionTypes.LAYOUT_REPLACED, payload);
 
 export const progressNode = (payload: NodeEvent) => action(actionTypes.PROGRESS_NODE, payload);
 export const progressPull = (payload: PullEvent) => action(actionTypes.PROGRESS_PULL, payload);

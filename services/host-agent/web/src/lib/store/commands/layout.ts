@@ -3,23 +3,60 @@
  * Layout commands - what is on the grid, and persisting where.
  *
  * The grid owns positions while the page is open, so `saveLayout` is the side
- * effect of grid work: it sends the settled layout and mirrors it back into the
- * store so the slice stays in step with what was last sent. It used to be a
- * bare `fetch` in `GridStackGrid.svelte` with a `catch {}` that called the
- * failure "best-effort"; a layout the server never took would look saved
- * forever. As a command, a failure is at least a fact in the store.
+ * effect of grid work: it sends the settled layout with the revision it was
+ * read at and mirrors it back into the store so the slice stays in step with
+ * what was last sent. A stale revision is rejected by the server; the command
+ * then refetches the authoritative layout and reports the conflict instead of
+ * merging or retrying.
  */
 
-import { put } from '$lib/clients/httpClient';
-import type { GridElement } from '$lib/types';
+import { get, put } from '$lib/clients/httpClient';
+import type { GridElement, HomeData } from '$lib/types';
 import { runCommand } from '../runner';
 import type { CommandResult } from '../runner';
 import { commandKey } from '../reducers/commands';
-import { layoutElementAdded, layoutElementRemoved, layoutPositionsSet } from '../actions';
+import {
+	homeSnapshot,
+	layoutElementAdded,
+	layoutElementRemoved,
+	layoutPositionsSet,
+	layoutReplaced,
+	layoutRevisionSet
+} from '../actions';
 import { dispatch, getState } from '../kernel';
 import { widgetElement } from '../reducers/layout';
 
 const LAYOUT_KEY = commandKey('layout', 'home');
+const CONFLICT = 'layout conflict';
+
+interface LayoutSaveResponse {
+	status: string;
+	revision: number;
+}
+
+function isConflict(err: unknown): boolean {
+	return typeof err === 'object' && err !== null && 'status' in err && (err as { status: unknown }).status === 409;
+}
+
+async function refetchLayout(): Promise<void> {
+	try {
+		const data = await get<HomeData>('/api/user/home');
+		dispatch(homeSnapshot(data));
+		dispatch(layoutReplaced(data));
+	} catch {
+		// The conflict toast is still the answer; the next snapshot will heal it.
+	}
+}
+
+const SUPERSEDED: CommandResult<null> = { ok: false, error: 'superseded', superseded: true };
+
+interface QueuedSave {
+	elements: GridElement[];
+	finish: (result: CommandResult<null>) => void;
+}
+
+let queuedSave: QueuedSave | null = null;
+let draining = false;
 
 /**
  * Persist the settled layout, and mirror it into the store.
@@ -27,21 +64,65 @@ const LAYOUT_KEY = commandKey('layout', 'home');
  * The caller normally passes the grid's current geometry, because the grid is
  * the source of truth for positions. Mirroring it back keeps the layout slice
  * in step with what was last sent, which is what a later no-arg save and the
- * narrow-viewport preview read. `repeat: 'replace'` so a fast second drag
- * supersedes the first: the newest settled layout must win, and joining would
- * silently drop it.
+ * narrow-viewport preview read. Writes run one at a time so the next save uses
+ * the revision the previous response returned; while one is pending, only the
+ * latest settled layout stays queued.
  */
 export function saveLayout(elements?: GridElement[]): Promise<CommandResult<null>> {
 	const payload = elements ?? getState().layout.elements;
 	dispatch(layoutPositionsSet(payload));
-	return runCommand<null>({
+	return new Promise((resolve) => {
+		if (queuedSave) queuedSave.finish(SUPERSEDED);
+		queuedSave = { elements: payload, finish: resolve };
+		if (!draining) {
+			draining = true;
+			void drainLayoutSaves();
+		}
+	});
+}
+
+function takeQueuedSave(): QueuedSave | null {
+	const save = queuedSave;
+	queuedSave = null;
+	return save;
+}
+
+async function drainLayoutSaves(): Promise<void> {
+	try {
+		for (let save = takeQueuedSave(); save; save = takeQueuedSave()) {
+			const result = await writeLayout(save.elements);
+			save.finish(result);
+			// A conflict refetched the authoritative layout. Do not retry a save
+			// queued behind it with the fresh revision.
+			if (!result.ok && result.error === CONFLICT) takeQueuedSave()?.finish(result);
+		}
+	} finally {
+		draining = false;
+	}
+}
+
+async function writeLayout(elements: GridElement[]): Promise<CommandResult<null>> {
+	const revision = getState().layout.revision;
+	const result = await runCommand<LayoutSaveResponse>({
 		key: LAYOUT_KEY,
 		repeat: 'replace',
 		run: async () => {
-			await put('/api/user/layout', payload);
-			return null;
-		}
+			try {
+				return await put<LayoutSaveResponse>('/api/user/layout', { revision, positions: elements });
+			} catch (err) {
+				if (isConflict(err)) {
+					await refetchLayout();
+					throw new Error(CONFLICT);
+				}
+				throw err;
+			}
+		},
+		failure: (reason) =>
+			reason === CONFLICT ? 'The layout changed in another tab.' : 'Could not save the layout'
 	});
+	if (!result.ok) return result;
+	dispatch(layoutRevisionSet(result.value.revision));
+	return { ok: true, value: null };
 }
 
 /** Turn a widget on at its registry default size, or off. */

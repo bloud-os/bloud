@@ -5,9 +5,18 @@
  * a placed tile sits.
  */
 
-import { describe, it, expect } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { layout, initialLayout } from '../reducers/layout';
-import { homeSnapshot, layoutElementAdded, layoutElementRemoved, layoutPositionsSet } from '../actions';
+import {
+	homeSnapshot,
+	layoutElementAdded,
+	layoutElementRemoved,
+	layoutPositionsSet,
+	layoutReplaced
+} from '../actions';
+import { commands } from '../commands';
+import { dispatch, getState } from '../kernel';
+import { FakeServer, jsonResponse, resetStore, toastMessages } from './harness';
 import type { GridElement, HomeApp, HomeData, Launcher } from '$lib/types';
 
 function launcher(overrides: Partial<Launcher> & { id: string }): Launcher {
@@ -153,6 +162,19 @@ describe('membership reconciliation', () => {
 		const after = layout(state, homeSnapshot(home({ apps: [app({ catalog_id: 'jellyfin', x: 0, y: 0 })] })));
 		expect(after).toBe(state);
 	});
+
+	it('marks a replaced layout so the grid moves tiles to the refetched positions', () => {
+		let state = apply(homeSnapshot(home({ apps: [app({ catalog_id: 'jellyfin', x: 0, y: 0 })] })));
+		const epoch = state.replaceEpoch;
+		state = layout(state, homeSnapshot(home({ apps: [app({ catalog_id: 'jellyfin', x: 2, y: 0 })] })));
+		expect(state.replaceEpoch).toBe(epoch);
+		const replaced = layoutReplaced(home({ layoutRevision: 3, apps: [app({ catalog_id: 'jellyfin', x: 1 })] }));
+		state = layout(state, replaced);
+		expect(state.replaceEpoch).toBe(epoch + 1);
+		expect(state.elements[0]).toMatchObject({ x: 1 });
+		state = layout(state, replaced);
+		expect(state.replaceEpoch).toBe(epoch + 2);
+	});
 });
 
 describe('position mirror', () => {
@@ -180,5 +202,82 @@ describe('position mirror', () => {
 		const state = apply(homeSnapshot(home({ apps: [app({ catalog_id: 'jellyfin' })] })));
 		const after = layout(state, layoutPositionsSet([{ type: 'app', id: 'ghost', x: 9, y: 9, w: 1, h: 1 }]));
 		expect(after.elements).toBe(state.elements);
+	});
+});
+
+
+describe('layout revisions', () => {
+	let server: FakeServer;
+
+	beforeEach(() => {
+		resetStore();
+		vi.useFakeTimers();
+		server = new FakeServer().install();
+	});
+
+	afterEach(() => {
+		vi.useRealTimers();
+		vi.unstubAllGlobals();
+	});
+
+	it('records the revision from a snapshot', () => {
+		const state = layout(
+			initialLayout,
+			homeSnapshot(home({ layoutRevision: 4, apps: [app({ catalog_id: 'jellyfin' })] }))
+		);
+		expect(state.revision).toBe(4);
+	});
+
+	it('sends the stored revision and records the returned one', async () => {
+		dispatch(
+			homeSnapshot(
+				home({
+					layoutRevision: 3,
+					apps: [app({ catalog_id: 'jellyfin', x: 0, y: 0 })]
+				})
+			)
+		);
+		const moved: GridElement[] = [{ type: 'app', id: 'jellyfin', x: 2, y: 1, w: 1, h: 1 }];
+		server.json('PUT /api/user/layout', { status: 'saved', revision: 4 });
+
+		const result = await commands.saveLayout(moved);
+
+		expect(result).toEqual({ ok: true, value: null });
+		expect(server.calls).toEqual([
+			{ method: 'PUT', url: '/api/user/layout', body: { revision: 3, positions: moved } }
+		]);
+		expect(getState().layout.revision).toBe(4);
+		expect(getState().layout.elements[0]).toMatchObject({ id: 'jellyfin', x: 2, y: 1 });
+	});
+
+	it('refetches and replaces the optimistic layout on a conflict', async () => {
+		dispatch(
+			homeSnapshot(
+				home({
+					layoutRevision: 2,
+					apps: [app({ catalog_id: 'jellyfin', x: 0, y: 0 })]
+				})
+			)
+		);
+		const optimistic: GridElement[] = [{ type: 'app', id: 'jellyfin', x: 5, y: 5, w: 1, h: 1 }];
+		server.on('PUT /api/user/layout', () => jsonResponse({ error: 'layout revision conflict', revision: 3 }, 409));
+		server.json(
+			'GET /api/user/home',
+			home({
+				layoutRevision: 3,
+				apps: [app({ catalog_id: 'jellyfin', x: 1, y: 2 })]
+			})
+		);
+
+		const result = await commands.saveLayout(optimistic);
+
+		expect(result.ok).toBe(false);
+		expect(server.count('GET /api/user/home')).toBe(1);
+		expect(getState().layout.revision).toBe(3);
+		expect(getState().layout.elements).toEqual([
+			{ type: 'app', id: 'jellyfin', x: 1, y: 2, w: 1, h: 1 }
+		]);
+		expect(getState().commands.byKey['layout:home'].status).toBe('failed');
+		expect(toastMessages()).toEqual(['The layout changed in another tab.']);
 	});
 });
