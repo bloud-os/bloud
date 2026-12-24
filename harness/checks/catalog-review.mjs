@@ -26,7 +26,7 @@ const CLS_LIMIT = 0.1;
 const MIN_RATIO = 2;
 
 export default async function ({ check, open, shot, note, session, harness }) {
-  for (const width of harness.parseShotWidths(WIDTHS)) {
+  for (const width of harness.parseShotWidths(WIDTHS, Infinity)) {
     await session.page.setViewportSize({ width, height: 900 });
     await open('catalog');
     await session.page.waitForTimeout(700);

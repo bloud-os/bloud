@@ -36,10 +36,13 @@ export const CREDENTIALS = {
  * `BLOUD_SHOT_WIDTHS` overrides the check's default list, so one run can cover
  * a single breakpoint. Values outside a usable browser width are ignored.
  */
-export function parseShotWidths(fallback: readonly number[]): number[] {
+export function parseShotWidths(
+  fallback: readonly number[],
+  maxWidth = 4096,
+): number[] {
   const named = (process.env.BLOUD_SHOT_WIDTHS ?? '')
     .split(',')
     .map((width) => Number.parseInt(width.trim(), 10))
-    .filter((width) => Number.isFinite(width) && width >= 240 && width <= 4096);
+    .filter((width) => Number.isFinite(width) && width >= 240 && width <= maxWidth);
   return named.length > 0 ? named : [...fallback];
 }

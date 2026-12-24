@@ -85,4 +85,9 @@ describe('parseShotWidths', () => {
     process.env.BLOUD_SHOT_WIDTHS = '390, 1440, 10, 5000, nope';
     expect(parseShotWidths([390])).toEqual([390, 1440]);
   });
+
+  it('keeps widths above the default bound when the caller allows them', () => {
+    process.env.BLOUD_SHOT_WIDTHS = '390, 5000, 10';
+    expect(parseShotWidths([390], Infinity)).toEqual([390, 5000]);
+  });
 });
