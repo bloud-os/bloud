@@ -22,10 +22,33 @@ What it carries:
   a toggle.
 - A dense inline-prompt terminal and a raw, searchable log viewer.
 
-`shot.mjs` captures one file at one size and optional hash:
+`screenshots/` holds one picture of every mock screen at every breakpoint, in
+light and dark theme. Each file name states the screen, the width, and the
+theme, for example `home-390-dark.png` is Home on a phone in dark theme. Use
+them for a visual review without a browser.
+
+`shot.mjs` captures one file at one size, an optional hash, and a theme:
 
 ```bash
-node design/shot.mjs "$PWD/design/bloud-redesign.html" /tmp/home.png 1440 900 home
+node design/shot.mjs "$PWD/design/bloud-redesign.html" /tmp/home.png 1440 900 home dark
+```
+
+To refresh the whole set:
+
+```bash
+for spec in "home:home" "catalog:catalog" "app-jellyfin:app/jellyfin" "chat:chat" \
+  "settings:settings" "settings-users:settings/users" "settings-ai:settings/ai" \
+  "advanced:advanced" "terminal-immich:terminal/immich" "logs:logs" "signin:signin"; do
+  name=${spec%%:*}; hash=${spec#*:}
+  for dims in "390:844" "768:1024" "1024:768" "1440:900"; do
+    w=${dims%%:*}; h=${dims#*:}
+    for theme in light dark; do
+      suffix=$([ "$theme" = dark ] && echo "-dark")
+      node design/shot.mjs "$PWD/design/bloud-redesign.html" \
+        "design/screenshots/${name}-${w}${suffix}.png" "$w" "$h" "$hash" "$theme"
+    done
+  done
+done
 ```
 
 The reference is a static mock. It does not build, and no test reads it.
