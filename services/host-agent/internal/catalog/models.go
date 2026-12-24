@@ -34,7 +34,14 @@ type App struct {
 	Routing         *Routing               `yaml:"routing,omitempty" json:"routing,omitempty"`
 	Integrations    map[string]Integration `yaml:"integrations" json:"integrations"`
 	Provides        Provides               `yaml:"provides,omitempty" json:"provides,omitempty"`
-	Containers      []ContainerDef         `yaml:"containers,omitempty" json:"containers,omitempty"`
+	// UsedBy lists the non-system catalog apps that consume a contract this app
+	// provides, sorted by catalog ID. Resolved from metadata on load.
+	UsedBy []string `yaml:"-" json:"usedBy"`
+	// WorksWith lists the non-system catalog apps this app depends on through
+	// its declared integrations, sorted by catalog ID. Resolved from metadata on
+	// load.
+	WorksWith  []string       `yaml:"-" json:"worksWith"`
+	Containers []ContainerDef `yaml:"containers,omitempty" json:"containers,omitempty"`
 	// ExtraPorts are the non-UI ports an app exposes for other apps to connect
 	// to. `port` is the UI: the dashboard opens it and Traefik routes the app's
 	// root to it. An extra port is reached through a routed path prefix, never
