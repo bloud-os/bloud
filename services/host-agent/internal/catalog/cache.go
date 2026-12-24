@@ -34,13 +34,8 @@ func (c *MemoryCache) Refresh(loader *Loader) error {
 		return fmt.Errorf("failed to load apps: %w", err)
 	}
 
-	next := make(map[string]*App, len(apps))
-	for name, app := range apps {
-		next[name] = app
-	}
-
 	c.mu.Lock()
-	c.apps = next
+	c.apps = apps
 	c.mu.Unlock()
 	return nil
 }

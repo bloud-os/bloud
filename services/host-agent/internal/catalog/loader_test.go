@@ -302,3 +302,11 @@ func TestConfigFieldHelperBranches(t *testing.T) {
 	assert.False(t, configDefaultMatchesType(ConfigField{Type: "int", Default: "7"}))
 	assert.False(t, configDefaultMatchesType(ConfigField{Type: "float", Default: 1.5}))
 }
+
+func TestHasDuplicate(t *testing.T) {
+	assert.False(t, hasDuplicate(nil))
+	assert.False(t, hasDuplicate([]string{"a", "b"}))
+	assert.True(t, hasDuplicate([]string{"a", "a"}))
+	assert.True(t, hasDuplicate([]string{"a", "b", "a"}),
+		"a duplicate separated by another value is still a duplicate")
+}
