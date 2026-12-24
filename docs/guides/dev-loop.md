@@ -72,7 +72,7 @@ needs remote process supervision and a file copy per reload.
 
 A cold start still takes a minute or more: the host-agent brings every installed
 app up (first convergence pass) before it reports ready. Port 3000 is open from
-the start but serves a loading page (and `503 {"error":"starting"}` for `/api`,
+the start but serves a loading page (and `503 {"error":"starting","code":"starting"}` for `/api`,
 also through Traefik on :8080) until that pass ends (invariant 5). `./bloud dev`
 shows a quiet console (see "Dev console output") and the terminal then stays in
 the foreground by design.

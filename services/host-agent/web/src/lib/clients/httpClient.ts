@@ -8,19 +8,24 @@
 export interface HttpError {
 	status: number;
 	message: string;
-	code: string;
+	code?: string;
 }
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
 	body?: unknown;
 }
 
-function errorCodeOf(data: unknown): string {
+function errorCodeOf(data: unknown): string | undefined {
 	if (typeof data === 'object' && data !== null && 'code' in data) {
 		const code = (data as { code: unknown }).code;
 		if (typeof code === 'string') return code;
 	}
-	return '';
+	return undefined;
+}
+
+function httpErrorOf(status: number, message: string, data: unknown): HttpError {
+	const code = errorCodeOf(data);
+	return code !== undefined ? { status, message, code } : { status, message };
 }
 
 /**
@@ -42,12 +47,7 @@ export async function request<T>(url: string, options: RequestOptions = {}): Pro
 
 	if (!res.ok) {
 		const data = await res.json().catch(() => ({}));
-		const error: HttpError = {
-			status: res.status,
-			message: data.error || `Request failed: ${res.status}`,
-			code: errorCodeOf(data)
-		};
-		throw error;
+		throw httpErrorOf(res.status, data.error || `Request failed: ${res.status}`, data);
 	}
 
 	// Handle empty responses
@@ -56,13 +56,13 @@ export async function request<T>(url: string, options: RequestOptions = {}): Pro
 
 	const contentType = res.headers.get('content-type') ?? '';
 	if (!contentType.includes('application/json')) {
-		throw { status: res.status, message: 'Server returned an unexpected response', code: '' } as HttpError;
+		throw { status: res.status, message: 'Server returned an unexpected response' } as HttpError;
 	}
 
 	try {
 		return JSON.parse(text) as T;
 	} catch {
-		throw { status: res.status, message: 'Invalid response from server', code: '' } as HttpError;
+		throw { status: res.status, message: 'Invalid response from server' } as HttpError;
 	}
 }
 

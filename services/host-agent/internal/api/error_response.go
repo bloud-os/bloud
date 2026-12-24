@@ -5,10 +5,10 @@ package api
 import "net/http"
 
 func respondError(w http.ResponseWriter, status int, message string) {
-	respondErrorWithCode(w, status, errorCodeForStatus(status), message)
+	respondErrorCode(w, status, errorCodeForStatus(status), message)
 }
 
-func respondErrorWithCode(w http.ResponseWriter, status int, code, message string) {
+func respondErrorCode(w http.ResponseWriter, status int, code, message string) {
 	respondJSON(w, status, map[string]string{"error": message, "code": code})
 }
 
@@ -33,11 +33,11 @@ func errorCodeForStatus(status int) string {
 	case http.StatusTooManyRequests:
 		return "too_many_requests"
 	case http.StatusInternalServerError:
-		return "internal_error"
+		return "internal"
 	case http.StatusBadGateway:
 		return "bad_gateway"
 	case http.StatusServiceUnavailable:
-		return "service_unavailable"
+		return "unavailable"
 	case http.StatusGatewayTimeout:
 		return "gateway_timeout"
 	default:

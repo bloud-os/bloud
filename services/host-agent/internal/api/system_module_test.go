@@ -264,9 +264,9 @@ func TestSystemHTTP_Health(t *testing.T) {
 	assert.Equal(t, "ok", resp["status"])
 }
 
-// A failing check is 503 {"status":"unhealthy"}. That body is what the bootstrap
+// A failing check is 503 {"status":"unhealthy","code":"unavailable"}. That body is what the bootstrap
 // page reads as "up and broken", as opposed to the gate's 503
-// {"error":"starting"}. The reason itself stays in the log: this endpoint is
+// {"error":"starting","code":"starting"}. The reason itself stays in the log: this endpoint is
 // public, and a driver error can name a path.
 func TestSystemHTTP_Health_Unhealthy(t *testing.T) {
 	mod := newSystemModule(t, systemModuleOpts{
@@ -286,6 +286,7 @@ func TestSystemHTTP_Health_Unhealthy(t *testing.T) {
 	err := json.NewDecoder(w.Body).Decode(&resp)
 	require.NoError(t, err)
 	assert.Equal(t, "unhealthy", resp["status"])
+	assert.NotEmpty(t, resp["code"], "a direct error response must carry a code")
 	assert.NotContains(t, w.Body.String(), "bloud.db", "the reason must not reach the wire")
 }
 

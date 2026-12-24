@@ -914,6 +914,8 @@ func TestRespondError(t *testing.T) {
 	}{
 		{http.StatusBadRequest, "something went wrong", "bad_request"},
 		{http.StatusNotFound, "not found", "not_found"},
+		{http.StatusInternalServerError, "server failed", "internal"},
+		{http.StatusServiceUnavailable, "unavailable", "unavailable"},
 	}
 	for _, tc := range cases {
 		w := httptest.NewRecorder()

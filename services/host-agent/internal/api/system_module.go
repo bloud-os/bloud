@@ -114,7 +114,10 @@ func (m *systemModule) HealthHandler() http.HandlerFunc {
 		}
 		if err := m.healthCheck(); err != nil {
 			m.logger.Warn("health check failed", "error", err)
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unhealthy"})
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{
+				"status": "unhealthy",
+				"code":   errorCodeForStatus(http.StatusServiceUnavailable),
+			})
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})

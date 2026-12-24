@@ -121,6 +121,7 @@ func (m *settingsModule) SetupStatusHandler() http.HandlerFunc {
 			respondJSON(w, http.StatusInternalServerError, SetupStatusResponse{
 				SetupRequired:  false,
 				AuthentikReady: false,
+				Code:           errorCodeForStatus(http.StatusInternalServerError),
 			})
 			return
 		}
@@ -199,4 +200,7 @@ type SetupStatusResponse struct {
 	// SystemAppsNotReady names the system apps that are not RUNNING. Empty
 	// when SystemReady is true.
 	SystemAppsNotReady []string `json:"systemAppsNotReady,omitempty"`
+	// Code is set only when the status check fails, so an error response
+	// carries a machine-readable code.
+	Code string `json:"code,omitempty"`
 }
