@@ -3,14 +3,13 @@
 package appconfig
 
 import (
-	"bytes"
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strconv"
 
 	"github.com/bloud-os/bloud/pkg/configurator"
+	"github.com/bloud-os/bloud/pkg/managedfile"
 	containerruntime "github.com/bloud-os/bloud/services/host-agent/internal/container"
 )
 
@@ -100,33 +99,23 @@ func (c *TraefikConfigurator) Name() string { return "apps-traefik" }
 func (c *TraefikConfigurator) PreStart(_ context.Context, _ *configurator.AppState) (configurator.PreStartResult, error) {
 	traefikDir := filepath.Join(c.dataDir, "traefik")
 	dynamicDir := filepath.Join(traefikDir, "dynamic")
-	staticConfigPath := filepath.Join(traefikDir, "traefik.yml")
-
-	for _, dir := range []string{traefikDir, dynamicDir} {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			return configurator.NoRestart(), fmt.Errorf("create dir %s: %w", dir, err)
-		}
-	}
-
-	changed := false
 
 	files := []struct {
 		path    string
 		content []byte
 	}{
-		{staticConfigPath, []byte(c.staticConfig())},
+		{filepath.Join(traefikDir, "traefik.yml"), []byte(c.staticConfig())},
 		{filepath.Join(dynamicDir, "base.yml"), []byte(c.baseDynamicConfig())},
 		{filepath.Join(dynamicDir, "authentik-routes.yml"), []byte(c.authentikRoutes())},
 	}
 
+	changed := false
 	for _, f := range files {
-		existing, err := os.ReadFile(f.path)
-		if err != nil || !bytes.Equal(existing, f.content) {
-			changed = true
-		}
-		if err := writeFileAtomic(f.path, f.content); err != nil {
+		fileChanged, err := managedfile.Write(f.path, f.content, managedfile.ModeSharedConfig)
+		if err != nil {
 			return configurator.NoRestart(), fmt.Errorf("write %s: %w", f.path, err)
 		}
+		changed = changed || fileChanged
 	}
 
 	return configurator.RestartIf(changed, "Traefik static or dynamic config rewritten"), nil
@@ -201,12 +190,8 @@ log:
 // whatever it contains.
 func (c *TraefikConfigurator) entrypointYaml(name string, port int) string {
 	block := "  " + name + ":\n    address: \":" + strconv.Itoa(port) + "\"\n"
-	nets := c.effectiveTrustedProxyNets()
-	if len(nets) == 0 {
-		return block
-	}
 	block += "    forwardedHeaders:\n      trustedIPs:\n"
-	for _, proxy := range nets {
+	for _, proxy := range c.effectiveTrustedProxyNets() {
 		block += "        - " + strconv.Quote(proxy) + "\n"
 	}
 	return block
@@ -347,16 +332,4 @@ func oidcUpgradeMiddleware() string {
           Upgrade: ""
           HTTP2-Settings: ""
 `
-}
-
-func writeFileAtomic(path string, data []byte) error {
-	tmpPath := path + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0644); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		_ = os.Remove(tmpPath)
-		return err
-	}
-	return nil
 }

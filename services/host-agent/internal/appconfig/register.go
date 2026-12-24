@@ -11,6 +11,8 @@
 // server, and the bloud-mcp bearer mint), which are always needed.
 //
 // Adding an app therefore touches apps/registry.go only: never this file.
+//
+// Traefik config generation lives in traefik.go.
 package appconfig
 
 import (

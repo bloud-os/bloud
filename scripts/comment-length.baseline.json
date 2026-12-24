@@ -129,7 +129,6 @@
   "services/host-agent/internal/secrets/manager.go": 16,
   "services/host-agent/internal/sso/oidc.go": 16,
   "services/host-agent/internal/store/operations.go": 20,
-  "services/host-agent/internal/traefikgen/generator.go": 25,
   "services/host-agent/internal/wire/wire.go": 14,
   "services/host-agent/web/eslint.config.mjs": 57,
   "services/host-agent/web/src/lib/components/__tests__/capabilityStyleContract.test.ts": 15,

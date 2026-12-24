@@ -10,6 +10,7 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 )
 
 // TestGenerate_ExtraPortGetsItsOwnRouter pins the second-surface route shape.
@@ -114,4 +115,80 @@ func routerPriority(t *testing.T, out, header string) int {
 	}
 	require.Fail(t, "no priority line found for router %q", header)
 	return 0
+}
+
+// TestGeneratedConfigIsValidYAMLWithEveryRouteKind parses a config that uses
+// every generated route and middleware kind. The typed renderer must keep the
+// document valid YAML and keep each route, middleware, and service name.
+func TestGeneratedConfigIsValidYAMLWithEveryRouteKind(t *testing.T) {
+	g := NewGenerator("/tmp/unused-routes.yml")
+	g.SetAuthentikEnabled(true)
+	out := g.Preview([]*catalog.App{{
+		CatalogID:  "hermes",
+		Port:       9119,
+		ExtraPorts: []catalog.ExtraPort{{Name: "gateway", Port: 8642, PathPrefix: "/v1"}},
+		SSO: catalog.SSO{
+			Strategy:    "forward-auth",
+			BypassPaths: []string{"/rest/", "/rest/sub/"},
+		},
+		Routing: &catalog.Routing{
+			Headers: map[string]string{"X-Test": "yes"},
+		},
+	}})
+
+	var cfg struct {
+		HTTP struct {
+			Routers map[string]struct {
+				Rule        string   `yaml:"rule"`
+				Priority    int      `yaml:"priority"`
+				Middlewares []string `yaml:"middlewares"`
+				Service     string   `yaml:"service"`
+			} `yaml:"routers"`
+			Middlewares map[string]any `yaml:"middlewares"`
+			Services    map[string]struct {
+				LoadBalancer struct {
+					Servers []struct {
+						URL string `yaml:"url"`
+					} `yaml:"servers"`
+				} `yaml:"loadBalancer"`
+			} `yaml:"services"`
+		} `yaml:"http"`
+	}
+	require.NoError(t, yaml.Unmarshal([]byte(out), &cfg), "generated config must be valid YAML")
+
+	require.Len(t, cfg.HTTP.Routers, 5)
+	for name, want := range map[string]struct {
+		rule     string
+		priority int
+		service  string
+	}{
+		"hermes":                 {rule: "HostRegexp(`^hermes\\.`)", priority: 200, service: "hermes"},
+		"hermes-gateway":         {rule: "HostRegexp(`^hermes\\.`) && PathPrefix(`/v1`)", priority: 300, service: "hermes-gateway"},
+		"hermes-outpost":         {rule: "HostRegexp(`^hermes\\.`) && PathPrefix(`/outpost.goauthentik.io/`)", priority: 300, service: "authentik-outpost"},
+		"hermes-bypass-rest":     {rule: "HostRegexp(`^hermes\\.`) && PathPrefix(`/rest/`)", priority: 300, service: "hermes"},
+		"hermes-bypass-rest-sub": {rule: "HostRegexp(`^hermes\\.`) && PathPrefix(`/rest/sub/`)", priority: 300, service: "hermes"},
+	} {
+		router, ok := cfg.HTTP.Routers[name]
+		require.True(t, ok, "missing router %s", name)
+		assert.Equal(t, want.rule, router.Rule, "rule of %s", name)
+		assert.Equal(t, want.priority, router.Priority, "priority of %s", name)
+		assert.Equal(t, want.service, router.Service, "service of %s", name)
+	}
+	assert.Equal(t, []string{"hermes-loading", "hermes-forwardauth", "hermes-headers"},
+		cfg.HTTP.Routers["hermes"].Middlewares)
+
+	for _, name := range []string{"hermes-loading", "hermes-forwardauth", "hermes-headers"} {
+		_, ok := cfg.HTTP.Middlewares[name]
+		assert.True(t, ok, "missing middleware %s", name)
+	}
+	for name, wantURL := range map[string]string{
+		"hermes":            "http://localhost:9119",
+		"hermes-gateway":    "http://localhost:8642",
+		"authentik-outpost": "http://localhost:9001",
+	} {
+		service, ok := cfg.HTTP.Services[name]
+		require.True(t, ok, "missing service %s", name)
+		require.Len(t, service.LoadBalancer.Servers, 1)
+		assert.Equal(t, wantURL, service.LoadBalancer.Servers[0].URL, "url of %s", name)
+	}
 }
