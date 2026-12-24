@@ -12,34 +12,12 @@ import (
 	"github.com/bloud-os/bloud/pkg/configurator"
 )
 
-// getScopePropertyMappings retrieves the UUIDs of scope property mappings by scope name
-func (c *Client) getScopePropertyMappings(ctx context.Context, scopes []string) ([]string, error) {
-	all, err := c.listScopeMappings(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	// Build a set of requested scopes for quick lookup
-	scopeSet := make(map[string]bool)
-	for _, s := range scopes {
-		scopeSet[s] = true
-	}
-
-	// Find matching mappings
-	var mappings []string
-	for _, mapping := range all {
-		if scopeSet[mapping.ScopeName] {
-			mappings = append(mappings, mapping.PK)
-		}
-	}
-
-	return mappings, nil
-}
-
 // scopeMapping is one of Authentik's OAuth2 scope property mappings.
 type scopeMapping struct {
 	PK        string `json:"pk"`
+	Name      string `json:"name"`
 	ScopeName string `json:"scope_name"`
+	Managed   string `json:"managed"`
 }
 
 // listScopeMappings returns every OAuth2 scope property mapping.
@@ -48,12 +26,39 @@ func (c *Client) listScopeMappings(ctx context.Context) ([]scopeMapping, error) 
 		Results []scopeMapping `json:"results"`
 	}
 	if err := c.cl.GET("/api/v3/propertymappings/provider/scope/").
-		Query("page_size", "50").
+		Query("page_size", "100").
 		OK(http.StatusOK).
 		DoInto(ctx, &result); err != nil {
 		return nil, fmt.Errorf("listing scope mappings: %w", err)
 	}
 	return result.Results, nil
+}
+
+// scopeMappingPKs returns the mapping UUIDs for the requested scope names that
+// the instance has, in the order the list endpoint returned them. Missing
+// scopes are left out; getScopePropertyMappings uses this for the built-in
+// provider scopes, and extraScopeMappings fails on a missing scope instead.
+func scopeMappingPKs(all []scopeMapping, scopes []string) []string {
+	scopeSet := make(map[string]bool, len(scopes))
+	for _, s := range scopes {
+		scopeSet[s] = true
+	}
+	var pks []string
+	for _, mapping := range all {
+		if scopeSet[mapping.ScopeName] {
+			pks = append(pks, mapping.PK)
+		}
+	}
+	return pks
+}
+
+// getScopePropertyMappings retrieves the UUIDs of scope property mappings by scope name
+func (c *Client) getScopePropertyMappings(ctx context.Context, scopes []string) ([]string, error) {
+	all, err := c.listScopeMappings(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return scopeMappingPKs(all, scopes), nil
 }
 
 // extraScopeMappings resolves the given scope names to their mapping UUIDs, in
@@ -67,6 +72,13 @@ func (c *Client) extraScopeMappings(ctx context.Context, scopes []string) ([]str
 	all, err := c.listScopeMappings(ctx)
 	if err != nil {
 		return nil, err
+	}
+	return resolveExtraScopeMappings(all, scopes)
+}
+
+func resolveExtraScopeMappings(all []scopeMapping, scopes []string) ([]string, error) {
+	if len(scopes) == 0 {
+		return nil, nil
 	}
 	byScope := make(map[string]string, len(all))
 	for _, m := range all {
@@ -99,37 +111,16 @@ const bloudEmailScopeMappingExpression = `return {
     "email_verified": True
 }`
 
-// ensureBloudEmailScopeMapping returns the UUID of a non-managed scope
-// mapping for the OIDC "email" scope that reports email_verified: True.
-// Authentik's managed mapping hardcodes email_verified to False, which
-// breaks apps whose OIDC provider rejects unverified emails (e.g. AFFiNE).
-func (c *Client) ensureBloudEmailScopeMapping(ctx context.Context) (string, error) {
-	return c.findOrCreateScopeMapping(ctx, bloudEmailScopeMappingName, "email", bloudEmailScopeMappingExpression)
-}
-
-// findOrCreateScopeMapping returns the UUID of the non-managed scope mapping
-// with this name, and creates it with the given scope and expression when the
-// provider does not have it yet. "Non-managed" is part of the lookup: an entry
-// Authentik owns is never adopted, because a later Authentik release may
-// rewrite it.
-func (c *Client) findOrCreateScopeMapping(ctx context.Context, name, scopeName, expression string) (string, error) {
-	var listing struct {
-		Results []struct {
-			PK      string `json:"pk"`
-			Name    string `json:"name"`
-			Managed string `json:"managed"`
-		} `json:"results"`
-	}
-	if err := c.cl.GET("/api/v3/propertymappings/provider/scope/").
-		Query("page_size", "100").
-		OK(http.StatusOK).
-		DoInto(ctx, &listing); err != nil {
-		return "", fmt.Errorf("listing scope mappings: %w", err)
-	}
-
-	for _, m := range listing.Results {
+// ensureScopeMapping returns the UUID of the non-managed scope mapping with
+// this name from the given list, and creates it with the given scope and
+// expression when the provider does not have it yet. "Non-managed" is part of
+// the lookup: an entry Authentik owns is never adopted, because a later
+// Authentik release may rewrite it. created reports whether a POST ran, so a
+// caller holding the old list can append the new mapping.
+func (c *Client) ensureScopeMapping(ctx context.Context, all []scopeMapping, name, scopeName, expression string) (pk string, created bool, err error) {
+	for _, m := range all {
 		if m.Name == name && m.Managed == "" {
-			return m.PK, nil
+			return m.PK, false, nil
 		}
 	}
 
@@ -138,13 +129,13 @@ func (c *Client) findOrCreateScopeMapping(ctx context.Context, name, scopeName, 
 		"scope_name": scopeName,
 		"expression": expression,
 	}
-	var created struct {
+	var result struct {
 		PK string `json:"pk"`
 	}
-	if err := c.cl.POST("/api/v3/propertymappings/provider/scope/").JSON(payload).OK(http.StatusCreated).DoInto(ctx, &created); err != nil {
-		return "", fmt.Errorf("creating scope mapping: %w", err)
+	if err := c.cl.POST("/api/v3/propertymappings/provider/scope/").JSON(payload).OK(http.StatusCreated).DoInto(ctx, &result); err != nil {
+		return "", false, fmt.Errorf("creating scope mapping: %w", err)
 	}
-	return created.PK, nil
+	return result.PK, true, nil
 }
 
 // providerPropertyMappings returns one OAuth2 provider's property mapping UUIDs.
@@ -188,17 +179,15 @@ return {
 }`, configurator.RoleClaimName, configurator.RoleAdmin, configurator.RoleUser)
 }
 
-// ensureBloudRoleScopeMapping returns the UUID of the non-managed scope mapping
-// that reports the account's Bloud role, and creates it when it is absent.
-func (c *Client) ensureBloudRoleScopeMapping(ctx context.Context) (string, error) {
-	return c.findOrCreateScopeMapping(ctx, bloudRoleScopeMappingName, "openid", bloudRoleScopeMappingExpression())
-}
-
 // ensureProviderRoleScopeMapping makes sure an OAuth2 provider sends Bloud's
 // role claim, so an app whose admin flag comes from a claim follows the account
 // role that Bloud already sets.
 func (c *Client) ensureProviderRoleScopeMapping(ctx context.Context, providerID int) error {
-	roleMapping, err := c.ensureBloudRoleScopeMapping(ctx)
+	all, err := c.listScopeMappings(ctx)
+	if err != nil {
+		return fmt.Errorf("ensuring role scope mapping: %w", err)
+	}
+	roleMapping, _, err := c.ensureScopeMapping(ctx, all, bloudRoleScopeMappingName, "openid", bloudRoleScopeMappingExpression())
 	if err != nil {
 		return fmt.Errorf("ensuring role scope mapping: %w", err)
 	}
@@ -217,33 +206,25 @@ func (c *Client) ensureProviderRoleScopeMapping(ctx context.Context, providerID 
 }
 
 // managedEmailScopeMappingUUID returns the UUID of Authentik's managed
-// "email" scope mapping (or "" when not found).
-func (c *Client) managedEmailScopeMappingUUID(ctx context.Context) (string, error) {
-	var result struct {
-		Results []struct {
-			PK      string `json:"pk"`
-			Managed string `json:"managed"`
-		} `json:"results"`
-	}
-	if err := c.cl.GET("/api/v3/propertymappings/provider/scope/").
-		Query("page_size", "100").
-		OK(http.StatusOK).
-		DoInto(ctx, &result); err != nil {
-		return "", fmt.Errorf("listing scope mappings: %w", err)
-	}
-	for _, m := range result.Results {
+// "email" scope mapping from the given list (or "" when not found).
+func managedEmailScopeMappingUUID(all []scopeMapping) string {
+	for _, m := range all {
 		if m.Managed == "goauthentik.io/providers/oauth2/scope-email" {
-			return m.PK, nil
+			return m.PK
 		}
 	}
-	return "", nil
+	return ""
 }
 
 // ensureProviderEmailScopeMapping makes sure an OAuth2 provider's property
 // mappings use Bloud's verified-email scope mapping instead of Authentik's
 // managed one (which reports email_verified: False).
 func (c *Client) ensureProviderEmailScopeMapping(ctx context.Context, providerID int) error {
-	bloudEmail, err := c.ensureBloudEmailScopeMapping(ctx)
+	all, err := c.listScopeMappings(ctx)
+	if err != nil {
+		return fmt.Errorf("ensuring email scope mapping: %w", err)
+	}
+	bloudEmail, _, err := c.ensureScopeMapping(ctx, all, bloudEmailScopeMappingName, "email", bloudEmailScopeMappingExpression)
 	if err != nil {
 		return fmt.Errorf("ensuring email scope mapping: %w", err)
 	}
@@ -253,7 +234,7 @@ func (c *Client) ensureProviderEmailScopeMapping(ctx context.Context, providerID
 		return err
 	}
 
-	managedEmail, _ := c.managedEmailScopeMappingUUID(ctx)
+	managedEmail := managedEmailScopeMappingUUID(all)
 
 	var mappings []string
 	for _, m := range current {

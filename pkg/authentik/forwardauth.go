@@ -17,7 +17,7 @@ import (
 // provider to the embedded outpost so Traefik's forwardAuth middleware can reach it.
 // externalURL is the full URL users access the app on, e.g. "http://navidrome.localhost:8080".
 func (c *Client) EnsureForwardAuthApplication(ctx context.Context, appName, displayName, externalURL string) error {
-	providerName := fmt.Sprintf("%s Proxy Provider", displayName)
+	providerName := providerNameForStrategy("forward-auth", displayName)
 
 	// The outpost matches a provider by the X-Forwarded-Host and scheme Traefik
 	// forwards, so the readiness probe below must present the host this URL
@@ -55,12 +55,12 @@ func (c *Client) EnsureForwardAuthApplication(ctx context.Context, appName, disp
 	}
 
 	// Ensure application exists
-	if err := c.ensureProxyApplication(ctx, appName, displayName, providerID); err != nil {
+	if err := c.ensureApplication(ctx, appName, displayName, providerID, ""); err != nil {
 		return fmt.Errorf("ensuring proxy application: %w", err)
 	}
 
 	// Add provider to embedded outpost
-	if err := c.AddProviderToEmbeddedOutpost(ctx, providerName); err != nil {
+	if err := c.addProviderToEmbeddedOutpost(ctx, providerID); err != nil {
 		return fmt.Errorf("adding to embedded outpost: %w", err)
 	}
 
@@ -125,30 +125,6 @@ func (c *Client) createProxyProvider(ctx context.Context, name, externalHost, au
 		return 0, err
 	}
 	return result.PK, nil
-}
-
-// ensureProxyApplication creates the Authentik application for a proxy provider if it doesn't exist.
-func (c *Client) ensureProxyApplication(ctx context.Context, slug, displayName string, providerID int) error {
-	appPath := "/api/v3/core/applications/" + url.PathEscape(slug) + "/"
-	_, err := c.cl.GET(appPath).Do(ctx)
-	if err == nil {
-		return nil // Already exists
-	}
-	if appclient.StatusOf(err) == 0 {
-		return err // transport error: don't attempt create on an unreachable server
-	}
-
-	// Create application
-	payload := map[string]any{
-		"name":               displayName,
-		"slug":               slug,
-		"provider":           providerID,
-		"policy_engine_mode": "any",
-	}
-	if err := c.cl.POST("/api/v3/core/applications/").JSON(payload).OK(http.StatusCreated).Exec(ctx); err != nil {
-		return err
-	}
-	return nil
 }
 
 // EnsureForwardAuth implements orchestrator.SSOProvisioner.

@@ -85,17 +85,8 @@ func (c *Client) EnsureBloudOAuthApp(ctx context.Context, baseURLs []string, cli
 		}
 	}
 
-	// Check if application already exists
-	exists, err := c.applicationExists(ctx, bloudAppSlug)
-	if err != nil {
-		return nil, fmt.Errorf("checking existing application: %w", err)
-	}
-
-	if !exists {
-		// Create the application
-		if err := c.createBloudApplication(ctx, providerID); err != nil {
-			return nil, fmt.Errorf("creating application: %w", err)
-		}
+	if err := c.ensureApplication(ctx, bloudAppSlug, bloudAppName, providerID, ""); err != nil {
+		return nil, fmt.Errorf("ensuring Bloud application: %w", err)
 	}
 
 	// Return OIDC configuration with path templates only (no host baked in).
@@ -116,38 +107,35 @@ func (c *Client) EnsureBloudOAuthApp(ctx context.Context, baseURLs []string, cli
 	}, nil
 }
 
+// oauth2ProviderDefaults resolves the flows and signing certificate every new
+// OAuth2 provider payload needs.
+func (c *Client) oauth2ProviderDefaults(ctx context.Context) (authFlowID, invalidFlowID, certUUID string, err error) {
+	authFlowID, err = c.authorizationFlowID(ctx)
+	if err != nil {
+		return "", "", "", err
+	}
+	invalidFlowID, err = c.findFlowID(ctx, "default-provider-invalidation-flow")
+	if err != nil {
+		return "", "", "", fmt.Errorf("finding invalidation flow: %w", err)
+	}
+	certUUID, err = c.getFirstCertificateUUID(ctx)
+	if err != nil {
+		return "", "", "", fmt.Errorf("getting signing certificate: %w", err)
+	}
+	return authFlowID, invalidFlowID, certUUID, nil
+}
+
 // createBloudOAuth2Provider creates the OAuth2 provider for Bloud
 func (c *Client) createBloudOAuth2Provider(ctx context.Context, redirectURIs []string, clientSecret string) (int, error) {
-	// Find required flows
-	authFlowID, err := c.authorizationFlowID(ctx)
+	authFlowID, invalidFlowID, certUUID, err := c.oauth2ProviderDefaults(ctx)
 	if err != nil {
 		return 0, err
-	}
-
-	invalidFlowID, err := c.findFlowID(ctx, "default-provider-invalidation-flow")
-	if err != nil {
-		return 0, fmt.Errorf("finding invalidation flow: %w", err)
-	}
-
-	// Get certificate UUID for signing (Authentik API requires UUID, not name)
-	certUUID, err := c.getFirstCertificateUUID(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("getting signing certificate: %w", err)
 	}
 
 	// Get scope property mappings for openid, profile, and email
 	scopeMappings, err := c.getScopePropertyMappings(ctx, []string{"openid", "profile", "email"})
 	if err != nil {
 		return 0, fmt.Errorf("getting scope mappings: %w", err)
-	}
-
-	// Build redirect URI entries for all base URLs
-	var uriEntries []map[string]string
-	for _, uri := range redirectURIs {
-		uriEntries = append(uriEntries, map[string]string{
-			"matching_mode": "strict",
-			"url":           uri,
-		})
 	}
 
 	payload := map[string]any{
@@ -157,7 +145,7 @@ func (c *Client) createBloudOAuth2Provider(ctx context.Context, redirectURIs []s
 		"client_type":                "confidential",
 		"client_id":                  bloudAppSlug,
 		"client_secret":              clientSecret,
-		"redirect_uris":              uriEntries,
+		"redirect_uris":              redirectURIEntries(redirectURIs),
 		"signing_key":                certUUID,
 		"property_mappings":          scopeMappings,
 		"sub_mode":                   "user_username",
@@ -176,16 +164,8 @@ func (c *Client) createBloudOAuth2Provider(ctx context.Context, redirectURIs []s
 
 // updateBloudOAuth2ProviderRedirectURIs patches the redirect URIs on an existing provider
 func (c *Client) updateBloudOAuth2ProviderRedirectURIs(ctx context.Context, providerID int, redirectURIs []string) error {
-	var uriEntries []map[string]string
-	for _, uri := range redirectURIs {
-		uriEntries = append(uriEntries, map[string]string{
-			"matching_mode": "strict",
-			"url":           uri,
-		})
-	}
-
 	return c.cl.PATCH(fmt.Sprintf("/api/v3/providers/oauth2/%d/", providerID)).
-		JSON(map[string]any{"redirect_uris": uriEntries}).
+		JSON(map[string]any{"redirect_uris": redirectURIEntries(redirectURIs)}).
 		OK(http.StatusOK).
 		Exec(ctx)
 }

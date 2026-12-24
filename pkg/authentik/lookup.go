@@ -48,30 +48,13 @@ func (c *Client) findFlowID(ctx context.Context, slug string) (string, error) {
 	return result.PK, nil
 }
 
-// findGroupID resolves a group by its exact name. `name` is Authentik's exact
-// filter for groups; `search` is the full-text one, which is both slower and
-// willing to answer with a group whose name merely resembles the one asked for.
+// findGroupID resolves a group by its exact name and returns its primary key.
 func (c *Client) findGroupID(ctx context.Context, name string) (string, error) {
-	var result struct {
-		Results []struct {
-			PK   string `json:"pk"`
-			Name string `json:"name"`
-		} `json:"results"`
+	group, err := c.lookupGroup(ctx, name)
+	if err != nil {
+		return "", err
 	}
-	if err := c.cl.GET("/api/v3/core/groups/").
-		Query("name", name).
-		OK(http.StatusOK).
-		DoInto(ctx, &result); err != nil {
-		return "", fmt.Errorf("looking up group %s: %w", name, err)
-	}
-
-	for _, group := range result.Results {
-		if group.Name == name {
-			return group.PK, nil
-		}
-	}
-
-	return "", fmt.Errorf("group %s not found", name)
+	return group.PK, nil
 }
 
 // GroupRef is a group as far as membership management needs to know it: the
@@ -93,36 +76,38 @@ func (g *GroupRef) HasUser(pk int) bool {
 	return false
 }
 
-// lookupAdminsGroup resolves Authentik's superuser group together with its
-// membership, in one request: the list serializer carries `users` next to `pk`.
+// lookupGroup resolves a group by its exact name together with its membership,
+// in one request: the list serializer carries `users` next to `pk`.
 //
-// Reading membership from the call that resolves the group is what lets an
-// add_user be skipped instead of issued every pass. Authentik's add_user is
-// idempotent, so re-issuing it was never wrong, only a write per pass per service
-// account for a fact one GET already answers.
-func (c *Client) lookupAdminsGroup(ctx context.Context) (*GroupRef, error) {
+// `name` is Authentik's exact filter for groups; `search` is the full-text one,
+// which is both slower and willing to answer with a group whose name merely
+// resembles the one asked for. Reading membership from the call that resolves
+// the group is what lets an add_user be skipped instead of issued every pass:
+// Authentik's add_user is idempotent, so re-issuing it was never wrong, only a
+// write per pass per service account for a fact one GET already answers.
+func (c *Client) lookupGroup(ctx context.Context, name string) (*GroupRef, error) {
 	var result struct {
 		Results []GroupRef `json:"results"`
 	}
 	if err := c.cl.GET("/api/v3/core/groups/").
-		Query("name", AdminsGroup).
+		Query("name", name).
 		OK(http.StatusOK).
 		DoInto(ctx, &result); err != nil {
-		return nil, fmt.Errorf("looking up group %s: %w", AdminsGroup, err)
+		return nil, fmt.Errorf("looking up group %s: %w", name, err)
 	}
 
 	for i := range result.Results {
-		if result.Results[i].Name == AdminsGroup {
+		if result.Results[i].Name == name {
 			return &result.Results[i], nil
 		}
 	}
 
-	return nil, fmt.Errorf("group %s not found", AdminsGroup)
+	return nil, fmt.Errorf("group %s not found", name)
 }
 
-// findUserID resolves a user by exact username, returning 0 when there is no
+// FindUserID resolves a user by exact username, returning 0 when there is no
 // such account. See lookupUser for why the filter is exact.
-func (c *Client) findUserID(ctx context.Context, username string) (int, error) {
+func (c *Client) FindUserID(ctx context.Context, username string) (int, error) {
 	user, err := c.lookupUser(ctx, username)
 	if err != nil {
 		return 0, err
@@ -155,14 +140,30 @@ func (c *Client) tokenExists(ctx context.Context, identifier string) (bool, erro
 	return false, nil
 }
 
-// applicationExists checks if an application with the given slug exists
-func (c *Client) applicationExists(ctx context.Context, slug string) (bool, error) {
+// ensureApplication creates the Authentik application for providerID when the
+// slug does not exist yet. An existing application is left untouched. A GET
+// transport error returns before any create, so an unreachable server is never
+// mistaken for an absent application.
+func (c *Client) ensureApplication(ctx context.Context, slug, displayName string, providerID int, launchURL string) error {
 	_, err := c.cl.GET("/api/v3/core/applications/" + url.PathEscape(slug) + "/").Do(ctx)
 	if err == nil {
-		return true, nil
+		return nil
 	}
 	if appclient.StatusOf(err) == 0 {
-		return false, err // transport error
+		return err
 	}
-	return false, nil // 404 (or any definitive non-OK) → does not exist
+
+	payload := map[string]any{
+		"name":               displayName,
+		"slug":               slug,
+		"provider":           providerID,
+		"policy_engine_mode": "any",
+	}
+	if launchURL != "" {
+		payload["meta_launch_url"] = launchURL
+	}
+	if err := c.cl.POST("/api/v3/core/applications/").JSON(payload).OK(http.StatusCreated).Exec(ctx); err != nil {
+		return fmt.Errorf("creating application %s: %w", slug, err)
+	}
+	return nil
 }

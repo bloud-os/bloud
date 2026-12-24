@@ -311,3 +311,69 @@ func TestWaitForwardAuthProviderReady(t *testing.T) {
 		}
 	})
 }
+
+// The shared application helper keeps the existing-application check and the
+// create path in one place. A missing application is created with the provider
+// link and optional launch URL; an existing one costs one GET and no write.
+func TestEnsureApplication(t *testing.T) {
+	t.Run("creates a missing application with the launch URL", func(t *testing.T) {
+		var created map[string]any
+		var calls []string
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			calls = append(calls, r.Method+" "+r.URL.Path)
+			switch r.Method {
+			case http.MethodGet:
+				w.WriteHeader(http.StatusNotFound)
+			case http.MethodPost:
+				if err := json.NewDecoder(r.Body).Decode(&created); err != nil {
+					t.Errorf("decoding create payload: %v", err)
+				}
+				w.WriteHeader(http.StatusCreated)
+			default:
+				t.Errorf("unexpected method %s", r.Method)
+				w.WriteHeader(http.StatusMethodNotAllowed)
+			}
+		}))
+		defer server.Close()
+
+		client := NewClient(server.URL, "test-token")
+		err := client.ensureApplication(context.Background(), "immich", "Immich", 42, "http://immich.localhost:8080")
+		if err != nil {
+			t.Fatalf("ensureApplication() error: %v", err)
+		}
+		if len(calls) != 2 || calls[0] != "GET /api/v3/core/applications/immich/" || calls[1] != "POST /api/v3/core/applications/" {
+			t.Fatalf("calls = %v, want one GET then one POST", calls)
+		}
+		want := map[string]any{
+			"name":               "Immich",
+			"slug":               "immich",
+			"provider":           float64(42),
+			"policy_engine_mode": "any",
+			"meta_launch_url":    "http://immich.localhost:8080",
+		}
+		for k, v := range want {
+			if created[k] != v {
+				t.Errorf("create payload[%q] = %v, want %v", k, created[k], v)
+			}
+		}
+	})
+
+	t.Run("leaves an existing application alone", func(t *testing.T) {
+		posts := 0
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPost {
+				posts++
+			}
+			w.WriteHeader(http.StatusOK)
+		}))
+		defer server.Close()
+
+		client := NewClient(server.URL, "test-token")
+		if err := client.ensureApplication(context.Background(), "immich", "Immich", 42, ""); err != nil {
+			t.Fatalf("ensureApplication() error: %v", err)
+		}
+		if posts != 0 {
+			t.Fatalf("POST calls = %d, want 0 for an existing application", posts)
+		}
+	})
+}

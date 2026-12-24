@@ -290,22 +290,6 @@ func (c *ServerConfigurator) runDjangoShell(ctx context.Context, env map[string]
 	return nil
 }
 
-// ensureEmbeddedOutpostHost points the embedded outpost at the instance's
-// public base URL. It is a no-op when no base URL is available.
-func (c *ServerConfigurator) ensureEmbeddedOutpostHost(ctx context.Context, client *authentikClient.Client) error {
-	if c.deps.Address.PrimaryBaseURL == nil {
-		return nil
-	}
-	baseURL := c.deps.Address.PrimaryBaseURL()
-	if baseURL == "" {
-		return nil
-	}
-	if err := client.EnsureEmbeddedOutpostHost(ctx, baseURL); err != nil {
-		return fmt.Errorf("set embedded outpost host: %w", err)
-	}
-	return nil
-}
-
 // configureIdentityProvider runs the four independent halves of Bloud's identity
 // provider configuration, plus the embedded outpost's browser URL.
 //
@@ -354,8 +338,15 @@ func (c *ServerConfigurator) configureIdentityProvider(ctx context.Context, clie
 	g.Go(func() error { return c.ensureServiceAccounts(gctx, client) })
 
 	g.Go(func() error {
-		if err := c.ensureEmbeddedOutpostHost(gctx, client); err != nil {
-			return err
+		if c.deps.Address.PrimaryBaseURL == nil {
+			return nil
+		}
+		baseURL := c.deps.Address.PrimaryBaseURL()
+		if baseURL == "" {
+			return nil
+		}
+		if err := client.EnsureEmbeddedOutpostHost(gctx, baseURL); err != nil {
+			return fmt.Errorf("set embedded outpost host: %w", err)
 		}
 		return nil
 	})

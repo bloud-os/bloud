@@ -95,7 +95,7 @@ func (c *Client) EnsureAdminUser(ctx context.Context, password, email string) er
 		}
 	}
 	if !user.IsSuperuser {
-		if err := c.addUserToAdmins(ctx, user.PK); err != nil {
+		if err := c.AddUserToGroup(ctx, user.PK, AdminsGroup); err != nil {
 			return err
 		}
 	}
@@ -120,7 +120,7 @@ func (c *Client) EnsureAPIToken(ctx context.Context, key string) error {
 		// The token is there and its owner is not an admin, so every call this
 		// package makes comes back denied for a reason that reads like a bad
 		// token. Restore the membership rather than pass the confusion on.
-		if err := c.addUserToAdmins(ctx, token.UserObj.PK); err != nil {
+		if err := c.AddUserToGroup(ctx, token.UserObj.PK, AdminsGroup); err != nil {
 			return err
 		}
 	}
@@ -139,7 +139,7 @@ func (c *Client) createAdminUser(ctx context.Context, password, email string) er
 	}
 	// The password is set after the create: the user API has no writable
 	// password field, only the set_password action.
-	if err := c.setUserPassword(ctx, userID, password); err != nil {
+	if err := c.SetUserPassword(ctx, userID, password); err != nil {
 		return fmt.Errorf("setting admin password: %w", err)
 	}
 	return c.addUserToGroupID(ctx, userID, groupID)
@@ -310,13 +310,4 @@ func (c *Client) ensureTokenKey(ctx context.Context, identifier, key string) err
 		return nil
 	}
 	return c.setTokenKey(ctx, identifier, key)
-}
-
-// addUserToAdmins grants the superuser group by name.
-func (c *Client) addUserToAdmins(ctx context.Context, userID int) error {
-	groupID, err := c.findGroupID(ctx, AdminsGroup)
-	if err != nil {
-		return err
-	}
-	return c.addUserToGroupID(ctx, userID, groupID)
 }

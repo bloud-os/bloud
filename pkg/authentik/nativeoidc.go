@@ -6,9 +6,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/url"
-
-	"github.com/bloud-os/bloud/pkg/appclient"
 )
 
 // defaultAccessTokenValidity is the access token lifetime of a native-oidc
@@ -52,7 +49,7 @@ func (c *Client) EnsureNativeOIDC(ctx context.Context, appName, displayName, cli
 	if clientType == "" {
 		clientType = "confidential"
 	}
-	providerName := fmt.Sprintf("%s OAuth2 Provider", displayName)
+	providerName := providerNameForStrategy("native-oidc", displayName)
 
 	// Check if provider already exists
 	existingID, err := c.findProviderID(ctx, "oauth2", providerName)
@@ -77,7 +74,7 @@ func (c *Client) EnsureNativeOIDC(ctx context.Context, appName, displayName, cli
 	}
 
 	// Ensure the application exists (and points at this provider)
-	if err := c.ensureOIDCApplication(ctx, appName, displayName, providerID, launchURL); err != nil {
+	if err := c.ensureApplication(ctx, appName, displayName, providerID, launchURL); err != nil {
 		return fmt.Errorf("ensuring OAuth2 application: %w", err)
 	}
 
@@ -153,33 +150,29 @@ func redirectURIEntries(redirectURIs []string) []map[string]string {
 // A public client is created without a client_secret; a confidential client
 // carries the derived secret.
 func (c *Client) createNativeProvider(ctx context.Context, providerName, clientID, clientSecret, clientType string, redirectURIs []string, tuning OIDCTuning) (int, error) {
-	// Find required flows
-	authFlowID, err := c.authorizationFlowID(ctx)
+	authFlowID, invalidationFlowID, certUUID, err := c.oauth2ProviderDefaults(ctx)
 	if err != nil {
 		return 0, err
 	}
-	invalidationFlowID, err := c.findFlowID(ctx, "default-provider-invalidation-flow")
-	if err != nil {
-		return 0, fmt.Errorf("finding invalidation flow: %w", err)
-	}
-
-	certUUID, err := c.getFirstCertificateUUID(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("getting signing certificate: %w", err)
-	}
-	// Use Bloud's verified-email scope mapping for the "email" scope:
-	// Authentik's managed mapping hardcodes email_verified: False, which
-	// breaks apps whose OIDC provider rejects unverified emails (AFFiNE).
-	scopeMappings, err := c.getScopePropertyMappings(ctx, []string{"openid", "profile"})
+	// One scope-mapping list answers the built-ins, Bloud's verified-email
+	// mapping and any extra scopes the app declares. Use Bloud's verified-email
+	// scope mapping for the "email" scope: Authentik's managed mapping hardcodes
+	// email_verified: False, which breaks apps whose OIDC provider rejects
+	// unverified emails (AFFiNE).
+	allMappings, err := c.listScopeMappings(ctx)
 	if err != nil {
 		return 0, fmt.Errorf("getting scope mappings: %w", err)
 	}
-	bloudEmail, err := c.ensureBloudEmailScopeMapping(ctx)
+	scopeMappings := scopeMappingPKs(allMappings, []string{"openid", "profile"})
+	bloudEmail, created, err := c.ensureScopeMapping(ctx, allMappings, bloudEmailScopeMappingName, "email", bloudEmailScopeMappingExpression)
 	if err != nil {
 		return 0, fmt.Errorf("ensuring email scope mapping: %w", err)
 	}
+	if created {
+		allMappings = append(allMappings, scopeMapping{PK: bloudEmail, Name: bloudEmailScopeMappingName, ScopeName: "email"})
+	}
 	scopeMappings = append(scopeMappings, bloudEmail)
-	extraMappings, err := c.extraScopeMappings(ctx, tuning.ExtraScopes)
+	extraMappings, err := resolveExtraScopeMappings(allMappings, tuning.ExtraScopes)
 	if err != nil {
 		return 0, err
 	}
@@ -260,34 +253,6 @@ func (c *Client) ensureProviderTuning(ctx context.Context, providerID int, tunin
 	}
 	if err := c.cl.PATCH(reqPath).JSON(patch).OK(http.StatusOK).Exec(ctx); err != nil {
 		return fmt.Errorf("patching provider: %w", err)
-	}
-	return nil
-}
-
-// ensureOIDCApplication creates the Authentik application for an OIDC provider
-// if it doesn't exist. An existing application is left untouched (provider
-// drift is not reconciled; the provider is the source of auth behavior).
-func (c *Client) ensureOIDCApplication(ctx context.Context, slug, displayName string, providerID int, launchURL string) error {
-	appPath := "/api/v3/core/applications/" + url.PathEscape(slug) + "/"
-	_, err := c.cl.GET(appPath).Do(ctx)
-	if err == nil {
-		return nil // Already exists
-	}
-	if appclient.StatusOf(err) == 0 {
-		return err // transport error: don't attempt create on an unreachable server
-	}
-
-	payload := map[string]any{
-		"name":               displayName,
-		"slug":               slug,
-		"provider":           providerID,
-		"policy_engine_mode": "any",
-	}
-	if launchURL != "" {
-		payload["meta_launch_url"] = launchURL
-	}
-	if err := c.cl.POST("/api/v3/core/applications/").JSON(payload).OK(http.StatusCreated).Exec(ctx); err != nil {
-		return err
 	}
 	return nil
 }

@@ -9,15 +9,6 @@ import (
 	"net/http"
 )
 
-func (c *Client) addUserToGroup(ctx context.Context, userID int, groupName string) error {
-	// Find the group
-	groupID, err := c.findGroupID(ctx, groupName)
-	if err != nil {
-		return err
-	}
-	return c.addUserToGroupID(ctx, userID, groupID)
-}
-
 // addUserToGroupID adds a user to a group already resolved to its ID, so a caller
 // that needed the group anyway does not look it up twice.
 func (c *Client) addUserToGroupID(ctx context.Context, userID int, groupID string) error {
@@ -31,6 +22,15 @@ func (c *Client) addUserToGroupID(ctx context.Context, userID int, groupID strin
 	}
 
 	return nil
+}
+
+// AddUserToGroup adds a user to a group by name.
+func (c *Client) AddUserToGroup(ctx context.Context, userID int, groupName string) error {
+	groupID, err := c.findGroupID(ctx, groupName)
+	if err != nil {
+		return err
+	}
+	return c.addUserToGroupID(ctx, userID, groupID)
 }
 
 // CreateUser creates a new user in Authentik and sets their password.
@@ -53,15 +53,15 @@ func (c *Client) CreateUser(ctx context.Context, username, password string) (int
 	}
 
 	// Set the user's password
-	if err := c.setUserPassword(ctx, result.PK, password); err != nil {
+	if err := c.SetUserPassword(ctx, result.PK, password); err != nil {
 		return 0, fmt.Errorf("setting password: %w", err)
 	}
 
 	return result.PK, nil
 }
 
-// setUserPassword sets a user's password via the Authentik API
-func (c *Client) setUserPassword(ctx context.Context, userID int, password string) error {
+// SetUserPassword sets a user's password via the Authentik API.
+func (c *Client) SetUserPassword(ctx context.Context, userID int, password string) error {
 	// 204 No Content = success
 	if err := c.cl.POST(fmt.Sprintf("/api/v3/core/users/%d/set_password/", userID)).
 		JSON(map[string]string{"password": password}).
@@ -81,16 +81,6 @@ func (c *Client) SetUserEmail(ctx context.Context, userID int, email string) err
 		Exec(ctx)
 }
 
-// SetUserPassword sets a user's password via the Authentik API (public wrapper)
-func (c *Client) SetUserPassword(ctx context.Context, userID int, password string) error {
-	return c.setUserPassword(ctx, userID, password)
-}
-
-// AddUserToGroup adds a user to a group by name (public wrapper around internal method)
-func (c *Client) AddUserToGroup(ctx context.Context, userID int, groupName string) error {
-	return c.addUserToGroup(ctx, userID, groupName)
-}
-
 // RemoveUserFromGroup removes a user from a group by name
 func (c *Client) RemoveUserFromGroup(ctx context.Context, userID int, groupName string) error {
 	groupID, err := c.findGroupID(ctx, groupName)
@@ -106,11 +96,6 @@ func (c *Client) RemoveUserFromGroup(ctx context.Context, userID int, groupName 
 	}
 
 	return nil
-}
-
-// FindUserID finds a user ID by username (public wrapper)
-func (c *Client) FindUserID(ctx context.Context, username string) (int, error) {
-	return c.findUserID(ctx, username)
 }
 
 // ManagedUserInfo represents a user returned by ListUsers
@@ -138,9 +123,13 @@ func (c *Client) ListUsers(ctx context.Context) ([]ManagedUserInfo, error) {
 	}
 
 	// Get the admin group members to cross-reference
-	adminGroupMembers, err := c.getAdminGroupMembers(ctx)
+	group, err := c.lookupGroup(ctx, AdminsGroup)
 	if err != nil {
 		return nil, fmt.Errorf("getting admin group members: %w", err)
+	}
+	adminGroupMembers := make(map[int]bool, len(group.Users))
+	for _, uid := range group.Users {
+		adminGroupMembers[uid] = true
 	}
 
 	var users []ManagedUserInfo
@@ -180,23 +169,9 @@ func (c *Client) ListUsers(ctx context.Context) ([]ManagedUserInfo, error) {
 	return users, nil
 }
 
-// getAdminGroupMembers returns the set of user IDs in the "authentik Admins" group.
-func (c *Client) getAdminGroupMembers(ctx context.Context) (map[int]bool, error) {
-	group, err := c.lookupAdminsGroup(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	members := make(map[int]bool, len(group.Users))
-	for _, uid := range group.Users {
-		members[uid] = true
-	}
-	return members, nil
-}
-
 func (c *Client) DeleteUser(ctx context.Context, username string) error {
 	// Find the user ID first
-	userID, err := c.findUserID(ctx, username)
+	userID, err := c.FindUserID(ctx, username)
 	if err != nil {
 		return fmt.Errorf("finding user: %w", err)
 	}

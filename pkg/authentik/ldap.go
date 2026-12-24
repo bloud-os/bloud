@@ -6,8 +6,6 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-
-	"github.com/bloud-os/bloud/pkg/appclient"
 )
 
 // LDAP Infrastructure constants
@@ -60,7 +58,7 @@ func (c *Client) EnsureLDAPInfrastructure(ctx context.Context, in LDAPInfraInput
 	// as the membership that lets the bind account read the directory. One read
 	// answers both, and it carries the group's current members, so a service
 	// account that is already in place costs no write.
-	admins, err := c.lookupAdminsGroup(ctx)
+	admins, err := c.lookupGroup(ctx, AdminsGroup)
 	if err != nil {
 		return "", fmt.Errorf("finding search group: %w", err)
 	}
@@ -78,7 +76,7 @@ func (c *Client) EnsureLDAPInfrastructure(ctx context.Context, in LDAPInfraInput
 	// Authentik keeps the reference on the application, so a converged provider
 	// costs no request here at all.
 	if !provider.ApplicationLinked {
-		if err := c.ensureLDAPApplication(ctx, provider.PK); err != nil {
+		if err := c.ensureApplication(ctx, ldapApplicationSlug, ldapApplicationName, provider.PK, ""); err != nil {
 			return "", fmt.Errorf("ensuring LDAP application: %w", err)
 		}
 	}
@@ -104,7 +102,7 @@ func (c *Client) EnsureLDAPInfrastructure(ctx context.Context, in LDAPInfraInput
 	// 6. Set the service account's password for LDAP bind.
 	// The app_password token alone is not sufficient: a bind the outpost has not
 	// cached runs the bind flow, whose password stage checks the actual password.
-	if err := c.setUserPassword(ctx, serviceAccountID, in.BindPassword); err != nil {
+	if err := c.SetUserPassword(ctx, serviceAccountID, in.BindPassword); err != nil {
 		return "", fmt.Errorf("setting service account password: %w", err)
 	}
 
@@ -124,7 +122,7 @@ type ldapProviderState struct {
 	BindFlowID string
 	// ApplicationLinked reports whether an application is attached to the
 	// provider. A delete of the application clears it, so this is a read of the
-	// same question ensureLDAPApplication used to ask with its own GET.
+	// same question the application lookup used to ask with its own GET.
 	ApplicationLinked bool
 }
 
@@ -262,36 +260,10 @@ func (c *Client) ensureLDAPProviderModes(ctx context.Context, provider ldapProvi
 	return nil
 }
 
-// ensureLDAPApplication creates the LDAP application if it doesn't exist
-func (c *Client) ensureLDAPApplication(ctx context.Context, providerID int) error {
-	// Check if application exists
-	appPath := "/api/v3/core/applications/" + ldapApplicationSlug + "/"
-	_, err := c.cl.GET(appPath).Do(ctx)
-	if err == nil {
-		return nil // Already exists
-	}
-	if appclient.StatusOf(err) == 0 {
-		return err // transport error: don't attempt create on an unreachable server
-	}
-
-	// Create the application
-	payload := map[string]any{
-		"name":               ldapApplicationName,
-		"slug":               ldapApplicationSlug,
-		"provider":           providerID,
-		"policy_engine_mode": "any",
-	}
-	if err := c.cl.POST("/api/v3/core/applications/").JSON(payload).OK(http.StatusCreated).Exec(ctx); err != nil {
-		return fmt.Errorf("creating LDAP application: %w", err)
-	}
-
-	return nil
-}
-
 // ensureLDAPServiceAccount creates the service account if it doesn't exist
 func (c *Client) ensureLDAPServiceAccount(ctx context.Context) (int, error) {
 	// Check if user exists
-	userID, err := c.findUserID(ctx, ldapServiceUsername)
+	userID, err := c.FindUserID(ctx, ldapServiceUsername)
 	if err != nil {
 		return 0, err
 	}
