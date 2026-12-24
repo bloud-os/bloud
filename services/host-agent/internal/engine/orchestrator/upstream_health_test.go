@@ -116,6 +116,41 @@ func TestUpstreamHealthRecoversAfterConsumerSucceeds(t *testing.T) {
 	assert.Empty(t, cause)
 }
 
+func TestUpstreamHealthStaysFailedWhenRecoveryProbeFails(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusInternalServerError)
+	}))
+	defer upstream.Close()
+
+	appStore := NewFakeAppStore()
+	install(t, appStore, "hindsight", nil)
+	g := graph.New(graph.NewMapRepository())
+	require.NoError(t, g.AddNode("hindsight"))
+	require.NoError(t, g.SetTargetStatus("hindsight", graph.StatusRunning))
+	require.NoError(t, g.SetActualStatus("hindsight", graph.StatusInitializing, ""))
+
+	cache := NewFakeCatalogCache()
+	cache.AddApp(embeddingConsumer("hindsight"))
+	secrets := newFakeSecrets()
+	extStore := store.NewExternalAppStore(testdb.SetupTestDB(t))
+	cfg := &switchableConfigurator{node: "hindsight"}
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", mock.Anything).Return(cfg).Maybe()
+	orch := NewOrchestrator(g, registry, cache, t.TempDir(), newTestLogger(), OrchestratorConfig{
+		Tuning: TuningConfig{HealthCheckTimeout: 100 * time.Millisecond},
+		Stores: StoresConfig{AppStore: appStore, Secrets: secrets, ExternalApps: extStore},
+	})
+	orch.settings = newFakeSettings()
+	orch.ai = endpoints.New(orch.settings, extStore, secrets)
+	pointCapability(t, orch, endpoints.ContractEmbeddings, "embed", "Embedder", upstream.URL+"/v1", "m")
+
+	require.NoError(t, orch.ai.SetHealth("embed", endpoints.HealthFailed, "HTTP 500"))
+	require.NoError(t, orch.Reconcile(context.Background()))
+	health, cause := orch.ai.Health("embed")
+	assert.Equal(t, endpoints.HealthFailed, health, "a consumer success must not clear a still-failing endpoint")
+	assert.Contains(t, cause, "500")
+}
+
 func TestBlockedDependentSaysItIsWaitingOnFailedDependency(t *testing.T) {
 	to := newTestOrchestrator()
 	require.NoError(t, to.g.AddNode("a"))
