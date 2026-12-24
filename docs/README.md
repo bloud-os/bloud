@@ -37,7 +37,6 @@ guide stale.
 | Speech-to-text: the instance's transcription endpoint and the `transcription` contract | [features/transcription.md](features/transcription.md) |
 | The instance clock: the time zone every container gets | [features/timezone.md](features/timezone.md) |
 | How Bloud ships app credentials to clients (declare, reveal, rotate, revoke) | [features/client-credentials.md](features/client-credentials.md) |
-| Every dated review of this codebase, oldest first | [reviews/](reviews/) |
 
 ## Sections
 
@@ -55,7 +54,3 @@ guide stale.
   with `> Status: draft | accepted | in progress | open`. A plan that lands is
   deleted, and its behavior lives in the doc that owns it.
   [ROADMAP.md](ROADMAP.md) is the index.
-- **[reviews/](reviews/)**: every dated review of this codebase, oldest first. A
-  review is a snapshot of what was true on its date; each one carries a note of what
-  has since been repaid. New findings never go in a review: they go in the ledger
-  under [operations/](operations/).

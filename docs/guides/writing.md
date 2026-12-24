@@ -83,8 +83,8 @@ It is pinned in
   `reject.txt` is the opposite list: identifiers of removed components
   (`front-proxy`, `internal/mdns`, `compose.yml`, `.air.toml`, `front.service`).
   `.vale.ini` switches that rule off for whole files, not for individual lines:
-  AGENTS.md, every archived plan, and the dated 2026-09-19 review, which are the
-  record of the removals and therefore quote the retired names legitimately.
+  AGENTS.md and every archived plan, which are the record of the removals and
+  therefore quote the retired names legitimately.
   Vale matches vocabulary entries against
   whole words, so an entry must start and end on a word character and must not
   contain a word that `accept.txt` already accepts.

@@ -859,7 +859,6 @@ mandatory regression gate for changes to install/reconcile behavior.
 [`docs/plans/tech-debt-repayment.md`](docs/plans/tech-debt-repayment.md) is the
 per-slice plan for it. Closed items move to
 [`docs/operations/archive/tech-debt-history.md`](docs/operations/archive/tech-debt-history.md).
-[`docs/reviews/`](docs/reviews/) holds every dated review, oldest first.
 
 The image half of the resource-lifecycle review's P1 line is closed: a
 catalog-aware GC owned by the orchestrator reclaims the tagged images no
