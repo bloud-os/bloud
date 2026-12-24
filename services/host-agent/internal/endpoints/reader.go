@@ -188,7 +188,7 @@ func (r *Reader) ProbeSelections(ctx context.Context, id string) (string, string
 	}
 	sels, err := r.Selections()
 	if err != nil {
-		return r.recordProbeResult(id, health, cause)
+		return r.Health(id)
 	}
 	for _, capability := range Capabilities {
 		sel, ok := sels[capability]
@@ -270,10 +270,16 @@ func (r *Reader) probeRequest(ctx context.Context, id, method, rawURL string, bo
 	}
 	resp, err := (&http.Client{}).Do(req)
 	if err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return HealthUnknown, ""
+		}
 		return HealthFailed, probeErrorCause(probeCtx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if _, err := io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<20)); err != nil {
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return HealthUnknown, ""
+		}
 		return HealthFailed, probeErrorCause(probeCtx, err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {

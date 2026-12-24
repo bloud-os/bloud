@@ -5,6 +5,7 @@ package endpoints
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -202,6 +203,62 @@ func TestSetDiscoveryProbesSelectedCapabilityBeforeHealthy(t *testing.T) {
 	health, cause := r.Health("embed")
 	assert.Equal(t, HealthFailed, health, "a model list success must probe selected capabilities")
 	assert.Contains(t, cause, "500")
+}
+
+// failingSettingsStore is a settings store whose reads fail, so a probe sees a
+// selection read error the way a transient database failure produces one.
+type failingSettingsStore struct{}
+
+func (failingSettingsStore) Get(string) (string, error) {
+	return "", errors.New("settings unavailable")
+}
+
+func (failingSettingsStore) Set(string, string) error {
+	return errors.New("settings unavailable")
+}
+
+func TestProbeSelectionsKeepsExistingHealthOnSelectionReadError(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer upstream.Close()
+
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "embed", Name: "Embedder", BaseURL: upstream.URL + "/v1"}))
+	require.NoError(t, r.SetSelection(ContractEmbeddings, Selection{EndpointID: "embed", Model: "m"}))
+	require.NoError(t, r.SetHealth("embed", HealthFailed, "HTTP 500"))
+	r.settings = failingSettingsStore{}
+
+	health, cause := r.ProbeSelections(context.Background(), "embed")
+	assert.NotEqual(t, HealthHealthy, health, "a selection read error must not record healthy")
+
+	got, gotCause := r.Health("embed")
+	assert.Equal(t, HealthFailed, got, "a selection read error must preserve an existing failure")
+	assert.Equal(t, "HTTP 500", gotCause)
+	assert.Equal(t, got, health)
+	assert.Equal(t, gotCause, cause)
+}
+
+func TestProbeSelectionsDoesNotRecordFailureWhenParentContextCanceled(t *testing.T) {
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"data":[]}`))
+	}))
+	defer upstream.Close()
+
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "embed", Name: "Embedder", BaseURL: upstream.URL + "/v1"}))
+	require.NoError(t, r.SetHealth("embed", HealthHealthy, ""))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	health, _ := r.ProbeSelections(ctx, "embed")
+	assert.NotEqual(t, HealthFailed, health, "a canceled parent context is not an endpoint failure")
+
+	got, cause := r.Health("embed")
+	assert.Equal(t, HealthHealthy, got)
+	assert.Empty(t, cause)
 }
 
 func TestProbeSelectionsDoesNotRecordHealthyBeforeFinalProbe(t *testing.T) {

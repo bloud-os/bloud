@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -290,11 +291,12 @@ func (m *aiSettingsModule) SetCapabilityHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "could not store the AI capability")
 			return
 		}
+		probeCtx := context.WithoutCancel(r.Context())
 		if sel.Configured() {
-			m.ai.ProbeSelections(r.Context(), sel.EndpointID)
+			m.ai.ProbeSelections(probeCtx, sel.EndpointID)
 		}
 		if previous.Configured() && previous.EndpointID != sel.EndpointID {
-			m.ai.ProbeSelections(r.Context(), previous.EndpointID)
+			m.ai.ProbeSelections(probeCtx, previous.EndpointID)
 		}
 		requestConvergence(m.orch)
 		respondJSON(w, http.StatusOK, map[string]any{"endpointId": sel.EndpointID, "model": sel.Model})

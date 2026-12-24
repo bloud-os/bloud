@@ -3,6 +3,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -421,6 +422,43 @@ func TestSetCapabilityHandler_ProbesTheSelectedCapability(t *testing.T) {
 	health, cause := h.ai.Health(id)
 	assert.Equal(t, endpoints.HealthFailed, health)
 	assert.Contains(t, cause, "500")
+}
+
+// A browser abort during the capability save must not paint the endpoint failed
+// with a context error. The probe is detached from the request context and
+// still records the server's real answer.
+func TestSetCapabilityHandler_ProbeIsDetachedFromTheRequestContext(t *testing.T) {
+	h := newAIHarness(t)
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/models":
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[{"id":"m"}]}`))
+		case "/v1/embeddings":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	t.Cleanup(upstream.Close)
+
+	require.Equal(t, http.StatusOK, h.create(t, fmt.Sprintf(`{"name":"Embedder","baseUrl":%q}`, upstream.URL+"/v1")).Code)
+	id := h.endpointID(t)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodPut, "/settings/ai/capabilities/embeddings",
+		strings.NewReader(fmt.Sprintf(`{"endpointId":%q,"model":"m"}`, id)))
+	req.Header.Set("Content-Type", "application/json")
+	req = req.WithContext(ctx)
+	w := httptest.NewRecorder()
+	h.router().ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+
+	health, cause := h.ai.Health(id)
+	assert.Equal(t, endpoints.HealthFailed, health)
+	assert.Contains(t, cause, "500")
+	assert.NotContains(t, cause, "context canceled")
 }
 
 // Moving a capability away re-probes the endpoint that lost it, so an old
