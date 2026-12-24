@@ -5,35 +5,37 @@
 //   npm run demo
 //   node harness/bin/browser.mjs run demo --out docs/assets
 //
-// The demo installs Navidrome MCP, Hermes, and AFFiNE. Navidrome MCP consumes
-// the Navidrome install already on the instance and publishes an MCP server.
-// Hermes consumes that MCP server, and AFFiNE signs in through the same Bloud
-// account. The developer graph shows the connections. The script removes all
-// three apps with their data at the end.
+// The demo starts with no user apps, installs Home Assistant and signs in
+// through Bloud, installs AFFiNE, the two MCP servers, and Hermes, then holds
+// on the Hermes MCP page and the developer graph. The script removes the five
+// apps with their data at the end.
 
 import { existsSync } from 'node:fs';
 import { createRecorder } from '../demo/recorder.mjs';
 
 export const name = 'demo';
 export const description = 'record the integration demo into an MP4 and a GIF';
-export const options = { target: 'bloud', open: false, signedIn: false, timeoutMs: 25 * 60_000 };
+export const options = { target: 'bloud', open: false, signedIn: false, timeoutMs: 30 * 60_000 };
 
-/** The tools server this demo adds to the existing Navidrome install. */
-const MCP_APP = 'navidrome-mcp';
-const MCP_NAME = 'Navidrome MCP';
-/** The agent that consumes the MCP server and signs in through Bloud. */
+const HA_APP = 'homeassistant';
+const HA_NAME = 'Home Assistant';
+const AFFINE_APP = 'affine';
+const AFFINE_NAME = 'AFFiNE';
+const HA_MCP_APP = 'ha-mcp';
+const HA_MCP_NAME = 'Home Assistant MCP';
+const AFFINE_MCP_APP = 'affine-mcp';
+const AFFINE_MCP_NAME = 'AFFiNE MCP';
 const AGENT_APP = 'hermes';
 const AGENT_NAME = 'Hermes';
-/** The native SSO app with an explicit sign-in button. */
-const SSO_APP = 'affine';
-const SSO_NAME = 'AFFiNE';
 
-const DEMO_APPS = [SSO_APP, AGENT_APP, MCP_APP];
+/** The uninstall order: consumers first, then the apps they depend on. */
+const DEMO_APPS = [AGENT_APP, AFFINE_MCP_APP, HA_MCP_APP, AFFINE_APP, HA_APP];
 
 /** Output length of a compressed install wait, in milliseconds. */
-const MCP_WAIT_MS = 2_000;
-const AGENT_WAIT_MS = 3_000;
-const SSO_WAIT_MS = 2_400;
+const HA_WAIT_MS = 2_200;
+const AFFINE_WAIT_MS = 1_800;
+const MCP_WAIT_MS = 1_200;
+const AGENT_WAIT_MS = 2_200;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -51,49 +53,102 @@ async function waitUntil(label, condition, timeoutMs) {
 
 export default async function ({ check, page, api, note, harness, bloud }) {
   const outDir = process.env.BLOUD_HARNESS_OUT ?? '.bloud/screenshots';
-  const present = [];
-  for (const app of DEMO_APPS) {
-    if ((await api.getAppStatus(app)) !== null) present.push(app);
-  }
-  if (present.length > 0) {
+  const installed = (await api.listInstalledApps()).filter((app) => !app.is_system);
+  if (installed.length > 0) {
     check.fail(
-      'the demo apps are absent before the demo',
-      `these are already installed: ${present.join(', ')}. Remove them first.`,
+      'the demo starts with no installed apps',
+      `uninstall first: ${installed.map((app) => app.catalog_id).join(', ')}`,
     );
     return;
   }
-  check.ok(
-    (await api.getAppStatus('navidrome')) === 'running',
-    'Navidrome is installed before the demo',
-    'the demo wires the MCP server to the Navidrome install, so it must exist',
-  );
+  check.ok(true, 'the instance has no installed apps before the demo');
 
   const recorder = createRecorder(page);
   let recordedError = null;
-  let oauthSubmittedAt = null;
+  let ssoSubmittedAt = null;
 
-  /** Complete the Authentik prompt if it shows, then wait for the forge. */
-  async function finishOAuth(target) {
+  async function openCatalog(caption) {
+    await recorder.caption(caption, 150, page);
+    await recorder.click(bloud.addMenuButton);
+    await recorder.click(bloud.addMenuAppItem);
+    await bloud.catalogTitle.waitFor({ state: 'visible', timeout: 15_000 });
+    await recorder.sync(page);
+  }
+
+  async function searchCatalog(query, name) {
+    await bloud.catalogSearch.click();
+    await bloud.catalogSearch.fill('');
+    await recorder.typeInto(bloud.catalogSearch, query, { delay: 80 });
+    await sleep(350);
+    await recorder.click(bloud.catalogCardAction(name));
+    await bloud.catalogDetailTitle.waitFor({ state: 'visible', timeout: 10_000 });
+    await recorder.sync(page);
+  }
+
+  async function hoverBrief(ms) {
+    if ((await bloud.catalogBrief.count()) > 0) {
+      await recorder.moveTo(bloud.catalogBrief, { fx: 0.5, fy: 0.45 });
+    }
+    await sleep(ms);
+  }
+
+  /** Install the app whose detail is open, then close its timeline. */
+  async function installWithTimeline(name, app, caption, targetMs) {
+    await recorder.click(bloud.installButton);
+    await bloud.catalogGrid.waitFor({ state: 'visible', timeout: 10_000 });
+    await recorder.click(bloud.catalogCloseButton);
+    await bloud.catalogTitle.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
+    const tile = bloud.tile(name);
+    await tile.waitFor({ state: 'visible', timeout: 20_000 });
+    await recorder.sync(page);
+    await recorder.click(tile);
+    await bloud.installTimeline.waitFor({ state: 'visible', timeout: 15_000 });
+    await recorder.sync(page);
+    await recorder.caption(caption, 300, page);
+    const start = Date.now();
+    await api.waitForApp(app, 'running', 12 * 60_000);
+    await bloud.waitForInstallTimelineDone(60_000);
+    recorder.addFastSegment(start, Date.now(), targetMs);
+    await sleep(600);
+    await recorder.click(bloud.installCloseButton);
+    await bloud.installTimeline.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
+  }
+
+  /** Install a headless app whose card stays on the open catalog list. */
+  async function installHeadless(app, name, targetMs) {
+    await recorder.click(bloud.installButton);
+    await bloud.catalogGrid.waitFor({ state: 'visible', timeout: 10_000 });
+    await recorder.sync(page);
+    const start = Date.now();
+    await api.waitForApp(app, 'running', 10 * 60_000);
+    await bloud.waitForCatalogInstalled(name);
+    recorder.addFastSegment(start, Date.now(), targetMs);
+    await sleep(350);
+  }
+
+  /** Walk the Home Assistant SSO gate to its dashboard. */
+  async function finishSignIn(target, ha) {
     const prompt = new harness.LoginPage(target);
-    const origin = harness.appOrigin(SSO_APP);
-    const deadline = Date.now() + 120_000;
+    const deadline = Date.now() + 150_000;
     let captioned = false;
+    let consented = false;
     for (;;) {
-      const url = target.url();
-      const path = url.startsWith(origin) ? new URL(url).pathname : '';
-      if (
-        url.startsWith(origin) &&
-        !path.startsWith('/oauth') &&
-        !path.includes('/sign-in') &&
-        !path.includes('login')
-      ) {
-        return;
+      if (await ha.dashboard.first().isVisible().catch(() => false)) return;
+      if (await ha.continueButton.first().isVisible().catch(() => false)) {
+        await recorder.sync(target);
+        if (!consented) {
+          consented = true;
+          await recorder.caption('Allow Home Assistant on this device.', 200, target);
+        }
+        await recorder.click(ha.continueButton.first(), { target });
+        await sleep(600);
+        continue;
       }
       if (await prompt.usernameField.isVisible().catch(() => false)) {
         await recorder.sync(target);
         if (!captioned) {
           captioned = true;
-          await recorder.caption('The same Bloud account signs in here.', 250, target);
+          await recorder.caption('The same Bloud account signs in here.', 200, target);
         }
         await recorder.typeInto(prompt.usernameField, harness.CREDENTIALS.username, {
           delay: 60,
@@ -106,13 +161,13 @@ export default async function ({ check, page, api, note, harness, bloud }) {
           delay: 45,
           target,
         });
+        ssoSubmittedAt = Date.now();
         await recorder.click(prompt.continueButton, { target });
-        oauthSubmittedAt = Date.now();
-        await sleep(900);
+        await sleep(600);
         continue;
       }
       if (Date.now() > deadline) {
-        throw new Error(`app sign-in did not finish; the page is ${target.url()}`);
+        throw new Error(`Home Assistant sign-in did not finish; the page is ${target.url()}`);
       }
       await sleep(300);
     }
@@ -135,83 +190,78 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     const homeWaitStart = Date.now();
     await recorder.click(prompt.continueButton);
 
-    // Scene 2: the home grid.
+    // Scene 2: the empty home screen.
     await page.waitForURL((url) => url.pathname === '/', { timeout: 60_000 });
-    await page.locator('.app-slot').first().waitFor({ state: 'visible', timeout: 30_000 });
+    await bloud.emptyState.waitFor({ state: 'visible', timeout: 30_000 });
     recorder.addFastSegment(homeWaitStart, Date.now(), 700);
     await recorder.sync(page);
-    await recorder.caption('Your apps, all in one place.', 1_000, page);
+    await recorder.caption('Start with a clean home server.', 800, page);
 
-    // Scene 3: install Navidrome MCP, wired to the existing Navidrome install.
-    await recorder.click(bloud.addMenuButton);
-    await recorder.click(bloud.addMenuAppItem);
-    await bloud.catalogTitle.waitFor({ state: 'visible', timeout: 15_000 });
+    // Scene 3: install Home Assistant.
+    await openCatalog('Pick an app in the catalog.');
+    await searchCatalog(HA_NAME, HA_NAME);
+    await recorder.caption('Bloud wires the route and the sign-in.', 300, page);
+    await hoverBrief(400);
+    await installWithTimeline(HA_NAME, HA_APP, 'No keys to copy. No wiring steps.', HA_WAIT_MS);
+
+    // Scene 4: Home Assistant signs in through Bloud.
     await recorder.sync(page);
-    await recorder.caption('Pick an app in the catalog.', 450, page);
-    await recorder.typeInto(bloud.catalogSearch, MCP_NAME, { delay: 80 });
-    await sleep(450);
-    await recorder.click(bloud.catalogCardAction(MCP_NAME));
-    await bloud.catalogDetailTitle.waitFor({ state: 'visible', timeout: 10_000 });
-    await recorder.sync(page);
-    await recorder.caption('Bloud connects it to Navidrome for you.', 500, page);
-    if ((await bloud.catalogBrief.count()) > 0) {
-      await recorder.moveTo(bloud.catalogBrief, { fx: 0.5, fy: 0.45 });
+    await recorder.caption('Home Assistant opens on its own address.', 200, page);
+    const haPromise = page.waitForEvent('popup', { timeout: 30_000 });
+    await recorder.click(bloud.tile(HA_NAME));
+    const haPage = await haPromise;
+    recorder.usePage(haPage);
+    await haPage.waitForLoadState('domcontentloaded').catch(() => {});
+    const ha = new harness.HomeAssistantPage(haPage);
+    await ha.loginWithBloudLink.first().waitFor({ state: 'visible', timeout: 60_000 });
+    await recorder.sync(haPage);
+    await recorder.caption('Home Assistant signs you in through Bloud.', 350, haPage);
+    await recorder.click(ha.loginWithBloudLink.first(), { target: haPage });
+    await finishSignIn(haPage, ha);
+    await ha.userBadge.first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {});
+    if (ssoSubmittedAt) {
+      recorder.addFastSegment(ssoSubmittedAt, Date.now(), 800);
+      ssoSubmittedAt = null;
     }
-    await sleep(700);
-    await recorder.click(bloud.installButton);
-    await bloud.catalogGrid.waitFor({ state: 'visible', timeout: 10_000 });
-    await recorder.sync(page);
-    await recorder.caption('It writes the connection and the credentials.', 600, page);
-    const mcpWaitStart = Date.now();
-    await api.waitForApp(MCP_APP, 'running', 8 * 60_000);
-    await bloud.waitForCatalogInstalled(MCP_NAME);
-    recorder.addFastSegment(mcpWaitStart, Date.now(), MCP_WAIT_MS);
-    await sleep(450);
+    await recorder.sync(haPage);
+    await recorder.caption('Signed in. One account reaches every app.', 1_500, haPage);
 
-    // Scene 4: install Hermes in the same catalog and show its timeline.
-    await recorder.caption('Now add an agent that uses it.', 250, page);
-    await bloud.catalogSearch.click();
-    await bloud.catalogSearch.fill('');
-    await recorder.typeInto(bloud.catalogSearch, AGENT_NAME, { delay: 80 });
-    await sleep(450);
-    await recorder.click(bloud.catalogCardAction(AGENT_NAME));
-    await bloud.catalogDetailTitle.waitFor({ state: 'visible', timeout: 10_000 });
+    // Scene 5: install AFFiNE.
+    recorder.usePage(page);
     await recorder.sync(page);
-    await sleep(600);
-    await recorder.click(bloud.installButton);
-    await bloud.catalogGrid.waitFor({ state: 'visible', timeout: 10_000 });
+    await openCatalog('Now add another app.');
+    await searchCatalog(AFFINE_NAME, AFFINE_NAME);
+    await recorder.caption('Bloud gives it a route and sign-in too.', 300, page);
+    await hoverBrief(350);
+    await installWithTimeline(AFFINE_NAME, AFFINE_APP, 'Each install arrives already wired.', AFFINE_WAIT_MS);
+
+    // Scene 6: give each app an MCP server for agents.
+    await recorder.sync(page);
+    await openCatalog('MCP servers give an app tools an agent can call.');
+    await searchCatalog('MCP', AFFINE_MCP_NAME);
+    await recorder.caption('The AFFiNE MCP server finds AFFiNE on its own.', 300, page);
+    await hoverBrief(350);
+    await recorder.caption('Install a server beside the app it serves.', 150, page);
+    await installHeadless(AFFINE_MCP_APP, AFFINE_MCP_NAME, MCP_WAIT_MS);
+    await searchCatalog('MCP', HA_MCP_NAME);
+    await recorder.caption('Every app can have its own tool server.', 300, page);
+    await hoverBrief(350);
+    await recorder.caption('Home Assistant MCP gets the app token from Bloud.', 150, page);
+    await installHeadless(HA_MCP_APP, HA_MCP_NAME, MCP_WAIT_MS);
     await recorder.click(bloud.catalogCloseButton);
     await bloud.catalogTitle.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
-    const agentTile = bloud.tile(AGENT_NAME);
-    await agentTile.waitFor({ state: 'visible', timeout: 20_000 });
-    await recorder.sync(page);
-    await recorder.click(agentTile);
-    await bloud.installTimeline.waitFor({ state: 'visible', timeout: 15_000 });
-    await recorder.sync(page);
-    await recorder.caption('No keys to copy. No wiring steps.', 600, page);
-    const agentWaitStart = Date.now();
-    await api.waitForApp(AGENT_APP, 'running', 10 * 60_000);
-    await bloud.waitForInstallTimelineDone(60_000);
-    recorder.addFastSegment(agentWaitStart, Date.now(), AGENT_WAIT_MS);
-    await sleep(1_000);
-    await recorder.click(bloud.installCloseButton);
-    await bloud.installTimeline.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
 
-    // Scene 5: the developer graph with the integration edges.
-    await recorder.click(bloud.sidebarLink('Developer'));
-    await page.waitForURL((url) => url.pathname === '/developer', { timeout: 15_000 });
-    const agentNode = bloud.developerNode(AGENT_NAME);
-    await agentNode.waitFor({ state: 'visible', timeout: 30_000 });
+    // Scene 7: install Hermes.
     await recorder.sync(page);
-    await recorder.caption('Every app, container, and connection, in one graph.', 500, page);
-    await recorder.moveTo(agentNode, { fx: 0.5, fy: 0.35 });
-    await sleep(1_500);
+    await openCatalog('Now add an agent to use them.');
+    await searchCatalog(AGENT_NAME, AGENT_NAME);
+    await recorder.caption('Hermes finds both MCP servers.', 300, page);
+    await hoverBrief(400);
+    await installWithTimeline(AGENT_NAME, AGENT_APP, 'It connects to both on its own.', AGENT_WAIT_MS);
 
-    // Scene 6: the Hermes dashboard, signed in, on its MCP page.
-    await recorder.click(bloud.sidebarLink('Home'));
-    await page.locator('.app-slot').first().waitFor({ state: 'visible', timeout: 20_000 });
+    // Scene 8: the Hermes MCP page, already signed in through Bloud.
     await recorder.sync(page);
-    await recorder.caption('Hermes opens with your Bloud sign-in.', 300, page);
+    await recorder.caption('Hermes opens with your Bloud sign-in.', 200, page);
     const hermesPromise = page.waitForEvent('popup', { timeout: 30_000 });
     await recorder.click(bloud.tile(AGENT_NAME));
     const hermes = await hermesPromise;
@@ -223,75 +273,33 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     );
     await hermes.getByText('Gateway Status').first().waitFor({ state: 'visible', timeout: 60_000 });
     await recorder.sync(hermes);
-    await recorder.caption('Hermes opens with your Bloud sign-in.', 1_000, hermes);
+    await recorder.caption('Hermes opens with your Bloud sign-in.', 700, hermes);
     await recorder.click(hermes.getByText('MCP', { exact: true }).first());
     await hermes
       .getByText(/Your MCP servers/i)
       .first()
       .waitFor({ state: 'visible', timeout: 30_000 });
     await recorder.sync(hermes);
-    await recorder.caption('Navidrome is already there as agent tools.', 2_000, hermes);
+    await recorder.caption('Both MCP servers are ready as agent tools.', 1_600, hermes);
 
-    // Scene 7: install Forgejo, a native SSO app, from the main tab.
+    // Scene 9: the developer graph with every app and connection.
     recorder.usePage(page);
     await recorder.sync(page);
-    await recorder.caption('Now add an app with its own sign-in.', 250, page);
-    await recorder.click(bloud.addMenuButton);
-    await recorder.click(bloud.addMenuAppItem);
-    await bloud.catalogTitle.waitFor({ state: 'visible', timeout: 15_000 });
+    await recorder.caption('Every app, container, and connection, in one graph.', 200, page);
+    await recorder.click(bloud.sidebarLink('Developer'));
+    await page.waitForURL((url) => url.pathname === '/developer', { timeout: 15_000 });
+    const agentNode = bloud.developerNode(AGENT_NAME);
+    await agentNode.waitFor({ state: 'visible', timeout: 30_000 });
     await recorder.sync(page);
-    await bloud.catalogSearch.click();
-    await bloud.catalogSearch.fill('');
-    await recorder.typeInto(bloud.catalogSearch, SSO_NAME, { delay: 80 });
-    await sleep(450);
-    await recorder.click(bloud.catalogCardAction(SSO_NAME));
-    await bloud.catalogDetailTitle.waitFor({ state: 'visible', timeout: 10_000 });
-    await recorder.sync(page);
-    await sleep(600);
-    await recorder.click(bloud.installButton);
-    await bloud.catalogGrid.waitFor({ state: 'visible', timeout: 10_000 });
-    await recorder.click(bloud.catalogCloseButton);
-    await bloud.catalogTitle.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
-    const ssoTile = bloud.tile(SSO_NAME);
-    await ssoTile.waitFor({ state: 'visible', timeout: 20_000 });
-    await recorder.sync(page);
-    await recorder.click(ssoTile);
-    await bloud.installTimeline.waitFor({ state: 'visible', timeout: 15_000 });
-    await recorder.sync(page);
-    await recorder.caption('Bloud wires its sign-in while it installs.', 500, page);
-    const ssoWaitStart = Date.now();
-    await api.waitForApp(SSO_APP, 'running', 10 * 60_000);
-    await bloud.waitForInstallTimelineDone(60_000);
-    recorder.addFastSegment(ssoWaitStart, Date.now(), SSO_WAIT_MS);
-    await sleep(900);
-    await recorder.click(bloud.installCloseButton);
-    await bloud.installTimeline.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
-
-    // Scene 8: AFFiNE opens, offers its Bloud sign-in, and lands signed in.
-    await recorder.sync(page);
-    await recorder.caption('Each app opens on its own address.', 350, page);
-    const ssoAppPromise = page.waitForEvent('popup', { timeout: 30_000 });
-    await recorder.click(bloud.tile(SSO_NAME));
-    const ssoApp = await ssoAppPromise;
-    recorder.usePage(ssoApp);
-    await ssoApp.waitForLoadState('domcontentloaded').catch(() => {});
-    await recorder.sync(ssoApp);
-    const oidcButton = ssoApp.getByRole('button', { name: /continue with oidc/i }).first();
-    await oidcButton.waitFor({ state: 'visible', timeout: 60_000 });
-    await recorder.sync(ssoApp);
-    await recorder.caption('AFFiNE asks Bloud who you are.', 450, ssoApp);
-    await recorder.click(oidcButton);
-    await finishOAuth(ssoApp);
-    await ssoApp.waitForFunction(
-      () => /All docs|Docs management/.test(document.body?.innerText ?? ''),
-      null,
-      { timeout: 60_000 },
-    );
-    // The app boots its workspace in a skeleton after the callback. Show it as
-    // a short load, not the seconds it can take on a first visit.
-    if (oauthSubmittedAt) recorder.addFastSegment(oauthSubmittedAt, Date.now(), 1_000);
-    await recorder.sync(ssoApp);
-    await recorder.caption('One account for every app.', 1_800, ssoApp);
+    // Zoom out one step so every app is in frame, then let the viewer read it.
+    await recorder.click(bloud.developerControl('Zoom Out'));
+    await sleep(500);
+    await recorder.moveTo(agentNode, { fx: 0.5, fy: 0.35 });
+    await sleep(2_400);
+    await recorder.moveTo(bloud.developerNode(AFFINE_MCP_NAME), { fx: 0.5, fy: 0.4 });
+    await sleep(2_000);
+    await recorder.moveTo(bloud.developerNode(HA_MCP_NAME), { fx: 0.5, fy: 0.4 });
+    await sleep(2_200);
   } catch (err) {
     recordedError = err;
     note(err?.stack ?? String(err));

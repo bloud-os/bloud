@@ -227,6 +227,16 @@ export class BloudPage extends PageObject {
     return this.page.locator('.svelte-flow__node', { hasText: label }).first();
   }
 
+  /** A control on the developer graph canvas, by its accessible name. */
+  developerControl(name: string): Locator {
+    return this.page.getByRole('button', { name });
+  }
+
+  /** The empty home screen, shown before the first app is installed. */
+  get emptyState(): Locator {
+    return this.page.locator('.empty-state');
+  }
+
   /** Click one link in the sidebar navigation by its visible label. */
   async openSidebarLink(label: string): Promise<void> {
     await this.sidebarLink(label).click();

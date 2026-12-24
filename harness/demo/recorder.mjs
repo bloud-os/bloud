@@ -314,7 +314,7 @@ export function createRecorder(page, options = {}) {
       const factors = fastSegments.map((s) => ({
         start: s.start,
         end: s.end,
-        factor: Math.max(0.08, Math.min(1, s.targetMs / Math.max(1, s.end - s.start))),
+        factor: Math.max(0.04, Math.min(1, s.targetMs / Math.max(1, s.end - s.start))),
       }));
 
       let outMs = 0;
