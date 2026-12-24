@@ -199,6 +199,9 @@ func (r *Reader) ProbeSelections(ctx context.Context, id string) (string, string
 		if health == HealthFailed {
 			return r.recordProbeFailure(id, cause)
 		}
+		if health != HealthHealthy {
+			return health, cause
+		}
 	}
 	_ = r.SetHealth(id, HealthHealthy, "")
 	return HealthHealthy, ""

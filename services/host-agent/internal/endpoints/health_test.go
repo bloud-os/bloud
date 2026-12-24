@@ -295,3 +295,41 @@ func TestProbeSelectionsDoesNotRecordHealthyBeforeFinalProbe(t *testing.T) {
 	close(release)
 	assert.Equal(t, HealthFailed, <-result)
 }
+
+func TestProbeSelectionsPreservesExistingHealthWhenCanceledDuringCapabilityProbe(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/embeddings":
+			close(started)
+			<-release
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"data":[]}`))
+		}
+	}))
+	defer upstream.Close()
+
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "embed", Name: "Embedder", BaseURL: upstream.URL + "/v1"}))
+	require.NoError(t, r.SetSelection(ContractEmbeddings, Selection{EndpointID: "embed", Model: "m"}))
+	require.NoError(t, r.SetHealth("embed", HealthFailed, "HTTP 500"))
+
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan string, 1)
+	go func() {
+		health, _ := r.ProbeSelections(ctx, "embed")
+		result <- health
+	}()
+
+	<-started
+	cancel()
+	health := <-result
+	close(release)
+	assert.NotEqual(t, HealthHealthy, health, "a canceled capability probe must not record healthy")
+
+	got, cause := r.Health("embed")
+	assert.Equal(t, HealthFailed, got, "a canceled capability probe must preserve existing health")
+	assert.Equal(t, "HTTP 500", cause)
+}
