@@ -27,8 +27,6 @@ func registerMCPExecTools(server *mcp.Server, mod *mcpModule) {
 	}, mod.bloudAppExec)
 }
 
-// ---- App exec ----
-
 // appExecInput is the bloud_app_exec argument: the app, the argv, and the
 // exact confirmation. confirm is optional on the wire like the uninstall
 // tool's: a missing confirm is refused by the danger gate with an error that

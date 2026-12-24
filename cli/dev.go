@@ -32,23 +32,19 @@ func isSignalExit(err error) bool {
 var rootMarkers = []string{"validation.yaml", "AGENTS.md", "docs/specs/spec.md"}
 
 func getProjectRoot() (string, error) {
-	// Find project root by looking for cli/main.go relative to executable or cwd
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
 
-	// Check if we're in the project root
 	if _, err := os.Stat(filepath.Join(cwd, "cli", "main.go")); err == nil {
 		return cwd, nil
 	}
 
-	// Check if we're in cli directory
 	if _, err := os.Stat(filepath.Join(cwd, "main.go")); err == nil {
 		return filepath.Dir(cwd), nil
 	}
 
-	// Walk up looking for a root marker.
 	for dir := cwd; dir != "/"; dir = filepath.Dir(dir) {
 		for _, marker := range rootMarkers {
 			if _, err := os.Stat(filepath.Join(dir, marker)); err == nil {

@@ -54,7 +54,6 @@ func writeLedger(root string, result *ValidateResult, flags validateFlags) {
 		fmt.Println(string(data))
 	}
 
-	// Write to .bloud/validation/
 	dir := filepath.Join(root, ".bloud", "validation")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		return
@@ -65,14 +64,12 @@ func writeLedger(root string, result *ValidateResult, flags validateFlags) {
 		return
 	}
 
-	// Write timestamped file
 	ts := time.Now().UTC().Format("2006-01-02T15-04-05Z")
 	tsPath := filepath.Join(dir, ts+".json")
 	if err := os.WriteFile(tsPath, data, 0644); err != nil {
 		return
 	}
 
-	// Write latest.json
 	latestPath := filepath.Join(dir, "latest.json")
 	if err := os.WriteFile(latestPath, data, 0644); err != nil {
 		return

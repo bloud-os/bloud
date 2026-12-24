@@ -15,13 +15,11 @@ import (
 func setupTestCatalog(t *testing.T) string {
 	tmpDir := t.TempDir()
 
-	// Create test app directory with metadata.yaml
 	appDir := filepath.Join(tmpDir, "test-app")
 	if err := os.MkdirAll(appDir, 0755); err != nil {
 		t.Fatalf("failed to create app directory: %v", err)
 	}
 
-	// Create test app YAML
 	testAppYAML := `name: test-app
 displayName: Test App
 description: A test application

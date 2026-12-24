@@ -372,7 +372,6 @@ func setupTestServer(t *testing.T) (*Server, string) {
 	t.Helper()
 	tmpDir := t.TempDir()
 
-	// Create test app directory with metadata.yaml
 	testAppDir := filepath.Join(tmpDir, "test-app")
 	require.NoError(t, os.MkdirAll(testAppDir, 0755))
 
@@ -403,12 +402,10 @@ tags:
 `
 	require.NoError(t, os.WriteFile(filepath.Join(testAppDir, "metadata.yaml"), []byte(testAppYAML), 0644))
 
-	// Create logger
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 		Level: slog.LevelError,
 	}))
 
-	// Create a temporary SQLite database
 	dbPath := filepath.Join(tmpDir, "test.db")
 	db, err := sql.Open("sqlite", dbPath)
 	require.NoError(t, err)
@@ -417,7 +414,6 @@ tags:
 	// Initialize database tables
 	require.NoError(t, initTestDB(db))
 
-	// Create server config
 	cfg := ServerConfig{
 		AppsDir:           tmpDir,
 		DataDir:           tmpDir,
@@ -426,15 +422,12 @@ tags:
 		APIToken:          testAPIToken,
 	}
 
-	// Create a fake catalog cache with the test app
 	fCatalog := NewFakeCatalogCache()
 	loader := catalog.NewLoader(tmpDir)
 	require.NoError(t, fCatalog.Refresh(loader))
 
-	// Create a fake app store
 	fAppStore := NewFakeAppStore()
 
-	// Create a fake orchestrator (no-op, returns nil orchestrator for modules)
 	router, _ := NewRouter(db, cfg, logger, func(o *routerOptions) {
 		o.catalog = fCatalog
 		o.appStore = fAppStore
@@ -513,7 +506,6 @@ func setupTestServerWithFakes(t *testing.T) (*Server, string) {
 	t.Helper()
 	tmpDir := t.TempDir()
 
-	// Create logger
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
 		Level: slog.LevelError,
 	}))

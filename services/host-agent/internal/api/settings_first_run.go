@@ -226,8 +226,6 @@ func (m *settingsModule) finishFirstUser(w http.ResponseWriter, r *http.Request,
 	})
 }
 
-// ---- User Management ----
-
 // CreateUserRequest represents the request body for POST /api/setup/create-user.
 type CreateUserRequest struct {
 	Username string `json:"username"`

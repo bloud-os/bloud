@@ -359,8 +359,6 @@ func (m *settingsModule) applyRole(ctx context.Context, userID int, role store.R
 	return nil
 }
 
-// ---- Router ----
-
 // setUserRoleRequest is the request body for PUT /api/admin/users/{username}/role.
 type setUserRoleRequest struct {
 	Role store.Role `json:"role"`

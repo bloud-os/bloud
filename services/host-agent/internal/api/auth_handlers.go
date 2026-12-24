@@ -36,8 +36,6 @@ func (m *authModule) LogoutHandler() http.HandlerFunc {
 	}
 }
 
-// ---- Current User ----
-
 // GetCurrentUserHandler returns the current authenticated user.
 func (m *authModule) GetCurrentUserHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {

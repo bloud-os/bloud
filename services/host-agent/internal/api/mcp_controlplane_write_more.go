@@ -14,8 +14,6 @@ import (
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ---- Settings ----
-
 // registerMCPControlPlaneWriteMoreTools registers the settings, user, and
 // external-app write tools, next to the handlers they call.
 func registerMCPControlPlaneWriteMoreTools(server *mcp.Server, mod *mcpModule) {
@@ -104,8 +102,6 @@ func (m *mcpModule) bloudSetSetting(
 	}
 }
 
-// ---- Users ----
-
 // createUserInput is the bloud_create_user argument: the username, the
 // password, and the role. The role defaults to member; any other value is a
 // tool error.
@@ -168,8 +164,6 @@ func (m *mcpModule) bloudDeleteUser(
 	}
 	return nil, deleteUserDoc{Status: "deleted"}, nil
 }
-
-// ---- External apps ----
 
 // addExternalAppDoc is the bloud_add_external_app result: the same shape the
 // external-apps handler answers with. Credential values are never included:

@@ -16,8 +16,6 @@ import (
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
-// ---- Per-app config tools ----
-
 // managedAppConfigKeys names the property names Bloud owns in an app's
 // metadata. A config write to one of these is refused with an error that
 // names the key: the property is not a knob the operator turns through this
