@@ -250,3 +250,59 @@ func TestRunStreamForwardsDeltasAndToolCalls(t *testing.T) {
 		t.Errorf("expected 2 deltas, got %d", len(deltas))
 	}
 }
+
+func TestRunStreamReportsToolCallsAndCarriesResults(t *testing.T) {
+	round := 0
+	var gotToolResult string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		round++
+		w.Header().Set("Content-Type", "text/event-stream")
+		if round == 1 {
+			writeSSE(w, chunkJSON(map[string]any{
+				"tool_calls": []any{map[string]any{
+					"index": 0, "id": "call_1",
+					"function": map[string]any{"name": "echo", "arguments": `{"value":"hi"}`},
+				}},
+			}))
+		} else {
+			var body struct {
+				Messages []Message `json:"messages"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			if len(body.Messages) > 0 {
+				gotToolResult = body.Messages[len(body.Messages)-1].Content
+			}
+			writeSSE(w, chunkJSON(map[string]any{"content": "done"}))
+		}
+		writeSSE(w, "[DONE]")
+	}))
+	defer srv.Close()
+
+	var reported []string
+	tools := []Tool{{
+		Name: "echo",
+		Fn: func(_ context.Context, args json.RawMessage) (any, error) {
+			if string(args) != `{"value":"hi"}` {
+				t.Errorf("tool got args %s", args)
+			}
+			return "echoed", nil
+		},
+	}}
+	c := NewClient(srv.URL, "", "m", tools)
+	got, err := c.RunStream(context.Background(), "sys", nil,
+		func(string) {},
+		func(name string) { reported = append(reported, name) },
+	)
+	if err != nil {
+		t.Fatalf("RunStream: %v", err)
+	}
+	if got != "done" {
+		t.Errorf("final %q", got)
+	}
+	if len(reported) != 1 || reported[0] != "echo" {
+		t.Errorf("reported tool calls %v", reported)
+	}
+	if gotToolResult != `"echoed"` {
+		t.Errorf("tool result %q", gotToolResult)
+	}
+}

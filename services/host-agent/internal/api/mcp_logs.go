@@ -45,8 +45,6 @@ func (m *mcpModule) bloudAppLogs(
 	_ *mcp.CallToolRequest,
 	in appLogsParams,
 ) (*mcp.CallToolResult, appLogsResult, error) {
-	m.recordToolCall("bloud_app_logs", in.App)
-
 	tail := in.Tail
 	if tail < 1 {
 		tail = mcpLogsDefaultTail
@@ -71,11 +69,10 @@ func (m *mcpModule) bloudAppLogs(
 	if err != nil || app == nil {
 		return nil, appLogsResult{}, fmt.Errorf("app %q is not in the catalog", in.App)
 	}
-	defs := app.ContainerDefs()
-	if len(defs) == 0 {
+	container := primaryContainer(app)
+	if container == "" {
 		return nil, appLogsResult{}, fmt.Errorf("app %q declares no containers", in.App)
 	}
-	container := defs[len(defs)-1].Name
 
 	containers, err := m.containers.ListContainers(ctx)
 	if err != nil {

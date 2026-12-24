@@ -78,31 +78,27 @@ func (m *chatModule) mcpTools(ctx context.Context) ([]agent.Tool, map[string]mcp
 		if !ok {
 			continue
 		}
-		pt, pm := m.mcpProviderTools(ctx, a, provider, offer)
-		tools = append(tools, pt...)
-		for name, tm := range pm {
-			meta[name] = tm
-		}
+		tools = append(tools, m.mcpProviderTools(ctx, a, provider, offer, meta)...)
 	}
 	return tools, meta
 }
 
-// mcpProviderTools dials one provider and registers its tools. A provider
-// without a published bearer, a path, or a port contributes nothing: the
-// binding is incomplete, and the next pass or install finishes it.
+// mcpProviderTools dials one provider and registers its tools into meta. A
+// provider without a published bearer, a path, or a port contributes nothing:
+// the binding is incomplete, and the next pass or install finishes it.
 func (m *chatModule) mcpProviderTools(
 	ctx context.Context,
 	installed *store.InstalledApp,
 	provider *catalog.App,
 	offer catalog.ContractProvides,
-) ([]agent.Tool, map[string]mcpToolMeta) {
+	meta map[string]mcpToolMeta,
+) []agent.Tool {
 	var tools []agent.Tool
-	meta := map[string]mcpToolMeta{}
 
 	token := m.mcpBearer(installed.CatalogID, offer)
 	path := m.mcpPath(installed.CatalogID, offer)
 	if token == "" || path == "" || provider.Port <= 0 {
-		return tools, meta
+		return tools
 	}
 	url := fmt.Sprintf("http://localhost:%d%s", provider.Port, path)
 
@@ -112,7 +108,7 @@ func (m *chatModule) mcpProviderTools(
 	if err != nil {
 		m.logger.Warn("chat: MCP provider tool list failed; skipping its tools",
 			"app", installed.CatalogID, "error", err)
-		return tools, meta
+		return tools
 	}
 
 	for _, rt := range remote.Tools {
@@ -128,7 +124,7 @@ func (m *chatModule) mcpProviderTools(
 		})
 		meta[name] = mcpToolMeta{App: installed.CatalogID, Display: installed.DisplayName, Tool: toolName}
 	}
-	return tools, meta
+	return tools
 }
 
 // mcpBearer returns the bearer the provider's listener validates: the secret

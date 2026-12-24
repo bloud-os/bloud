@@ -85,37 +85,11 @@ func NewClient(baseURL, apiKey, model string, tools []Tool) *Client {
 	}
 }
 
-// chatResponse is one completion the endpoint returned.
-type chatResponse struct {
-	Message Message
-}
-
 // Run carries the conversation to a final assistant answer without streaming.
 // It is the non-streaming twin of RunStream, kept for tests and callers that
 // only need the final text.
 func (c *Client) Run(ctx context.Context, system string, messages []Message) (string, error) {
-	msgs := make([]Message, 0, len(messages)+1)
-	msgs = append(msgs, Message{Role: "system", Content: system})
-	msgs = append(msgs, messages...)
-
-	for range MaxIterations {
-		resp, err := c.complete(ctx, msgs)
-		if err != nil {
-			return "", err
-		}
-		if len(resp.Message.ToolCalls) == 0 {
-			return resp.Message.Content, nil
-		}
-		msgs = append(msgs, resp.Message)
-		for _, tc := range resp.Message.ToolCalls {
-			msgs = append(msgs, Message{
-				Role:       "tool",
-				ToolCallID: tc.ID,
-				Content:    c.executeTool(ctx, tc),
-			})
-		}
-	}
-	return "", fmt.Errorf("the agent did not converge after %d tool rounds", MaxIterations)
+	return c.run(ctx, system, messages, c.complete, nil)
 }
 
 // RunStream carries the conversation to a final assistant answer, forwarding
@@ -123,12 +97,21 @@ func (c *Client) Run(ctx context.Context, system string, messages []Message) (st
 // onTool before it runs. onDelta and onTool may be nil. The returned string is
 // the full final answer.
 func (c *Client) RunStream(ctx context.Context, system string, messages []Message, onDelta func(string), onTool func(string)) (string, error) {
+	complete := func(ctx context.Context, msgs []Message) (Message, error) {
+		return c.completeStream(ctx, msgs, onDelta)
+	}
+	return c.run(ctx, system, messages, complete, onTool)
+}
+
+// run is the tool-call loop both entry points share: complete one turn, report
+// and execute any tool calls, and stop at the first plain answer.
+func (c *Client) run(ctx context.Context, system string, messages []Message, complete func(context.Context, []Message) (Message, error), onTool func(string)) (string, error) {
 	msgs := make([]Message, 0, len(messages)+1)
 	msgs = append(msgs, Message{Role: "system", Content: system})
 	msgs = append(msgs, messages...)
 
 	for range MaxIterations {
-		msg, err := c.completeStream(ctx, msgs, onDelta)
+		msg, err := complete(ctx, msgs)
 		if err != nil {
 			return "", err
 		}
@@ -152,29 +135,45 @@ func (c *Client) RunStream(ctx context.Context, system string, messages []Messag
 	return "", fmt.Errorf("the agent did not converge after %d tool rounds", MaxIterations)
 }
 
-// complete sends one chat-completions request and reads back one message.
-func (c *Client) complete(ctx context.Context, msgs []Message) (chatResponse, error) {
-	body, err := json.Marshal(map[string]any{
+// newChatRequest builds one chat-completions request, adding the SSE header
+// and stream flag for a streaming turn.
+func (c *Client) newChatRequest(ctx context.Context, msgs []Message, stream bool) (*http.Request, error) {
+	payload := map[string]any{
 		"model":    c.Model,
 		"messages": msgs,
 		"tools":    c.toolSchemas(),
-	})
-	if err != nil {
-		return chatResponse{}, fmt.Errorf("build request: %w", err)
 	}
-
+	if stream {
+		payload["stream"] = true
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return nil, fmt.Errorf("build request: %w", err)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(body))
 	if err != nil {
-		return chatResponse{}, fmt.Errorf("build request: %w", err)
+		return nil, fmt.Errorf("build request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
+	if stream {
+		req.Header.Set("Accept", "text/event-stream")
+	}
 	if c.APIKey != "" {
 		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+	}
+	return req, nil
+}
+
+// complete sends one chat-completions request and reads back one message.
+func (c *Client) complete(ctx context.Context, msgs []Message) (Message, error) {
+	req, err := c.newChatRequest(ctx, msgs, false)
+	if err != nil {
+		return Message{}, err
 	}
 
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
-		return chatResponse{}, fmt.Errorf("could not reach the model endpoint: %w", err)
+		return Message{}, fmt.Errorf("could not reach the model endpoint: %w", err)
 	}
 	defer resp.Body.Close() //nolint:errcheck // read-only response body; nothing to act on
 
@@ -187,18 +186,18 @@ func (c *Client) complete(ctx context.Context, msgs []Message) (chatResponse, er
 		} `json:"error"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&parsed); err != nil {
-		return chatResponse{}, fmt.Errorf("the model endpoint did not answer in the OpenAI shape: %w", err)
+		return Message{}, fmt.Errorf("the model endpoint did not answer in the OpenAI shape: %w", err)
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if parsed.Error != nil && parsed.Error.Message != "" {
-			return chatResponse{}, fmt.Errorf("the model endpoint returned %s: %s", resp.Status, parsed.Error.Message)
+			return Message{}, fmt.Errorf("the model endpoint returned %s: %s", resp.Status, parsed.Error.Message)
 		}
-		return chatResponse{}, fmt.Errorf("the model endpoint returned %s", resp.Status)
+		return Message{}, fmt.Errorf("the model endpoint returned %s", resp.Status)
 	}
 	if len(parsed.Choices) == 0 {
-		return chatResponse{}, fmt.Errorf("the model endpoint returned no choices")
+		return Message{}, fmt.Errorf("the model endpoint returned no choices")
 	}
-	return chatResponse{Message: parsed.Choices[0].Message}, nil
+	return parsed.Choices[0].Message, nil
 }
 
 // streamChunk is one OpenAI streaming delta. reasoning_content is deliberately
@@ -228,24 +227,9 @@ type streamToolDelta struct {
 // content delta to onDelta as it arrives, and returns the assembled message.
 // Tool calls arrive split across deltas and are reassembled by index.
 func (c *Client) completeStream(ctx context.Context, msgs []Message, onDelta func(string)) (Message, error) {
-	body, err := json.Marshal(map[string]any{
-		"model":    c.Model,
-		"messages": msgs,
-		"tools":    c.toolSchemas(),
-		"stream":   true,
-	})
+	req, err := c.newChatRequest(ctx, msgs, true)
 	if err != nil {
-		return Message{}, fmt.Errorf("build request: %w", err)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.BaseURL+"/chat/completions", bytes.NewReader(body))
-	if err != nil {
-		return Message{}, fmt.Errorf("build request: %w", err)
-	}
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Accept", "text/event-stream")
-	if c.APIKey != "" {
-		req.Header.Set("Authorization", "Bearer "+c.APIKey)
+		return Message{}, err
 	}
 
 	resp, err := c.HTTP.Do(req)

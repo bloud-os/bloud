@@ -19,31 +19,31 @@ import (
 // registerMCPControlPlaneWriteMoreTools registers the settings, user, and
 // external-app write tools, next to the handlers they call.
 func registerMCPControlPlaneWriteMoreTools(server *mcp.Server, mod *mcpModule) {
-	mcp.AddTool(server, &mcp.Tool{
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_set_setting",
 		Description: "Write one allowlisted instance setting: public_url, " +
 			"timezone, or mcp_write_enabled. Requires MCP writes enabled. " +
 			"Input: {\"key\": \"<key>\", \"value\": \"<value>\"}.",
-	}, mod.bloudSetSetting)
-	mcp.AddTool(server, &mcp.Tool{
+	}, func(in setSettingInput) string { return in.Key }, mod.bloudSetSetting)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_create_user",
 		Description: "Create a managed user. Requires MCP writes enabled. " +
 			"Input: {\"username\": \"<name>\", \"password\": \"<password>\", \"role\": \"member|admin\"}.",
-	}, mod.bloudCreateUser)
-	mcp.AddTool(server, &mcp.Tool{
+	}, func(in createUserInput) string { return in.Username }, mod.bloudCreateUser)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_delete_user",
 		Description: "Delete a managed user. Destructive: requires MCP writes " +
 			"enabled and a confirm argument exactly equal to the username. " +
 			"Input: {\"username\": \"<name>\", \"confirm\": \"<name>\"}.",
-	}, mod.bloudDeleteUser)
-	mcp.AddTool(server, &mcp.Tool{
+	}, func(in deleteUserInput) string { return in.Username }, mod.bloudDeleteUser)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_add_external_app",
 		Description: "Add an external app: a launcher tile, or a provider that " +
 			"stands in for a catalog app Bloud does not run. Requires MCP writes " +
 			"enabled. Never returns credential values. Input: {\"kind\": " +
 			"\"launcher|provider\", \"source\": \"app:<id>|contract:<name>\", \"name\": \"<name>\", " +
 			"\"url\": \"<url>\", \"icon\": \"<icon>\", \"values\": {...}, \"secrets\": {...}}.",
-	}, mod.bloudAddExternalApp)
+	}, func(in addExternalAppInput) string { return strings.TrimSpace(in.Name) }, mod.bloudAddExternalApp)
 }
 
 // mcpSettingKeys names the settings keys bloud_set_setting may write. The
@@ -76,7 +76,6 @@ func (m *mcpModule) bloudSetSetting(
 	_ *mcp.CallToolRequest,
 	in setSettingInput,
 ) (*mcp.CallToolResult, setSettingDoc, error) {
-	m.recordToolCall("bloud_set_setting", in.Key)
 	if err := m.requireWrite(ctx); err != nil {
 		return nil, setSettingDoc{}, err
 	}
@@ -125,7 +124,6 @@ func (m *mcpModule) bloudCreateUser(
 	_ *mcp.CallToolRequest,
 	in createUserInput,
 ) (*mcp.CallToolResult, createdUser, error) {
-	m.recordToolCall("bloud_create_user", in.Username)
 	if err := m.requireWrite(ctx); err != nil {
 		return nil, createdUser{}, err
 	}
@@ -156,7 +154,6 @@ func (m *mcpModule) bloudDeleteUser(
 	_ *mcp.CallToolRequest,
 	in deleteUserInput,
 ) (*mcp.CallToolResult, deleteUserDoc, error) {
-	m.recordToolCall("bloud_delete_user", in.Username)
 	if err := m.requireWrite(ctx); err != nil {
 		return nil, deleteUserDoc{}, err
 	}
@@ -205,7 +202,6 @@ func (m *mcpModule) bloudAddExternalApp(
 	_ *mcp.CallToolRequest,
 	in addExternalAppInput,
 ) (*mcp.CallToolResult, addExternalAppDoc, error) {
-	m.recordToolCall("bloud_add_external_app", strings.TrimSpace(in.Name))
 	if err := m.requireWrite(ctx); err != nil {
 		return nil, addExternalAppDoc{}, err
 	}

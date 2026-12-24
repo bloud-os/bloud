@@ -7,22 +7,23 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"time"
 
-	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 )
 
 // registerMCPExecTools registers the one-shot app exec tool, next to the
 // handler it serves.
 func registerMCPExecTools(server *mcp.Server, mod *mcpModule) {
-	mcp.AddTool(server, &mcp.Tool{
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_app_exec",
 		Description: "Run one command inside one installed app's container and " +
 			"report the exit code, stdout, and stderr. The command runs without a " +
 			"shell: command is the argv. Requires MCP writes enabled and a " +
 			"confirm argument exactly equal to the app. " +
 			"Input: {\"app\": \"<id>\", \"command\": [\"<argv>\"], \"confirm\": \"<id>\"}.",
+	}, func(in appExecInput) string {
+		// The audit event includes the command because it is the tool's payload.
+		return in.App + " " + strings.Join(in.Command, " ")
 	}, mod.bloudAppExec)
 }
 
@@ -47,25 +48,6 @@ type appExecDoc struct {
 	ExitCode int    `json:"exitCode"`
 }
 
-// recordExecCall publishes the one activity event that carries command
-// values. The command is the payload of the exec tool, and an audit trail
-// that hides what ran is worth less than one that might carry a secret. The
-// event carries the tool name, the app name, and the command joined with
-// spaces; it never carries environment variables or other secrets.
-func (m *mcpModule) recordExecCall(app string, command []string) {
-	if m.events == nil {
-		return
-	}
-	m.events.Publish(eventbus.Event{
-		Type: eventbus.TypeActivity,
-		Activity: &eventbus.ActivityInfo{
-			Time:   time.Now(),
-			Event:  "mcp_tool",
-			Detail: "bloud_app_exec " + app + " " + strings.Join(command, " "),
-		},
-	})
-}
-
 // bloudAppExec runs one argv command inside one installed app's container.
 // It is the danger tier: the write gate plus a confirm argument exactly
 // equal to the app. The container is resolved the way the terminal handler
@@ -77,7 +59,6 @@ func (m *mcpModule) bloudAppExec(
 	_ *mcp.CallToolRequest,
 	in appExecInput,
 ) (*mcp.CallToolResult, appExecDoc, error) {
-	m.recordExecCall(in.App, in.Command)
 	if m.containers == nil {
 		return nil, appExecDoc{}, errors.New("container runtime unavailable: no podman socket")
 	}
@@ -104,13 +85,10 @@ func (m *mcpModule) bloudAppExec(
 	if err != nil || catApp == nil {
 		return nil, appExecDoc{}, fmt.Errorf("app %q is not in the catalog", in.App)
 	}
-	declared := catApp.Containers
-	if len(declared) == 0 {
+	containerName := primaryContainer(catApp)
+	if containerName == "" {
 		return nil, appExecDoc{}, fmt.Errorf("app %q has no container", in.App)
 	}
-	// The last declared container is the primary node, the same resolution
-	// the terminal handler uses for a multi-container app.
-	containerName := declared[len(declared)-1].Name
 
 	state, err := m.containers.Inspect(ctx, containerName)
 	if err != nil {

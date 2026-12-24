@@ -179,6 +179,16 @@ func (m *terminalModule) TerminalHandler() http.HandlerFunc {
 	}
 }
 
+// primaryContainer returns the app's primary node: the last declared
+// container, the same resolution the orchestrator uses.
+func primaryContainer(app *catalog.App) string {
+	defs := app.ContainerDefs()
+	if len(defs) == 0 {
+		return ""
+	}
+	return defs[len(defs)-1].Name
+}
+
 // resolveContainer picks the container the session execs into, from the
 // app's catalog metadata. It answers the container name on success, or a
 // status and message when the app is not in the catalog, has no container,
@@ -197,8 +207,7 @@ func (m *terminalModule) resolveContainer(appName, query string) (string, int, s
 		return declared[0].Name, 0, ""
 	}
 	if query == "" {
-		// The last declared container is the primary node.
-		return declared[len(declared)-1].Name, 0, ""
+		return primaryContainer(catApp), 0, ""
 	}
 	for _, def := range declared {
 		if def.Name == query {

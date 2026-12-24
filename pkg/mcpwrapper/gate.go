@@ -43,12 +43,10 @@ type GateConfig struct {
 // Gate implements configurator.NodeLifecycle and configurator.PortReporter for
 // a bearer gate node.
 type Gate struct {
-	cfg     GateConfig
-	port    int
-	secrets configurator.AppSecretsProvider
-	logger  *slog.Logger
-	api     *appclient.Client
-	baseURL string // test seam
+	cfg  GateConfig
+	port int
+	*appProbe
+	logger *slog.Logger
 }
 
 // NewGate builds the gate's configurator. port is the app's published port,
@@ -58,21 +56,12 @@ func NewGate(port int, deps configurator.Deps, cfg GateConfig) *Gate {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	g := &Gate{
-		cfg:     cfg,
-		port:    port,
-		secrets: deps.Secrets,
-		logger:  logger.With("app", cfg.App, "node", cfg.Node),
+	return &Gate{
+		cfg:      cfg,
+		port:     port,
+		appProbe: newAppProbe(cfg.App, port, deps),
+		logger:   logger.With("app", cfg.App, "node", cfg.Node),
 	}
-	if deps.HTTP != nil {
-		g.api = deps.HTTP.New(appclient.Spec{Name: cfg.App, BaseURLFn: func() string {
-			if g.baseURL != "" {
-				return g.baseURL
-			}
-			return fmt.Sprintf("http://localhost:%d", g.port)
-		}})
-	}
-	return g
 }
 
 // SetBaseURL points the probe client at a fixed address (test seam).
@@ -114,10 +103,7 @@ func (g *Gate) PostStart(ctx context.Context, _ *configurator.AppState) error {
 	if g.api == nil {
 		return nil
 	}
-	bearer := ""
-	if g.secrets != nil {
-		bearer = g.secrets.GetAppSecret(g.cfg.App, g.cfg.TokenKey)
-	}
+	bearer := g.bearer(g.cfg.TokenKey)
 	if bearer == "" {
 		g.logger.Warn("the " + g.cfg.App + " API endpoint is locked until its bearer exists")
 		return nil
