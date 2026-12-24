@@ -8,8 +8,9 @@
 	   growing a prop per attribute. `onclick` and `children` are restated because
 	   the local shapes are narrower than the DOM ones. */
 	interface Props extends Omit<HTMLButtonAttributes, 'onclick' | 'children'> {
-		variant?: 'primary' | 'secondary' | 'danger' | 'ghost';
+		variant?: 'primary' | 'accent' | 'secondary' | 'soft' | 'danger' | 'ghost';
 		size?: 'sm' | 'md';
+		block?: boolean;
 		onclick?: () => void;
 		children: Snippet;
 	}
@@ -17,6 +18,7 @@
 	let {
 		variant = 'primary',
 		size = 'md',
+		block = false,
 		disabled = false,
 		type = 'button',
 		onclick,
@@ -28,10 +30,13 @@
 <button
 	class="btn"
 	class:primary={variant === 'primary'}
+	class:accent={variant === 'accent'}
 	class:secondary={variant === 'secondary'}
+	class:soft={variant === 'soft'}
 	class:danger={variant === 'danger'}
 	class:ghost={variant === 'ghost'}
 	class:sm={size === 'sm'}
+	class:block
 	{type}
 	{disabled}
 	{onclick}
@@ -45,55 +50,46 @@
 		display: inline-flex;
 		align-items: center;
 		justify-content: center;
-		gap: var(--space-sm);
-		padding: var(--space-sm) var(--space-lg);
-		border-radius: var(--radius-md);
-		font-size: 0.9375rem;
-		font-family: var(--font-serif);
-		font-weight: 400;
-		cursor: pointer;
+		gap: 7px;
+		min-height: 44px;
+		padding: 0 16px;
+		border-radius: 999px;
 		border: 1px solid transparent;
-		transition: all 0.15s ease;
+		font-family: var(--font-sans);
+		font-size: 0.8125rem;
+		font-weight: 600;
 		white-space: nowrap;
+		cursor: pointer;
+		transition:
+			transform 0.12s,
+			background 0.18s,
+			border-color 0.18s,
+			color 0.18s;
 	}
 
-	/* A disabled control has to look switched off, not switched to a different
-	   colour. The old treatment was `opacity: 0.6` over the near-black fill, and
-	   near-black at 60% over the cream canvas composites to #757370: a mid-grey
-	   button, which is precisely what an "enabled but grey" button would look
-	   like. The audit found Save and Test connection indistinguishable for that
-	   reason, and a user who cannot tell whether a control is live does not press
-	   it either way.
+	.btn:active {
+		transform: scale(0.985);
+	}
 
-	   So disabled is drawn as the absence of a fill: the subtle background, the
-	   muted label, a hairline border. It is the one button state that is not a
-	   filled rectangle at all. The native `disabled` attribute carries the state
-	   to assistive tech; nothing here needs aria-disabled on top of it. */
 	.btn:disabled {
 		background: var(--color-bg-subtle);
 		color: var(--color-text-muted);
 		border-color: var(--color-border);
 		box-shadow: none;
 		cursor: not-allowed;
-		opacity: 1;
+		opacity: 0.45;
 	}
 
-	.btn.ghost:disabled,
-	.btn.danger:disabled {
-		background: var(--color-bg-subtle);
+	.btn.block {
+		width: 100%;
 	}
 
 	.btn.sm {
-		/* The 44px tap target comes from the base rule, so the only thing left to
-		   trim is the room around the label: --space-md a side read as padding
-		   around a word rather than a button, and the icon sat a full --space-sm
-		   away from its text. */
-		padding: var(--space-xs) var(--space-sm);
-		gap: var(--space-xs);
-		font-size: 0.875rem;
+		min-height: 36px;
+		padding: 0 13px;
+		font-size: 0.75rem;
 	}
 
-	/* Primary */
 	.btn.primary {
 		background: var(--color-accent);
 		color: var(--color-on-accent);
@@ -103,35 +99,50 @@
 		background: var(--color-accent-hover);
 	}
 
-	/* Secondary */
-	.btn.secondary {
-		background: var(--color-bg-elevated);
-		color: var(--color-text);
-		border-color: var(--color-border);
+	.btn.accent {
+		background: var(--color-accent-solid);
+		color: var(--color-on-accent);
 	}
 
-	.btn.secondary:hover:not(:disabled) {
+	.btn.accent:hover:not(:disabled) {
+		filter: brightness(1.06);
+	}
+
+	.btn.secondary,
+	.btn.ghost {
+		background: var(--color-bg-elevated);
+		border-color: var(--color-border-strong);
+		color: var(--color-text);
+	}
+
+	.btn.secondary:hover:not(:disabled),
+	.btn.ghost:hover:not(:disabled) {
 		background: var(--color-bg-subtle);
 	}
 
-	/* Danger */
+	.btn.soft {
+		background: var(--color-bg-subtle);
+		color: var(--color-text);
+	}
+
+	.btn.soft:hover:not(:disabled) {
+		background: var(--color-border-subtle);
+	}
+
 	.btn.danger {
-		background: var(--color-danger);
-		color: var(--color-on-danger);
+		background: var(--color-bg-elevated);
+		border-color: var(--color-border-strong);
+		color: var(--color-danger);
 	}
 
 	.btn.danger:hover:not(:disabled) {
-		background: var(--color-danger-hover);
+		background: var(--color-error-bg);
 	}
 
-	/* Ghost */
-	.btn.ghost {
-		background: transparent;
-		color: var(--color-text-secondary);
-	}
-
-	.btn.ghost:hover:not(:disabled) {
-		background: var(--color-bg-subtle);
-		color: var(--color-text);
+	@media (max-width: 900px) {
+		.btn.sm {
+			min-height: 44px;
+			padding: 0 15px;
+		}
 	}
 </style>

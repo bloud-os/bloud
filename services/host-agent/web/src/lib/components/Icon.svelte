@@ -6,21 +6,50 @@
 	}
 
 	let { name, size = 20 }: Props = $props();
+
+	// Names added for the next-look screens, drawn inline so the icon set stays
+	// in one component instead of depending on a new static file.
+	const INLINE_PATHS: Record<string, string> = {
+		logs: 'M4 6h16M4 12h16M4 18h10',
+		'chevron-right': 'm9 6 6 6-6 6',
+		'chevron-down': 'm6 9 6 6 6-6',
+		'chevron-up': 'm6 15 6-6 6 6'
+	};
+
+	const inlinePath = $derived(INLINE_PATHS[name]);
 </script>
 
-<span
-	class="icon"
-	style="
+{#if inlinePath}
+	<svg
+		class="icon"
+		width={size}
+		height={size}
+		viewBox="0 0 24 24"
+		fill="none"
+		stroke="currentColor"
+		stroke-width="1.8"
+		stroke-linecap="round"
+		stroke-linejoin="round"
+		aria-hidden="true"
+	>
+		<path d={inlinePath} />
+	</svg>
+{:else}
+	<span
+		class="icon"
+		style="
 		width: {size}px;
 		height: {size}px;
 		-webkit-mask-image: url('/icons/{name}.svg');
 		mask-image: url('/icons/{name}.svg');
 	"
-></span>
+	></span>
+{/if}
 
 <style>
 	.icon {
 		display: inline-block;
+		flex: none;
 		background-color: currentColor;
 		-webkit-mask-size: contain;
 		mask-size: contain;
@@ -28,5 +57,9 @@
 		mask-repeat: no-repeat;
 		-webkit-mask-position: center;
 		mask-position: center;
+	}
+
+	svg.icon {
+		background-color: transparent;
 	}
 </style>
