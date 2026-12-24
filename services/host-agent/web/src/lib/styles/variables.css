@@ -10,31 +10,33 @@
 	color-scheme: light;
 
 	/* Color palette - warm, refined */
-	--color-bg: #FAF9F6;
-	--color-bg-elevated: #FFFFFF;
-	--color-bg-subtle: #F5F4F1;
+	--color-bg: #F4EEE2;
+	--color-bg-elevated: #FFFCF6;
+	--color-bg-subtle: #EFE7D8;
 	/* Every token in this group carries words, so every one clears 4.5:1 on both
-	   surfaces words can sit on: the cream canvas and the white card.
-	   --color-text-muted was #A8A29E, measuring 2.40:1 on the canvas and 2.52:1
-	   on a card. That is not "low emphasis", it is unreadable, and it was the
-	   single root cause of 52 failing text nodes across the four routes. The new
-	   value keeps the same warm hue and the step below --color-text-secondary
-	   (7.25:1) while leaving margin over the 4.5:1 floor, so a future nudge to
-	   the canvas colour cannot quietly put it back under. */
-	--color-text: #1C1917;
-	--color-text-secondary: #57534E;
-	--color-text-muted: #6E6A66;
-	--color-border: #E7E5E4;
-	--color-border-strong: #D6D3D1;
-	--color-border-subtle: #F0EFED;
+	   surfaces words can sit on: the parchment canvas and the warm card.
+	   --color-text-muted is #705C49, measuring 5.48:1 on the canvas and 6.18:1
+	   on a card, with a clear step below --color-text-secondary (7.28:1). */
+	--color-text: #241B14;
+	--color-text-secondary: #5C4A3A;
+	--color-text-muted: #705C49;
+	--color-border: #E6DCCB;
+	--color-border-strong: #D5C7B1;
+	--color-border-subtle: #EFE7D8;
 
 	/* The one focus ring. It has to survive every surface it can land on, and the
 	   near-black primary button is one of them: --color-accent measures 1.00:1
 	   against itself, which is why the accent-coloured rings scattered through the
 	   components left the browser's own blue showing through wherever one was
-	   missing. This warm amber is 4.77:1 on the canvas, 5.02:1 on a card, 4.57:1
+	   missing. This warm amber is 4.35:1 on the canvas, 4.90:1 on a card, 4.09:1
 	   on the subtle fill, and 3.48:1 on the accent. */
 	--color-focus: #B45309;
+
+	/* The warm wash under the page. It gives the parchment canvas depth without
+	   adding a card or a border. The dark theme turns it off. */
+	--canvas-glow: radial-gradient(1100px 620px at 12% -12%, rgba(255, 247, 231, 0.8), transparent 62%),
+		radial-gradient(900px 520px at 98% 4%, rgba(233, 190, 140, 0.2), transparent 58%),
+		radial-gradient(800px 500px at 50% 108%, rgba(224, 172, 116, 0.12), transparent 60%);
 
 	/* Accent colors */
 	--color-accent: #1C1917;
@@ -53,18 +55,17 @@
 	--color-danger-hover: #7F1D1D;
 	--color-on-danger: #FFFFFF;
 	--color-success: #166534;
-	--color-success-bg: #F0FDF4;
+	--color-success-bg: #DDEEDC;
 	/* The label on a filled success control, for the same reason as
 	   --color-on-accent: the success fill inverts in the dark theme. */
 	--color-on-success: #FFFFFF;
-	/* The installed-state badge fill. Darker than --color-success-bg: the
-	   card tint at #F0FDF4 sits 1.04:1 from white, which is why the badge
-	   gets its own, perceptible fill (#DCF0E2, 12.4 delta-E from white). */
-	--color-success-tint: #DCF0E2;
+	/* The installed-state badge fill. It shares the warm ok-soft value, which is
+	   perceptible against the card while keeping --color-success readable. */
+	--color-success-tint: #DDEEDC;
 	--color-error: #991B1B;
-	--color-error-bg: #FEF2F2;
+	--color-error-bg: #F7E1DA;
 	--color-warning: #92400E;
-	--color-warning-bg: #FFFBEB;
+	--color-warning-bg: #F9E4C3;
 	--color-info: #0C4A6E;
 	--color-info-bg: #F0F9FF;
 
@@ -88,24 +89,24 @@
 	--radius-lg: 8px;
 
 	/* Shadows */
-	--shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
-	--shadow-md: 0 4px 12px rgba(0, 0, 0, 0.06);
+	--shadow-sm: 0 1px 2px rgba(80, 55, 30, 0.06);
+	--shadow-md: 0 10px 26px -16px rgba(80, 55, 30, 0.24);
 	/* The two lifts that used to be written out per component: a floating panel
 	   (a menu, a toast) and a modal. They are tokens now because a shadow is a
 	   palette value. On a dark canvas a 15% black shadow is the same colour as
 	   the canvas, so the dark theme carries a deeper one and the panels keep
 	   their edge. */
-	--shadow-popover: 0 4px 20px rgba(0, 0, 0, 0.15);
-	--shadow-modal: 0 20px 40px rgba(0, 0, 0, 0.15);
+	--shadow-popover: 0 2px 6px rgba(80, 55, 30, 0.07), 0 30px 60px -24px rgba(80, 55, 30, 0.34);
+	--shadow-modal: 0 30px 60px -24px rgba(80, 55, 30, 0.34);
 	/* The layer a modal or a menu dims the page behind. It is a token for the
 	   same reason: on a cream canvas 40% black reads as a dim, and on a dark
 	   canvas it reads as nothing at all. */
-	--color-scrim: rgba(0, 0, 0, 0.4);
+	--color-scrim: rgba(36, 27, 20, 0.36);
 	/* The block a skeleton draws while a real one is on its way. It is a token
 	   rather than `--color-bg-subtle` because the two want different values in
 	   the dark theme, where the subtle fill is a well and a skeleton has to be a
 	   lift to read as "content is coming" instead of "content is missing". */
-	--color-skeleton: #E5E3DE;
+	--color-skeleton: #DFD1BA;
 	/* Two tiles, because an app icon is one of two things and they need
 	   opposite treatment in the dark theme.
 
@@ -122,7 +123,7 @@
 	   1.50:1, so every letter avatar was invisible on exactly the theme that had
 	   a plate. The avatar draws its own dark well instead. */
 	--color-icon-tile: transparent;
-	--color-icon-tile-letter: #F5F4F1;
+	--color-icon-tile-letter: #EFE7D8;
 
 	/* Layout */
 	--sidebar-width: 220px;
@@ -160,6 +161,7 @@
 :root[data-theme='dark'] {
 	color-scheme: dark;
 
+	--canvas-glow: none;
 	--color-bg: #1C1917;
 	--color-bg-elevated: #262321;
 	--color-bg-subtle: #141210;

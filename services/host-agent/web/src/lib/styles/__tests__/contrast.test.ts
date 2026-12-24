@@ -23,6 +23,7 @@ import { join } from 'node:path';
 
 const SRC = new URL('../../..', import.meta.url).pathname;
 const rawCss = readFileSync(join(SRC, 'lib/styles/variables.css'), 'utf8');
+const rawBrandingCss = readFileSync(join(SRC, '../static/authentik-branding.css'), 'utf8');
 
 /**
  * CSS comments out, because a comment names tokens the way a declaration does.
@@ -67,6 +68,16 @@ function tokenNames(block: string): string[] {
 
 const lightCss = css.slice(0, css.indexOf(DARK_SELECTOR));
 const darkCss = css.slice(css.indexOf(DARK_SELECTOR));
+
+const brandingCss = rawBrandingCss.replace(/\/\*[\s\S]*?\*\//g, '');
+const brandingLightCss = brandingCss.slice(0, brandingCss.indexOf(DARK_SELECTOR));
+
+/** Reads a declaration's value from a theme block, with whitespace collapsed. */
+function declaration(block: string, name: string): string {
+	const m = block.match(new RegExp(`--${name}:\\s*([^;]+);`));
+	if (!m) throw new Error(`--${name} is not declared in that block`);
+	return m[1].replace(/\s+/g, ' ').trim();
+}
 
 const THEMES = [
 	{ name: 'light theme', block: lightCss },
@@ -172,6 +183,15 @@ for (const { name, block } of THEMES) {
 		});
 	});
 
+	describe(`${name}: body text stays readable on every status fill`, () => {
+		it.each(['color-success-bg', 'color-error-bg', 'color-warning-bg', 'color-info-bg'])('--%s', (fill) => {
+			const hex = token(block, fill);
+			for (const text of ['color-text', 'color-text-secondary', 'color-text-muted']) {
+				expect(contrast(token(block, text), hex), `--${text} on --${fill}`).toBeGreaterThanOrEqual(4.5);
+			}
+		});
+	});
+
 	describe(`${name}: a skeleton block is perceptible on every surface it can sit on`, () => {
 		// Not a WCAG bar: a skeleton carries no meaning on its own. But a block
 		// that is the same colour as the surface behind it is an empty page, and
@@ -181,6 +201,35 @@ for (const { name, block } of THEMES) {
 		});
 	});
 }
+
+describe('the sign-in palette matches the dashboard palette', () => {
+	it('copies every shared light-theme token and shadow from variables.css', () => {
+		const palette = [
+			['canvas', 'color-bg'],
+			['surface', 'color-bg-elevated'],
+			['well', 'color-bg-subtle'],
+			['ink', 'color-text'],
+			['ink-soft', 'color-text-secondary'],
+			['hairline', 'color-border'],
+			['hairline-soft', 'color-border-subtle'],
+			['fill', 'color-accent'],
+			['fill-hover', 'color-accent-hover'],
+			['on-fill', 'color-on-accent'],
+			['success', 'color-success'],
+			['danger', 'color-danger'],
+			['warning', 'color-warning'],
+			['info', 'color-info'],
+			['shadow-card', 'shadow-md'],
+			['shadow-sm', 'shadow-sm']
+		] as const;
+		for (const [signin, dashboard] of palette) {
+			expect(
+				declaration(brandingLightCss, `bloud-${signin}`),
+				`--bloud-${signin} must match --${dashboard}`
+			).toBe(declaration(lightCss, dashboard));
+		}
+	});
+});
 
 describe('the tap target minimum is a token, not a per-component guess', () => {
 	it('names 44px', () => {
