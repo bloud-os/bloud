@@ -213,7 +213,7 @@ type PodmanRuntime struct {
 }
 
 func NewPodmanRuntime(client *podman.Client) *PodmanRuntime {
-	return &PodmanRuntime{client: client}
+	return newPodmanRuntime(client)
 }
 
 func newPodmanRuntime(client podmanClient) *PodmanRuntime {
@@ -258,6 +258,12 @@ func (r *PodmanRuntime) Ensure(ctx context.Context, spec Spec) (EnsureResult, er
 		return EnsureResult{}, err
 	}
 
+	// The ownership guard runs before every path, including the start-only
+	// fast path, because no path may change a container Bloud did not create.
+	if current != nil && !isManaged(current) {
+		return EnsureResult{}, fmt.Errorf("refusing to recreate unmanaged container %q", spec.Name)
+	}
+
 	if current != nil && current.Labels[SpecRevisionLabel] == revision {
 		if current.State == "running" {
 			return EnsureResult{}, nil
@@ -269,10 +275,6 @@ func (r *PodmanRuntime) Ensure(ctx context.Context, spec Spec) (EnsureResult, er
 	}
 
 	result := EnsureResult{Created: current == nil, Recreated: current != nil}
-	if current != nil && !isManaged(current) {
-		return EnsureResult{}, fmt.Errorf("refusing to recreate unmanaged container %q", spec.Name)
-	}
-
 	if err := r.replaceContainer(ctx, spec, revision, current != nil); err != nil {
 		return EnsureResult{}, err
 	}
@@ -280,27 +282,25 @@ func (r *PodmanRuntime) Ensure(ctx context.Context, spec Spec) (EnsureResult, er
 	return result, nil
 }
 
-// replaceContainer pulls the image, removes the container being replaced, then
-// creates and starts the new one. Split out of Ensure because the env-file merge
-// is a decision point of its own and this path already carried most of that
-// function's branches.
+// replaceContainer pulls the image and builds the new config, then replaces
+// the current container if there is one, and starts the new container.
 func (r *PodmanRuntime) replaceContainer(
 	ctx context.Context, spec Spec, revision string, hadCurrent bool,
 ) error {
-	// Pull before anything is destroyed. The old order removed the running
-	// container and then pulled, so a registry outage, a rate limit or a
-	// digest mismatch left the app with no container and no rollback.
+	// Pull and build config before anything is destroyed. A registry outage,
+	// a rate limit, a digest mismatch, or a bad env file must leave the
+	// running container in place.
 	if err := r.pullImage(ctx, spec.Name, spec.Image); err != nil {
+		return err
+	}
+	config, err := buildContainerConfig(spec, revision)
+	if err != nil {
 		return err
 	}
 	if hadCurrent {
 		if err := r.stopThenRemove(ctx, spec.Name); err != nil {
 			return err
 		}
-	}
-	config := toPodmanConfig(spec, revision)
-	if err := applyEnvFile(&config, spec.EnvFile); err != nil {
-		return fmt.Errorf("container %q: %w", spec.Name, err)
 	}
 	if _, err := r.client.CreateContainer(ctx, config); err != nil {
 		return err
@@ -352,12 +352,11 @@ func (r *PodmanRuntime) Remove(ctx context.Context, name string) error {
 // an orphan anonymous volume. The flag covers anonymous volumes only; named
 // volumes and bind mounts are app data and survive. The isManaged gate stays.
 func (r *PodmanRuntime) stopThenRemove(ctx context.Context, name string) error {
-	if err := r.client.StopContainer(ctx, name, 0); err == nil {
-		return r.client.RemoveContainer(ctx, name, false, true)
-	}
-	// Either the stop failed to take or the app ignored its signal. Force is the
-	// only way forward, and a corrupt store beats a container that never goes away.
-	return r.client.RemoveContainer(ctx, name, true, true)
+	// A failed stop either did not take or the app ignored its signal. Force is
+	// the only way forward, and a corrupt store beats a container that never
+	// goes away.
+	force := r.client.StopContainer(ctx, name, 0) != nil
+	return r.client.RemoveContainer(ctx, name, force, true)
 }
 
 // isManaged reports whether an inspected container carries Bloud's
@@ -468,6 +467,16 @@ func specRevision(spec Spec) (string, error) {
 	}
 	sum := sha256.Sum256(data)
 	return hex.EncodeToString(sum[:]), nil
+}
+
+// buildContainerConfig renders the runtime-neutral spec into the create request
+// and merges any declared env file, so callers get one complete config.
+func buildContainerConfig(spec Spec, revision string) (podman.ContainerConfig, error) {
+	config := toPodmanConfig(spec, revision)
+	if err := applyEnvFile(&config, spec.EnvFile); err != nil {
+		return podman.ContainerConfig{}, fmt.Errorf("container %q: %w", spec.Name, err)
+	}
+	return config, nil
 }
 
 func toPodmanConfig(spec Spec, revision string) podman.ContainerConfig {
