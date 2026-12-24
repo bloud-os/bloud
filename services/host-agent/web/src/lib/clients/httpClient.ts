@@ -8,10 +8,24 @@
 export interface HttpError {
 	status: number;
 	message: string;
+	code?: string;
 }
 
 export interface RequestOptions extends Omit<RequestInit, 'body'> {
 	body?: unknown;
+}
+
+function errorCodeOf(data: unknown): string | undefined {
+	if (typeof data === 'object' && data !== null && 'code' in data) {
+		const code = (data as { code: unknown }).code;
+		if (typeof code === 'string') return code;
+	}
+	return undefined;
+}
+
+function httpErrorOf(status: number, message: string, data: unknown): HttpError {
+	const code = errorCodeOf(data);
+	return code !== undefined ? { status, message, code } : { status, message };
 }
 
 /**
@@ -33,11 +47,7 @@ export async function request<T>(url: string, options: RequestOptions = {}): Pro
 
 	if (!res.ok) {
 		const data = await res.json().catch(() => ({}));
-		const error: HttpError = {
-			status: res.status,
-			message: data.error || `Request failed: ${res.status}`
-		};
-		throw error;
+		throw httpErrorOf(res.status, data.error || `Request failed: ${res.status}`, data);
 	}
 
 	// Handle empty responses

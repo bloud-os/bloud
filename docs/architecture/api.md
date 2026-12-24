@@ -11,7 +11,7 @@
   (`/api/system/status`, `/api/system/storage`, `/api/system/developer`)
   report the host and its container topology and sit behind the session.
 - Until the first convergence pass finishes, `/api/*` and the root `/health`
-  probe answer 503 `{"error":"starting"}` (`bootstrapGate`,
+  probe answer 503 `{"error":"starting","code":"starting"}` (`bootstrapGate`,
   `internal/api/loading.go`); `/fonts/`, `/favicon.*`, and `/bloud-loading/`
   pass through so the waiting pages render in the brand. A 200 from
   `GET /api/health` means the
@@ -25,7 +25,7 @@
   container runtime answering a ping, and the orchestrator intent loop alive.
   Each is a way the process can be up and unable to do its job, and the runtime
   one is the reason a missing Podman socket no longer reads as an idle instance.
-  Failure is 503 `{"status":"unhealthy"}`, with the reason logged and never put
+  Failure is 503 `{"status":"unhealthy","code":"unavailable"}`, with the reason logged and never put
   on the wire (the endpoint is public). That body is how a client tells "up and
   broken" apart from the gate's "starting". The endpoint answers for the control
   plane, not for every app: whether an app is up is per-app state, and the

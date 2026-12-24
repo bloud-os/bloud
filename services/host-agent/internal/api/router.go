@@ -735,10 +735,6 @@ func respondJSON(w http.ResponseWriter, status int, data any) {
 	_ = json.NewEncoder(w).Encode(data)
 }
 
-func respondError(w http.ResponseWriter, status int, message string) {
-	respondJSON(w, status, map[string]string{"error": message})
-}
-
 // decodeJSONBody decodes one JSON request body into dst, writing the standard
 // 400 response on failure and reporting whether the handler may continue.
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any) bool {

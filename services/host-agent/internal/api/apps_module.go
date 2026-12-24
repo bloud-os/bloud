@@ -471,6 +471,7 @@ func (m *appsModule) InstallHandler() http.HandlerFunc {
 			if errors.As(err, &blocked) {
 				respondJSON(w, http.StatusConflict, map[string]any{
 					"error":    blocked.Error(),
+					"code":     "install_blocked",
 					"blockers": blocked.Blockers(),
 				})
 				return
@@ -479,6 +480,7 @@ func (m *appsModule) InstallHandler() http.HandlerFunc {
 			if errors.As(err, &space) {
 				respondJSON(w, http.StatusBadRequest, map[string]any{
 					"error":      space.Error(),
+					"code":       "insufficient_space",
 					"estimateMB": space.estimateMB,
 					"freeMB":     space.freeMB,
 				})

@@ -44,10 +44,10 @@ var errSettingStoreFailed = errors.New("could not store the setting")
 func respondSettingsWriteError(w http.ResponseWriter, err error, storeFailure string) {
 	switch {
 	case errors.Is(err, errSettingsUnavailable):
-		respondError(w, http.StatusServiceUnavailable, err.Error())
+		respondErrorCode(w, http.StatusServiceUnavailable, "settings_unavailable", err.Error())
 	case errors.Is(err, errSettingStoreFailed):
-		respondError(w, http.StatusInternalServerError, storeFailure)
+		respondErrorCode(w, http.StatusInternalServerError, "settings_store_failed", storeFailure)
 	default:
-		respondError(w, http.StatusBadRequest, err.Error())
+		respondErrorCode(w, http.StatusBadRequest, "settings_invalid", err.Error())
 	}
 }

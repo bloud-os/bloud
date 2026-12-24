@@ -104,7 +104,7 @@ func (m *systemModule) SetHostSet(state *hostset.Resolver) {
 // because this endpoint is public and a driver error can name a path.
 //
 // That body is also what separates this 503 from the bootstrap gate's
-// 503 {"error":"starting"}: "starting" means still coming up, "unhealthy"
+// 503 {"error":"starting","code":"starting"}: "starting" means still coming up, "unhealthy"
 // means up and broken. The bootstrap page keys off the difference.
 func (m *systemModule) HealthHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +114,10 @@ func (m *systemModule) HealthHandler() http.HandlerFunc {
 		}
 		if err := m.healthCheck(); err != nil {
 			m.logger.Warn("health check failed", "error", err)
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{"status": "unhealthy"})
+			respondJSON(w, http.StatusServiceUnavailable, map[string]string{
+				"status": "unhealthy",
+				"code":   errorCodeForStatus(http.StatusServiceUnavailable),
+			})
 			return
 		}
 		respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})

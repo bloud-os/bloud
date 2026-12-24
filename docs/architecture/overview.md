@@ -177,7 +177,7 @@ type Intent interface {
 
 **Bootstrap and readiness.** The listener opens at process start so Traefik has
 an upstream, but `bootstrapGate` (`internal/api/loading.go`) answers 503
-`{"error":"starting"}` for the API surface and the root `/health` probe until
+`{"error":"starting","code":"starting"}` for the API surface and the root `/health` probe until
 the first convergence pass finishes, and serves the customer-facing "Getting
 your home cloud ready" page everywhere else. Opening the gate is not a health
 verdict: `close(o.ready)` runs after `converge` returns, and `converge` reports
@@ -186,7 +186,7 @@ polls twice, `/api/health` for the gate and then `/api/setup/status` for a live
 identity-provider check, and reloads on the latter. Once the gate is open,
 health answers on its own merits from `checkSystemHealth`
 (`internal/api/server.go`): database reachable and the intent loop alive, else
-503 `{"status":"unhealthy"}`.
+503 `{"status":"unhealthy","code":"unavailable"}`.
 
 **An app that is down gets its own waiting page.** The bootstrap gate covers
 Bloud's own catch-all. It does not cover an app domain: `<app>.<domain>` has a

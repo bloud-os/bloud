@@ -604,10 +604,11 @@ func TestRespondSettingsWriteError(t *testing.T) {
 		err        error
 		wantStatus int
 		wantError  string
+		wantCode   string
 	}{
-		{"unavailable is 503", errSettingsUnavailable, http.StatusServiceUnavailable, errSettingsUnavailable.Error()},
-		{"store failure is 500 with caller message", fmt.Errorf("%w: disk full", errSettingStoreFailed), http.StatusInternalServerError, "could not store it"},
-		{"validation is 400 with its own text", errors.New("bad value"), http.StatusBadRequest, "bad value"},
+		{"unavailable is 503", errSettingsUnavailable, http.StatusServiceUnavailable, errSettingsUnavailable.Error(), "settings_unavailable"},
+		{"store failure is 500 with caller message", fmt.Errorf("%w: disk full", errSettingStoreFailed), http.StatusInternalServerError, "could not store it", "settings_store_failed"},
+		{"validation is 400 with its own text", errors.New("bad value"), http.StatusBadRequest, "bad value", "settings_invalid"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -618,6 +619,7 @@ func TestRespondSettingsWriteError(t *testing.T) {
 			var body map[string]string
 			require.NoError(t, json.NewDecoder(w.Body).Decode(&body))
 			assert.Equal(t, tc.wantError, body["error"])
+			assert.Equal(t, tc.wantCode, body["code"])
 		})
 	}
 }

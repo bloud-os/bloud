@@ -901,17 +901,30 @@ func TestRespondJSON(t *testing.T) {
 }
 
 func TestRespondError(t *testing.T) {
-	w := httptest.NewRecorder()
+	cases := []struct {
+		status   int
+		message  string
+		wantCode string
+	}{
+		{http.StatusBadRequest, "something went wrong", "bad_request"},
+		{http.StatusNotFound, "not found", "not_found"},
+		{http.StatusInternalServerError, "server failed", "internal"},
+		{http.StatusServiceUnavailable, "unavailable", "unavailable"},
+	}
+	for _, tc := range cases {
+		w := httptest.NewRecorder()
 
-	respondError(w, http.StatusBadRequest, "something went wrong")
+		respondError(w, tc.status, tc.message)
 
-	assert.Equal(t, http.StatusBadRequest, w.Code)
-	assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
+		assert.Equal(t, tc.status, w.Code)
+		assert.Equal(t, "application/json", w.Header().Get("Content-Type"))
 
-	var response map[string]string
-	err := json.NewDecoder(w.Body).Decode(&response)
-	require.NoError(t, err)
-	assert.Equal(t, "something went wrong", response["error"])
+		var response map[string]string
+		err := json.NewDecoder(w.Body).Decode(&response)
+		require.NoError(t, err)
+		assert.Equal(t, tc.message, response["error"])
+		assert.Equal(t, tc.wantCode, response["code"])
+	}
 }
 
 // ── Auth Middleware Tests ───────────────────────────────────────────────
