@@ -240,6 +240,9 @@ func Migrate(db *sql.DB) error {
 	if err := db.QueryRow(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Scan(&applied); err != nil {
 		return fmt.Errorf("read schema version: %w", err)
 	}
+	if latest := LatestVersion(); applied > latest {
+		return fmt.Errorf("database schema version %d is newer than supported version %d: refusing to start; use the newer Bloud binary or restore a backup from this version", applied, latest)
+	}
 
 	for _, m := range Migrations {
 		if m.Version <= applied {

@@ -5,6 +5,7 @@ package schema
 import (
 	"database/sql"
 	"errors"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -239,6 +240,44 @@ func TestMigrate_GridShapeUntouchedByForkRepair(t *testing.T) {
 	}
 	if count != 1 {
 		t.Errorf("existing grid row lost across fork repair (count=%d, want 1)", count)
+	}
+}
+
+func TestMigrate_RefusesNewerSchema(t *testing.T) {
+	db := openRawDB(t)
+	if _, err := db.Exec(`CREATE TABLE schema_migrations (
+		version INTEGER PRIMARY KEY,
+		name TEXT NOT NULL,
+		applied_at TEXT NOT NULL DEFAULT (datetime('now'))
+	)`); err != nil {
+		t.Fatalf("create ledger: %v", err)
+	}
+	newer := LatestVersion() + 1
+	if _, err := db.Exec(`INSERT INTO schema_migrations (version, name) VALUES (?, 'future')`, newer); err != nil {
+		t.Fatalf("seed future ledger row: %v", err)
+	}
+
+	err := Migrate(db)
+	if err == nil {
+		t.Fatal("expected error for a database newer than LatestVersion()")
+	}
+	for _, want := range []string{strconv.Itoa(newer), strconv.Itoa(LatestVersion()), "newer Bloud binary", "restore a backup"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q should contain %q", err, want)
+		}
+	}
+	if got := ledgerRowCount(t, db); got != 1 {
+		t.Errorf("ledger rows = %d, want 1 (unchanged)", got)
+	}
+	if got := ledgerMaxVersion(t, db); got != newer {
+		t.Errorf("ledger max = %d, want %d (unchanged)", got, newer)
+	}
+	var tables int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM sqlite_master WHERE type='table'`).Scan(&tables); err != nil {
+		t.Fatalf("count tables: %v", err)
+	}
+	if tables != 1 {
+		t.Errorf("tables = %d, want 1 (only schema_migrations; no table changes)", tables)
 	}
 }
 
