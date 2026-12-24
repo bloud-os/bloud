@@ -530,7 +530,7 @@ func (m *chatModule) readAppLogsTool(ctx context.Context, args json.RawMessage) 
 		if name == "" {
 			return nil, fmt.Errorf("no container found for %q", a.App)
 		}
-		text, err := m.containers.Logs(ctx, name, a.Tail)
+		text, err := readContainerLogText(ctx, m.containers, name, a.Tail)
 		if err != nil {
 			return nil, err
 		}
@@ -553,7 +553,7 @@ func (m *chatModule) scanAllAppLogs(ctx context.Context, containers []container.
 			out = append(out, map[string]any{"app": app.CatalogID, "error": "no container"})
 			continue
 		}
-		text, err := m.containers.Logs(ctx, name, 200)
+		text, err := readContainerLogText(ctx, m.containers, name, 200)
 		if err != nil {
 			out = append(out, map[string]any{"app": app.CatalogID, "error": err.Error()})
 			continue

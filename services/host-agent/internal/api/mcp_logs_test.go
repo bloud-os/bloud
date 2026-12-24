@@ -5,6 +5,9 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
+	"github.com/bloud-os/bloud/services/host-agent/internal/testdb"
 	"github.com/go-chi/chi/v5"
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
@@ -290,4 +294,256 @@ func TestMCPAppLogsInputSchema(t *testing.T) {
 	props, ok := schema["properties"].(map[string]any)
 	require.True(t, ok)
 	assert.Contains(t, props, "tail")
+}
+
+// appLogsTestEnv builds the real router over fakes for the per-app logs
+// endpoint: the catalog and installed set, admin and member sessions, and the
+// fake container service.
+func appLogsTestEnv(
+	t *testing.T,
+	apps []*catalog.App,
+	installed []string,
+	svc *containersvc.Fake,
+) (srv *httptest.Server, admin, member *http.Cookie) {
+	t.Helper()
+
+	db := testdb.SetupTestDB(t)
+	cat := NewFakeCatalogCache()
+	for _, app := range apps {
+		cat.AddApp(app)
+	}
+	appStore := NewFakeAppStore()
+	for _, id := range installed {
+		appStore.AddApp(&store.InstalledApp{CatalogID: id, DisplayName: id, Status: store.AppStatusRunning})
+	}
+	sessStore := newFakeSessionStore()
+	adminSess, err := sessStore.Create("u1", "admin1", store.RoleAdmin)
+	require.NoError(t, err)
+	memberSess, err := sessStore.Create("u2", "member1", store.RoleMember)
+	require.NoError(t, err)
+
+	tmpDir := t.TempDir()
+	cfg := ServerConfig{
+		AppsDir:           tmpDir,
+		DataDir:           tmpDir,
+		TraefikDynamicDir: tmpDir,
+		Port:              8080,
+	}
+	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
+	router, _ := NewRouter(db, cfg, logger, func(o *routerOptions) {
+		o.catalog = cat
+		o.appStore = appStore
+		o.sessionStore = sessStore
+		o.containers = svc
+	})
+	srv = httptest.NewServer(router)
+	t.Cleanup(srv.Close)
+	return srv,
+		&http.Cookie{Name: sessionCookieName, Value: adminSess.ID},
+		&http.Cookie{Name: sessionCookieName, Value: memberSess.ID}
+}
+
+func getAppLogs(t *testing.T, srv *httptest.Server, target string, cookie *http.Cookie) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, srv.URL+target, nil)
+	require.NoError(t, err)
+	if cookie != nil {
+		req.AddCookie(cookie)
+	}
+	resp, err := srv.Client().Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	return resp, body
+}
+
+// TestAppLogsReturnsJSONLines covers the happy path: an installed container
+// app answers its log lines as {ts, app, line} objects in source order, with
+// the newest line last, and the default tail is 100.
+func TestAppLogsReturnsJSONLines(t *testing.T) {
+	svc := &containersvc.Fake{
+		State:   container.State{Exists: true, Running: true},
+		LogText: "2026-12-24T14:00:00Z apps-jellyfin boot\nsecond line\n",
+	}
+	app := &catalog.App{
+		CatalogID:   "jellyfin",
+		DisplayName: "Jellyfin",
+		Containers:  []catalog.ContainerDef{{Name: "apps-jellyfin"}},
+	}
+	srv, admin, _ := appLogsTestEnv(t, []*catalog.App{app}, []string{"jellyfin"}, svc)
+
+	resp, body := getAppLogs(t, srv, "/api/apps/jellyfin/logs", admin)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+
+	var lines []appLogLine
+	require.NoError(t, json.Unmarshal(body, &lines), "body %q", body)
+	require.Len(t, lines, 2)
+	assert.Equal(t, "jellyfin", lines[0].App)
+	assert.Equal(t, "2026-12-24T14:00:00Z apps-jellyfin boot", lines[0].Line)
+	assert.Equal(t, "2026-12-24T14:00:00Z", lines[0].TS)
+	assert.Equal(t, "jellyfin", lines[1].App)
+	assert.Equal(t, "second line", lines[1].Line)
+	_, err := time.Parse(time.RFC3339Nano, lines[1].TS)
+	assert.NoError(t, err, "a line without its own timestamp carries the read time")
+
+	require.Len(t, svc.LogsCalls, 1)
+	assert.Equal(t, "apps-jellyfin", svc.LogsCalls[0].Name)
+	assert.Equal(t, 100, svc.LogsCalls[0].Tail)
+}
+
+// TestAppLogsEmptyAnswersEmptyArray keeps the response JSON array even when a
+// container has logged nothing, so the logs page can check length without a
+// null guard.
+func TestAppLogsEmptyAnswersEmptyArray(t *testing.T) {
+	svc := &containersvc.Fake{State: container.State{Exists: true, Running: true}}
+	app := &catalog.App{
+		CatalogID:  "jellyfin",
+		Containers: []catalog.ContainerDef{{Name: "apps-jellyfin"}},
+	}
+	srv, admin, _ := appLogsTestEnv(t, []*catalog.App{app}, []string{"jellyfin"}, svc)
+
+	resp, body := getAppLogs(t, srv, "/api/apps/jellyfin/logs", admin)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.JSONEq(t, "[]", string(body))
+}
+
+// TestAppLogsTailDefaultAndCap pins the tail query: missing or below one uses
+// the default, an explicit value reaches the service, and a value above the
+// cap clamps to 2000.
+func TestAppLogsTailDefaultAndCap(t *testing.T) {
+	cases := []struct {
+		name  string
+		query string
+		want  int
+	}{
+		{"missing uses default", "", 100},
+		{"explicit tail reaches service", "?tail=50", 50},
+		{"zero uses default", "?tail=0", 100},
+		{"negative uses default", "?tail=-5", 100},
+		{"above cap clamps", "?tail=5000", 2000},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &containersvc.Fake{
+				State:   container.State{Exists: true, Running: true},
+				LogText: "one line\n",
+			}
+			app := &catalog.App{
+				CatalogID:  "jellyfin",
+				Containers: []catalog.ContainerDef{{Name: "apps-jellyfin"}},
+			}
+			srv, admin, _ := appLogsTestEnv(t, []*catalog.App{app}, []string{"jellyfin"}, svc)
+
+			resp, _ := getAppLogs(t, srv, "/api/apps/jellyfin/logs"+tc.query, admin)
+			require.Equal(t, http.StatusOK, resp.StatusCode)
+			require.Len(t, svc.LogsCalls, 1)
+			assert.Equal(t, tc.want, svc.LogsCalls[0].Tail)
+		})
+	}
+}
+
+// TestAppLogsRejectsMalformedTail refuses a tail that is not a number rather
+// than silently reading the default.
+func TestAppLogsRejectsMalformedTail(t *testing.T) {
+	svc := &containersvc.Fake{State: container.State{Exists: true, Running: true}}
+	app := &catalog.App{
+		CatalogID:  "jellyfin",
+		Containers: []catalog.ContainerDef{{Name: "apps-jellyfin"}},
+	}
+	srv, admin, _ := appLogsTestEnv(t, []*catalog.App{app}, []string{"jellyfin"}, svc)
+
+	resp, _ := getAppLogs(t, srv, "/api/apps/jellyfin/logs?tail=abc", admin)
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+	assert.Empty(t, svc.LogsCalls)
+}
+
+// TestAppLogsRequiresAdmin pins the authorization gate: no session is 401, a
+// signed-in member is 403, and neither reaches the container service.
+func TestAppLogsRequiresAdmin(t *testing.T) {
+	svc := &containersvc.Fake{
+		State:   container.State{Exists: true, Running: true},
+		LogText: "line\n",
+	}
+	app := &catalog.App{
+		CatalogID:  "jellyfin",
+		Containers: []catalog.ContainerDef{{Name: "apps-jellyfin"}},
+	}
+	srv, admin, member := appLogsTestEnv(t, []*catalog.App{app}, []string{"jellyfin"}, svc)
+
+	resp, _ := getAppLogs(t, srv, "/api/apps/jellyfin/logs", nil)
+	assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
+
+	resp, body := getAppLogs(t, srv, "/api/apps/jellyfin/logs", member)
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+	assert.Contains(t, string(body), "Admin access required")
+	assert.Empty(t, svc.LogsCalls)
+	assert.Empty(t, svc.InspectCalls)
+
+	resp, _ = getAppLogs(t, srv, "/api/apps/jellyfin/logs", admin)
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Len(t, svc.LogsCalls, 1)
+}
+
+// TestAppLogsRefusals covers the clear errors for an unknown app, an app that
+// declares no container, and a container that is stopped or absent.
+func TestAppLogsRefusals(t *testing.T) {
+	noContainer := &catalog.App{CatalogID: "bare", DisplayName: "Bare"}
+	jellyfin := &catalog.App{
+		CatalogID:  "jellyfin",
+		Containers: []catalog.ContainerDef{{Name: "apps-jellyfin"}},
+	}
+	cases := []struct {
+		name      string
+		target    string
+		installed []string
+		state     container.State
+		want      int
+		mention   string
+	}{
+		{
+			name:      "unknown app is 404",
+			target:    "/api/apps/ghost/logs",
+			installed: []string{"jellyfin"},
+			state:     container.State{Exists: true, Running: true},
+			want:      http.StatusNotFound,
+			mention:   "ghost",
+		},
+		{
+			name:      "app without a container is 400",
+			target:    "/api/apps/bare/logs",
+			installed: []string{"bare"},
+			state:     container.State{Exists: true, Running: true},
+			want:      http.StatusBadRequest,
+			mention:   "bare",
+		},
+		{
+			name:      "stopped container is 409",
+			target:    "/api/apps/jellyfin/logs",
+			installed: []string{"jellyfin"},
+			state:     container.State{Exists: true, Running: false},
+			want:      http.StatusConflict,
+			mention:   "apps-jellyfin",
+		},
+		{
+			name:      "absent container is 409",
+			target:    "/api/apps/jellyfin/logs",
+			installed: []string{"jellyfin"},
+			state:     container.State{Exists: false, Running: false},
+			want:      http.StatusConflict,
+			mention:   "apps-jellyfin",
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &containersvc.Fake{State: tc.state, LogText: "line\n"}
+			srv, admin, _ := appLogsTestEnv(t,
+				[]*catalog.App{jellyfin, noContainer}, tc.installed, svc)
+
+			resp, body := getAppLogs(t, srv, tc.target, admin)
+			assert.Equal(t, tc.want, resp.StatusCode)
+			assert.Contains(t, string(body), tc.mention)
+			assert.Empty(t, svc.LogsCalls, "a refused app must not read logs")
+		})
+	}
 }

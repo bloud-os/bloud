@@ -119,6 +119,7 @@ func TestRouter_UnauthenticatedRouteClassification(t *testing.T) {
 		{http.MethodGet, "/api/system/storage", http.StatusUnauthorized, "host storage stats"},
 		{http.MethodGet, "/api/apps", http.StatusUnauthorized, "catalog is authenticated"},
 		{http.MethodGet, "/api/apps/installed", http.StatusUnauthorized, "app inventory is authenticated"},
+		{http.MethodGet, "/api/apps/test-app/logs", http.StatusUnauthorized, "container logs are an admin surface"},
 		{http.MethodPost, "/api/apps/test-app/install", http.StatusUnauthorized, "mutations are authenticated"},
 		{http.MethodPost, "/api/apps/test-app/uninstall", http.StatusUnauthorized, "mutations are authenticated"},
 		{http.MethodPost, "/api/apps/refresh-catalog", http.StatusUnauthorized, "admin surface"},
