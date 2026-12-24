@@ -52,7 +52,7 @@ gets one UI router and one service:
 http:
   routers:
     miniflux:
-      rule: "HostRegexp(`^miniflux\\\\.`)"
+      rule: "HostRegexp(`^miniflux\\.`)"
       priority: 200
       middlewares:
         - miniflux-loading
