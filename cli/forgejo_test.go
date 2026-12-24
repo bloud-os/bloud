@@ -19,3 +19,18 @@ func TestRemoteHostNamesTheHostOfEveryRemoteForm(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultPRBodyReadsTheOriginRemoteOnce(t *testing.T) {
+	calls := 0
+	run := func(name string, args ...string) (string, error) {
+		calls++
+		return "https://github.com/bloud-os/bloud.git", nil
+	}
+	reader, err := defaultPRBody(run, t.TempDir())
+	if err != nil || reader == nil {
+		t.Fatalf("defaultPRBody() = (%v, %v), want a reader", reader, err)
+	}
+	if calls != 1 {
+		t.Errorf("defaultPRBody ran git %d time(s), want 1", calls)
+	}
+}

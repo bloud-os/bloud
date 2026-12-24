@@ -46,7 +46,7 @@ func forgejoCreds(host string) (string, string, error) {
 	cmd.Stdin = strings.NewReader("protocol=https\nhost=" + host + "\n\n")
 	out, err := cmd.Output()
 	if err != nil {
-		return "", "", fmt.Errorf("no credential for %s: set BLOUD_FORGE_TOKEN or store one with git", host)
+		return "", "", noCredentialError(host)
 	}
 	var user, secret string
 	for _, line := range strings.Split(string(out), "\n") {
@@ -62,9 +62,13 @@ func forgejoCreds(host string) (string, string, error) {
 		}
 	}
 	if secret == "" {
-		return "", "", fmt.Errorf("no credential for %s: set BLOUD_FORGE_TOKEN or store one with git", host)
+		return "", "", noCredentialError(host)
 	}
 	return user, secret, nil
+}
+
+func noCredentialError(host string) error {
+	return fmt.Errorf("no credential for %s: set BLOUD_FORGE_TOKEN or store one with git", host)
 }
 
 // forgejoPRBody reads one pull request body over the Forgejo API. The
@@ -108,11 +112,11 @@ func forgejoPRBody(baseURL, repo string, creds func(string) (string, string, err
 // defaultPRBody picks the reader for the forge the origin remote names, so
 // `collect` reads the pull requests where they are.
 func defaultPRBody(run changelogCmd, root string) (prBodyReader, error) {
-	repo, err := repoSlug(run, root)
+	url, err := remoteURL(run, root)
 	if err != nil {
 		return nil, err
 	}
-	url, err := run("git", "-C", root, "remote", "get-url", "origin")
+	repo, err := parseRepoSlug(url)
 	if err != nil {
 		return nil, err
 	}

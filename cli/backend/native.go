@@ -100,10 +100,7 @@ func (b *NativeBackend) Host() executor.Host {
 		// Only the two ports the CLI itself dials. The app debug ports are
 		// published by the runtime directly on the native backend, so there is
 		// no forward list to mirror here.
-		map[string]string{
-			"host-agent": "3000",
-			"traefik":    "8080",
-		},
+		cliPorts(),
 		executor.DataDirs{
 			HostAgentDir: nativeRemoteDir + "/host-agent",
 			DataDir:      nativeRemoteDir + "/data",

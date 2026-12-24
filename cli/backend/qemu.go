@@ -126,10 +126,7 @@ func (b *QEMUBackend) Host() executor.Host {
 		// the list the catalog derives, not from a map here: a second copy of
 		// that list is how a port ended up advertised on a VM that never
 		// forwarded it.
-		map[string]string{
-			"host-agent": "3000",
-			"traefik":    "8080",
-		},
+		cliPorts(),
 		executor.DataDirs{
 			HostAgentDir: qemuRemoteDir + "/host-agent",
 			DataDir:      qemuRemoteDir + "/data",

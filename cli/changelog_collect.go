@@ -3,10 +3,8 @@
 package main
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,18 +19,11 @@ type changelogCmd func(name string, args ...string) (string, error)
 // runTool is the real changelogCmd. A failure carries the tool's stderr, because
 // `gh` explains an expired token or a missing repository there and nowhere else.
 func runTool(name string, args ...string) (string, error) {
-	cmd := exec.Command(name, args...)
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
-	if err := cmd.Run(); err != nil {
-		msg := strings.TrimSpace(stderr.String())
-		if msg == "" {
-			msg = err.Error()
-		}
-		return "", fmt.Errorf("%s %s: %s", name, strings.Join(args, " "), msg)
+	out, err := runToolBytes(name, args...)
+	if err != nil {
+		return "", err
 	}
-	return strings.TrimSpace(stdout.String()), nil
+	return strings.TrimSpace(string(out)), nil
 }
 
 // prFromSubjectRe finds the pull-request number a commit subject records. A
@@ -120,14 +111,10 @@ func mergedPRNumbers(run changelogCmd, root, since string) ([]int, error) {
 	return numbers, nil
 }
 
-// repoSlug reads `owner/repo` from the origin remote, so `gh` addresses the right
-// repository on a fork or a mirror without a flag.
-func repoSlug(run changelogCmd, root string) (string, error) {
-	url, err := run("git", "-C", root, "remote", "get-url", "origin")
-	if err != nil {
-		return "", err
-	}
-	return parseRepoSlug(url)
+// remoteURL reads the origin remote URL once for the callers that need its
+// host or its owner/repository pair.
+func remoteURL(run changelogCmd, root string) (string, error) {
+	return run("git", "-C", root, "remote", "get-url", "origin")
 }
 
 // parseRepoSlug takes the owner and repository out of an HTTPS remote URL or an

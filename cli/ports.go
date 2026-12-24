@@ -152,12 +152,17 @@ func cmdPorts(args []string) int {
 	}
 
 	appsDir := root + "/apps"
+	derived := map[portspec.Kind]portspec.List{}
 	failed := false
 	for _, t := range targets {
-		list, err := portspec.Derive(appsDir, t.kind)
-		if err != nil {
-			errorf("Failed to derive the debug port list: %v", err)
-			return 1
+		list, cached := derived[t.kind]
+		if !cached {
+			list, err = portspec.Derive(appsDir, t.kind)
+			if err != nil {
+				errorf("Failed to derive the debug port list: %v", err)
+				return 1
+			}
+			derived[t.kind] = list
 		}
 		generated := t.render(list, t.block)
 		switch mode {

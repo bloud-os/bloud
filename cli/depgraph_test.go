@@ -642,7 +642,7 @@ func TestSpliceGraphBlockKeepsTheRestOfTheDocument(t *testing.T) {
 	original := "# Doc\n\nIntro text.\n\n" + graphBeginMarker + "\nold\n" + graphEndMarker + "\n\nOutro.\n"
 	generated := graphBeginMarker + "\nfresh content\n" + graphEndMarker + "\n"
 
-	updated, ok := spliceGraphBlock(original, generated)
+	updated, ok := graphBlock.Splice(original, generated)
 	if !ok {
 		t.Fatal("splice reported no block, but the markers are present")
 	}
@@ -656,7 +656,7 @@ func TestSpliceGraphBlockKeepsTheRestOfTheDocument(t *testing.T) {
 		t.Errorf("splice changed more than the block:\ngot:\n%s\nwant:\n%s", updated, want)
 	}
 
-	if _, ok := spliceGraphBlock("# nothing here\n", generated); ok {
+	if _, ok := graphBlock.Splice("# nothing here\n", generated); ok {
 		t.Error("splice succeeded on a document with no markers")
 	}
 }
@@ -680,7 +680,7 @@ func TestSpliceGraphBlockIsIdempotent(t *testing.T) {
 		var first string
 		for pass := 1; pass <= 3; pass++ {
 			var ok bool
-			current, ok = spliceGraphBlock(current, generated)
+			current, ok = graphBlock.Splice(current, generated)
 			if !ok {
 				t.Fatalf("%s: splice pass %d reported no block", name, pass)
 			}
@@ -733,7 +733,7 @@ func TestWriteGraphBlockIsIdempotentOnDisk(t *testing.T) {
 
 func TestExtractGraphBlock(t *testing.T) {
 	content := "before " + graphBeginMarker + "\ninner\n" + graphEndMarker + " after"
-	block, ok := extractGraphBlock(content)
+	block, ok := graphBlock.Extract(content)
 	if !ok {
 		t.Fatal("extract failed on a document with both markers")
 	}
@@ -744,7 +744,7 @@ func TestExtractGraphBlock(t *testing.T) {
 		t.Errorf("extracted block lost the inner content: %q", block)
 	}
 
-	if _, ok := extractGraphBlock("only " + graphBeginMarker); ok {
+	if _, ok := graphBlock.Extract("only " + graphBeginMarker); ok {
 		t.Error("extract succeeded with no end marker")
 	}
 }
@@ -827,7 +827,7 @@ func TestRepoREADMEDiagramIsMermaidNotAnImage(t *testing.T) {
 	}
 	body := string(readme)
 
-	block, ok := extractGraphBlock(body)
+	block, ok := graphBlock.Extract(body)
 	if !ok {
 		t.Fatalf("README has no generated dependency graph block: run ./bloud depgraph --write")
 	}

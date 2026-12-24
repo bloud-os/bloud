@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"unicode/utf8"
@@ -336,7 +337,7 @@ func formatRecordFields(rec map[string]any) string {
 		}
 		keys = append(keys, k)
 	}
-	sortStrings(keys)
+	sort.Strings(keys)
 	parts := make([]string, 0, len(keys))
 	for _, k := range keys {
 		parts = append(parts, k+"="+fmt.Sprint(rec[k]))
@@ -373,15 +374,5 @@ func paintFor(color bool) func(s, c string) string {
 			return s
 		}
 		return c + s + colorReset
-	}
-}
-
-// sortStrings is a tiny insertion sort so this file does not pull in "sort"
-// for one call site.
-func sortStrings(s []string) {
-	for i := 1; i < len(s); i++ {
-		for j := i; j > 0 && s[j] < s[j-1]; j-- {
-			s[j], s[j-1] = s[j-1], s[j]
-		}
 	}
 }

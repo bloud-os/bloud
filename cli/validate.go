@@ -115,12 +115,7 @@ func runFastTier(root string, manifest *validationManifest, flags validateFlags)
 		return 0
 	}
 
-	exitCode := runCommands(root, tier.Commands, result, flags)
-
-	result.ExitCode = exitCode
-	result.FinishedAt = time.Now().UTC().Format(time.RFC3339)
-	writeLedger(root, result, flags)
-	return exitCode
+	return finishResult(root, result, flags, runCommands(root, tier.Commands, result, flags))
 }
 
 // --- Changed tier ---
@@ -383,9 +378,7 @@ func printValidateSummary(tier string, ran []ranCommand, logPath string, wallClo
 	}
 
 	for _, r := range failed {
-		fmt.Printf("\n%s=== %s failed (exit %d, %s) ===%s\n%s\n",
-			colorRed, r.cmd.ID, r.exitCode, r.duration.Round(time.Millisecond), colorReset,
-			indentOutput(r.output))
+		printFailedCommand(r.cmd.ID, r.exitCode, r.duration, r.output)
 	}
 
 	fmt.Printf("  %s\n", strings.Repeat("-", 60))
@@ -403,6 +396,14 @@ func printValidateSummary(tier string, ran []ranCommand, logPath string, wallClo
 	if logPath != "" {
 		fmt.Printf("full output: %s\n", logPath)
 	}
+}
+
+// printFailedCommand prints the failed command's header and indented output,
+// the same block the fast tier and the integration transcript use.
+func printFailedCommand(id string, exitCode int, dur time.Duration, output string) {
+	fmt.Printf("\n%s=== %s failed (exit %d, %s) ===%s\n%s\n",
+		colorRed, id, exitCode, dur.Round(time.Millisecond), colorReset,
+		indentOutput(output))
 }
 
 // indentOutput prefixes every line so the dumped failure output is visually
@@ -494,14 +495,8 @@ func runManifestCommand(root string, cmd manifestCommand, flags validateFlags) r
 	err := c.Run()
 	dur := time.Since(start)
 
-	exitCode := 0
 	failed := err != nil
-	if failed {
-		exitCode = 1
-		if exitErr, ok := err.(*exec.ExitError); ok {
-			exitCode = exitErr.ExitCode()
-		}
-	}
+	exitCode := exitCodeOf(err)
 
 	status := "pass"
 	if failed {

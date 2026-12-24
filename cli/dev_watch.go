@@ -351,27 +351,6 @@ func changeTrigger(batch []string) string {
 	return fmt.Sprintf("%s +%d more", first, len(batch)-1)
 }
 
-// describeChangeBatch names what changed, compactly. A raw list of absolute
-// paths is unreadable; the developer only needs to know which area moved.
-func describeChangeBatch(batch []string) string {
-	if len(batch) == 1 {
-		return "change detected: " + shortSourcePath(batch[0])
-	}
-	areas := map[string]bool{}
-	for _, p := range batch {
-		areas[shortSourcePath(p)] = true
-	}
-	names := make([]string, 0, len(areas))
-	for name := range areas {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	if len(names) > 4 {
-		names = append(names[:3], "...")
-	}
-	return "changes detected in " + strings.Join(names, ", ")
-}
-
 // shortSourcePath trims a long absolute path down to the part a developer
 // recognizes, preferring the segment after services/ or the app name.
 func shortSourcePath(path string) string {
