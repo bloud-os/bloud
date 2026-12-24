@@ -27,27 +27,37 @@ function exactLabel(label: string): RegExp {
   return new RegExp(`^\\s*${escapeRegExp(label.trim())}\\s*$`);
 }
 
-/** The one element of `kind` whose display name is exactly `label`. */
+/** The part of a page or locator the label lookups need. */
+export type LocatorScope = Pick<Page, 'locator'>;
+
+/** The one element of `kind` in `scope` whose display name is exactly `label`. */
 function byLabel(
-  container: Page,
+  root: LocatorScope,
+  scope: LocatorScope,
   kind: string,
   titleSelector: string,
   label: string,
 ): Locator {
-  return container
+  return scope
     .locator(`.${kind}`)
-    .filter({ has: container.locator(titleSelector, { hasText: exactLabel(label) }) })
+    .filter({ has: root.locator(titleSelector, { hasText: exactLabel(label) }) })
     .first();
 }
 
-/** The catalog card for the app whose display name is exactly `label`. */
-export function catalogCard(page: Page, label: string): Locator {
-  return byLabel(page, 'app-card', '.app-title', label);
+/**
+ * The catalog card for the app whose display name is exactly `label`.
+ *
+ * `scope` narrows the search, for example to the open catalog dialog. The
+ * inner title lookup stays on the page root, because Playwright re-roots the
+ * `has` locator under the card and an ancestor in its chain would never match.
+ */
+export function catalogCard(page: Page, label: string, scope: LocatorScope = page): Locator {
+  return byLabel(page, scope, 'app-card', '.app-title', label);
 }
 
 /** The home-screen tile for the app whose display name is exactly `label`. */
-export function homeTile(page: Page, label: string): Locator {
-  return byLabel(page, 'app-slot', '.app-label', label);
+export function homeTile(page: Page, label: string, scope: LocatorScope = page): Locator {
+  return byLabel(page, scope, 'app-slot', '.app-label', label);
 }
 
 /**
