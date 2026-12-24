@@ -19,28 +19,6 @@ import (
 // llmStateFileName records what Bloud last applied to the app's llm section.
 const llmStateFileName = "llm.state"
 
-// noCredentialKey is sent as the API key when the instance's endpoint needs no
-// credential.
-//
-// The app builds an OpenAI SDK client for both halves of its pipeline, and the
-// SDK refuses to construct at all when the key is absent: `OpenAI(api_key=None)`
-// raises "The api_key client option must be set". An empty string constructs,
-// but the app's own LLM path collapses one to None (`llm.get("llm_api_key") or
-// ...`), so empty is not a way out either. A keyless upstream therefore needs a
-// non-empty value that is obviously not a secret, and the endpoint ignores it:
-// measured against a keyless upstream, both /v1/audio/transcriptions and
-// /v1/chat/completions answer 200 with `Authorization: Bearer placeholder`.
-const noCredentialKey = "placeholder"
-
-// orPlaceholder keeps a credential field non-empty, which is what the app's SDK
-// requires, without inventing a secret: the value says what it is.
-func orPlaceholder(key string) string {
-	if strings.TrimSpace(key) == "" {
-		return noCredentialKey
-	}
-	return key
-}
-
 // reconcileInference points the app's ad classifier at the model the instance
 // declares, when it declares one.
 //
@@ -61,7 +39,7 @@ func (c *Configurator) reconcileInference(ctx context.Context, state *configurat
 	desired := llmSection{
 		Model:   litellmModel(binding.DefaultModel),
 		BaseURL: binding.Endpoint,
-		APIKey:  orPlaceholder(binding.APIKey.String()),
+		APIKey:  configurator.OrPlaceholder(binding.APIKey.String()),
 	}
 	if inferenceApplied(state, desired) {
 		return nil

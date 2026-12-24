@@ -14,7 +14,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 
 	"github.com/bloud-os/bloud/pkg/configurator"
@@ -104,13 +103,8 @@ func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppSta
 // a directory it cannot write is a container that dies at boot.
 func ensureWritableDataDir(state *configurator.AppState) error {
 	dir := filepath.Join(state.DataPath, dataDirName)
-	if err := os.MkdirAll(dir, writableDirMode); err != nil {
-		return fmt.Errorf("forgejo: create %s: %w", dataDirName, err)
-	}
-	// MkdirAll leaves an existing directory's mode alone, so the chmod is a
-	// separate call and not a detail of creation.
-	if err := managedfile.EnsureWritable(dir, writableDirMode); err != nil {
-		return fmt.Errorf("forgejo: open %s to the container user: %w", dataDirName, err)
+	if err := managedfile.EnsureWritableDir(dir, writableDirMode); err != nil {
+		return fmt.Errorf("forgejo: prepare %s: %w", dataDirName, err)
 	}
 	return nil
 }

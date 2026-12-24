@@ -7,8 +7,6 @@ package penpot
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"log/slog"
 	"os"
@@ -32,11 +30,6 @@ const (
 	postgresNode     = "apps-penpot-postgres"
 	valkeyNode       = "apps-penpot-valkey"
 )
-
-// envStampSuffix names the per-node record of the env bytes a container was
-// created from, beside the files themselves. See writeEnvFile for why the
-// recreate decision needs one per node rather than one per file.
-const envStampSuffix = ".env-stamp"
 
 // defaultPort is the app's own web port: the frontend's published port, and the
 // address the frontend configurator reaches the app on from the host. It matches
@@ -118,25 +111,16 @@ func writeEnvFile(node string, state *configurator.AppState, publicURL string, l
 		return configurator.NoRestart(), err
 	}
 
-	stamp := filepath.Join(dir, node+envStampSuffix)
-	sum := envDigest(env, admin)
-	if previous, err := os.ReadFile(stamp); err == nil && string(previous) == sum {
-		return configurator.NoRestart(), nil
-	}
-	if _, err := managedfile.Write(stamp, []byte(sum), managedfile.ModeHostOnly); err != nil {
+	changed, err := configurator.UpdateEnvStamp(dir, node, configurator.EnvDigest(env, admin))
+	if err != nil {
 		return configurator.NoRestart(), fmt.Errorf("writing penpot env stamp: %w", err)
+	}
+	if !changed {
+		return configurator.NoRestart(), nil
 	}
 
 	logger.Info("wrote Penpot env files", "path", path, "node", node, "sso", state.OIDC != nil)
 	return configurator.MustRestart("Penpot env file rewritten"), nil
-}
-
-// envDigest fingerprints the bytes one node stamps when it creates its container
-// from them. Both files are in it: a node's container reads both, so a change to
-// either is a change to that container's inputs.
-func envDigest(env, admin string) string {
-	sum := sha256.Sum256(append([]byte(env), append([]byte{0}, admin...)...))
-	return hex.EncodeToString(sum[:]) + "\n"
 }
 
 // writeRendered writes one generated dotenv file, reporting whether the bytes

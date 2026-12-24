@@ -107,6 +107,18 @@ func readFile(t *testing.T, path string) string {
 	return string(raw)
 }
 
+func envValues(t *testing.T, state *configurator.AppState) map[string]string {
+	t.Helper()
+	content := []byte(readFile(t, envPath(state)))
+	out := map[string]string{}
+	for _, key := range []string{"REQUIRE_AUTH", "PODLY_ADMIN_USERNAME", "PODLY_ADMIN_PASSWORD", "PODLY_SECRET_KEY"} {
+		if value := configurator.ReadEnvValue(content, key); value != "" {
+			out[key] = value
+		}
+	}
+	return out
+}
+
 // TestPreStartWritesTheEnvFileTheContainerBootsFrom pins the four values the
 // app needs and the recreate that makes them take effect.
 func TestPreStartWritesTheEnvFileTheContainerBootsFrom(t *testing.T) {
@@ -119,7 +131,7 @@ func TestPreStartWritesTheEnvFileTheContainerBootsFrom(t *testing.T) {
 	require.True(t, result.RestartNeeded, "a first write must recreate: the values are read at container create")
 	require.NotEmpty(t, result.Reason)
 
-	values := readEnvFile(envPath(state))
+	values := envValues(t, state)
 	assert.Equal(t, "true", values["REQUIRE_AUTH"])
 	assert.Equal(t, serviceUser, values["PODLY_ADMIN_USERNAME"])
 	assert.Equal(t, "service-password", values["PODLY_ADMIN_PASSWORD"])
@@ -140,7 +152,7 @@ func TestPreStartIsAReadOnlyDiffOnceStable(t *testing.T) {
 	_, err := cfg.PreStart(context.Background(), state)
 	require.NoError(t, err)
 	first := readFile(t, envPath(state))
-	key := readEnvFile(envPath(state))["PODLY_SECRET_KEY"]
+	key := envValues(t, state)["PODLY_SECRET_KEY"]
 
 	for i := 0; i < 3; i++ {
 		result, err := cfg.PreStart(context.Background(), state)
@@ -149,7 +161,7 @@ func TestPreStartIsAReadOnlyDiffOnceStable(t *testing.T) {
 	}
 
 	assert.Equal(t, first, readFile(t, envPath(state)))
-	assert.Equal(t, key, readEnvFile(envPath(state))["PODLY_SECRET_KEY"],
+	assert.Equal(t, key, envValues(t, state)["PODLY_SECRET_KEY"],
 		"a resync that rotated the signing key would log every user out every minute")
 }
 
@@ -169,7 +181,7 @@ func TestPreStartWithoutASecretStoreStaysDeterministic(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, second.RestartNeeded)
 
-	values := readEnvFile(envPath(state))
+	values := envValues(t, state)
 	_, hasPassword := values["PODLY_ADMIN_PASSWORD"]
 	assert.False(t, hasPassword, "there is no password to write; an empty one fails the app's own bootstrap anyway")
 	assert.Equal(t, "true", values["REQUIRE_AUTH"], "auth is never written off")
@@ -188,11 +200,11 @@ func TestRevokeSessionsRotatesOnlyTheSigningKey(t *testing.T) {
 
 	_, err := cfg.PreStart(context.Background(), state)
 	require.NoError(t, err)
-	before := readEnvFile(envPath(state))
+	before := envValues(t, state)
 
 	require.NoError(t, cfg.RevokeSessions(context.Background(), state))
 
-	after := readEnvFile(envPath(state))
+	after := envValues(t, state)
 	assert.NotEqual(t, before["PODLY_SECRET_KEY"], after["PODLY_SECRET_KEY"],
 		"the sessions signed under the old key are still valid if the key did not change")
 	assert.Equal(t, before["PODLY_ADMIN_PASSWORD"], after["PODLY_ADMIN_PASSWORD"])

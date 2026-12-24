@@ -183,7 +183,7 @@ func TestKeylessInferenceStillWritesAKey(t *testing.T) {
 	require.NoError(t, err)
 	content := readEnvFile(t, state)
 
-	require.Equal(t, noCredentialKey, mustEnv(t, content, envLLMAPIKey))
+	require.Equal(t, configurator.NoCredentialKey, mustEnv(t, content, envLLMAPIKey))
 	_, hasModel := envValue(t, content, envLLMModel)
 	require.False(t, hasModel, "an endpoint with no default model must not be given one")
 }
@@ -398,7 +398,7 @@ func TestAnEmbeddingsLineIsNeverEmpty(t *testing.T) {
 	require.NoError(t, err)
 	content := readEnvFile(t, state)
 
-	require.Equal(t, noCredentialKey, mustEnv(t, content, envEmbeddingsAPIKey))
+	require.Equal(t, configurator.NoCredentialKey, mustEnv(t, content, envEmbeddingsAPIKey))
 	_, hasModel := envValue(t, content, envEmbeddingsModel)
 	require.False(t, hasModel, "an endpoint with no default model must not be given one")
 }

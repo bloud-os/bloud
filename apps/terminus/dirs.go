@@ -4,7 +4,6 @@ package terminus
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 
 	"github.com/bloud-os/bloud/pkg/configurator"
@@ -31,13 +30,8 @@ var writableDirs = []string{"uploads", "fonts", "log", "tmp"}
 func ensureWritableDirs(state *configurator.AppState) error {
 	for _, name := range writableDirs {
 		dir := filepath.Join(state.DataPath, name)
-		if err := os.MkdirAll(dir, writableDirMode); err != nil {
-			return fmt.Errorf("terminus: create %s: %w", name, err)
-		}
-		// MkdirAll leaves an existing directory's mode alone, so the chmod is a
-		// separate call and not a detail of creation.
-		if err := managedfile.EnsureWritable(dir, writableDirMode); err != nil {
-			return fmt.Errorf("terminus: open %s to the container user: %w", name, err)
+		if err := managedfile.EnsureWritableDir(dir, writableDirMode); err != nil {
+			return fmt.Errorf("terminus: prepare %s: %w", name, err)
 		}
 	}
 	return nil

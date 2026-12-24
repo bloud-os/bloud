@@ -11,7 +11,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 
 	"github.com/bloud-os/bloud/pkg/bindings"
@@ -157,16 +156,6 @@ func (c *Configurator) configPath(state *configurator.AppState) string {
 // flag recreates the container: directory creation alone must never report a
 // change.
 func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState) (configurator.PreStartResult, error) {
-	dirs := []string{
-		filepath.Join(state.DataPath, "config"),
-		filepath.Join(state.BloudDataPath, "downloads"),
-	}
-	for _, dir := range dirs {
-		if err := os.MkdirAll(dir, 0755); err != nil {
-			return configurator.NoRestart(), fmt.Errorf("failed to create directory %s: %w", dir, err)
-		}
-	}
-
 	// The container runs as LSIO's `abc` (PUID=1000), which under rootless
 	// podman maps to a host subuid the host agent is neither owner nor group
 	// member of, while the container's init only chowns its own /config. Two
@@ -180,13 +169,13 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 	//   - The shared downloads dir, which Prowlarr itself never mounts but the
 	//     PVRs do: whoever mounts it last owns its mode, and the container that
 	//     ends up running the import has to be able to write it.
-	configDir := filepath.Join(state.DataPath, "config")
-	if err := managedfile.EnsureWritable(configDir, 0o777); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("making the config directory writable: %w", err)
-	}
-	downloadsDir := filepath.Join(state.BloudDataPath, "downloads")
-	if err := managedfile.EnsureWritable(downloadsDir, 0o777); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("making the downloads directory writable: %w", err)
+	for _, dir := range []struct{ path, what string }{
+		{filepath.Join(state.DataPath, "config"), "config directory"},
+		{filepath.Join(state.BloudDataPath, "downloads"), "downloads directory"},
+	} {
+		if err := managedfile.EnsureWritableDir(dir.path, 0o777); err != nil {
+			return configurator.NoRestart(), fmt.Errorf("making the %s writable: %w", dir.what, err)
+		}
 	}
 
 	changed, err := servarr.EnsureExternalAuth(c.configPath(state))

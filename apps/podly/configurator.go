@@ -124,13 +124,10 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 		return configurator.NoRestart(), fmt.Errorf("%s: no app state", appName)
 	}
 
-	dir := filepath.Join(state.DataPath, configDir)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("%s: create config dir: %w", appName, err)
-	}
-	path := filepath.Join(dir, envFileName)
+	path := filepath.Join(state.DataPath, configDir, envFileName)
 
-	signingKey := readEnvFile(path)["PODLY_SECRET_KEY"]
+	existing, _ := os.ReadFile(path)
+	signingKey := configurator.ReadEnvValue(existing, "PODLY_SECRET_KEY")
 	if signingKey == "" {
 		minted, err := configurator.RandomToken(signingKeyBytes)
 		if err != nil {
@@ -298,7 +295,7 @@ func (c *Configurator) reconcileTranscription(ctx context.Context, state *config
 	desired := whisperSection{
 		WhisperType: "remote",
 		BaseURL:     binding.Endpoint,
-		APIKey:      orPlaceholder(binding.APIKey.String()),
+		APIKey:      configurator.OrPlaceholder(binding.APIKey.String()),
 		Model:       binding.Model,
 	}
 	if transcriptionApplied(state, desired) {
@@ -465,29 +462,6 @@ func renderEnvFile(servicePassword, signingKey string) string {
 	}
 	fmt.Fprintf(&b, "PODLY_SECRET_KEY=%s\n", signingKey)
 	return b.String()
-}
-
-// readEnvFile reads back the file PreStart wrote, so a pass can reuse the value
-// it already committed to. A file that is not there reads as empty: the first
-// pass has nothing to reuse and mints.
-func readEnvFile(path string) map[string]string {
-	out := map[string]string{}
-	raw, err := os.ReadFile(path)
-	if err != nil {
-		return out
-	}
-	for _, line := range strings.Split(string(raw), "\n") {
-		line = strings.TrimSpace(line)
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
-		}
-		key, value, ok := strings.Cut(line, "=")
-		if !ok {
-			continue
-		}
-		out[strings.TrimSpace(key)] = strings.TrimSpace(value)
-	}
-	return out
 }
 
 // passwordApplied reports whether the app was already given this exact password.

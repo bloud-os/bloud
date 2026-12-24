@@ -18,7 +18,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"time"
 
@@ -89,15 +88,8 @@ func NewConfigurator(port int, deps configurator.Deps) *mcpwrapper.Wrapper {
 		},
 		Prepare: func(state *configurator.AppState) error {
 			dir := filepath.Join(state.DataPath, configDir)
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				return fmt.Errorf("creating the %s config directory: %w", appName, err)
-			}
-			// Only the mounted half needs the wide mode, and the call is idempotent,
-			// so it runs on every pass rather than only on the first. EnsureWritable
-			// rather than os.Chmod: the container recreates this directory as its own
-			// uid, and a chmod there is refused forever.
-			if err := managedfile.EnsureWritable(dir, configDirPerm); err != nil {
-				return fmt.Errorf("opening the %s config directory to the container's uid: %w", appName, err)
+			if err := managedfile.EnsureWritableDir(dir, configDirPerm); err != nil {
+				return fmt.Errorf("preparing the %s config directory: %w", appName, err)
 			}
 			return nil
 		},

@@ -28,7 +28,6 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -153,9 +152,6 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 	}
 
 	envPath := filepath.Join(state.DataPath, configDir, envFileName)
-	if err := os.MkdirAll(filepath.Dir(envPath), 0o755); err != nil {
-		return configurator.NoRestart(), fmt.Errorf("creating the %s config directory: %w", appName, err)
-	}
 	// ModeHostOnly, not ModeSharedConfig: this file holds two live credentials and
 	// nothing outside this host reads it. The runtime reads it at create time and
 	// passes the values into the container's environment, so the file is never
@@ -258,7 +254,7 @@ func renderEnvFile(
 	if hasInference {
 		b.WriteString(envLLMProvider + "=" + llmProviderOpenAI + "\n")
 		b.WriteString(envLLMBaseURL + "=" + inference.Endpoint + "\n")
-		b.WriteString(envLLMAPIKey + "=" + orPlaceholder(inference.APIKey.String()) + "\n")
+		b.WriteString(envLLMAPIKey + "=" + configurator.OrPlaceholder(inference.APIKey.String()) + "\n")
 		if model := strings.TrimSpace(inference.DefaultModel); model != "" {
 			b.WriteString(envLLMModel + "=" + model + "\n")
 		}
@@ -278,30 +274,10 @@ func renderEmbeddings(b *strings.Builder, embeds bindings.EmbeddingsBinding, has
 	}
 	b.WriteString(envEmbeddingsProvider + "=" + llmProviderOpenAI + "\n")
 	b.WriteString(envEmbeddingsBaseURL + "=" + embeds.Endpoint + "\n")
-	b.WriteString(envEmbeddingsAPIKey + "=" + orPlaceholder(embeds.APIKey.String()) + "\n")
+	b.WriteString(envEmbeddingsAPIKey + "=" + configurator.OrPlaceholder(embeds.APIKey.String()) + "\n")
 	if model := strings.TrimSpace(embeds.Model); model != "" {
 		b.WriteString(envEmbeddingsModel + "=" + model + "\n")
 	}
-}
-
-// noCredentialKey is what the LLM key line carries when the instance's endpoint
-// needs no credential.
-//
-// The image builds an OpenAI SDK client, and that client refuses to construct at
-// all when no key was given. An empty string is not a way out either: the app
-// collapses one to "no key" on the way through. A keyless upstream therefore
-// needs a non-empty value that is obviously not a secret, and the endpoint
-// ignores it. apps/podly hit the same wall from the other direction and settled
-// on the same answer for the same reason.
-const noCredentialKey = "placeholder"
-
-// orPlaceholder keeps the credential field non-empty without inventing a secret:
-// the value says what it is.
-func orPlaceholder(key string) string {
-	if strings.TrimSpace(key) == "" {
-		return noCredentialKey
-	}
-	return key
 }
 
 // pickEmbeddings returns the instance's embedding endpoint, if one is declared.
