@@ -8,7 +8,6 @@
 	import NextAppSheet from '$lib/next/NextAppSheet.svelte';
 	import { appSheet } from '$lib/next/appSheet.svelte';
 	import Toasts from './Toasts.svelte';
-	import NextSearch from '$lib/next/NextSearch.svelte';
 	import { isAdmin, select } from '$lib/store';
 	import { theme } from '$lib/theme.svelte';
 	import { themeLabel } from '$lib/theme';
@@ -126,8 +125,6 @@
 		</nav>
 
 		<div class="top-actions">
-			<NextSearch />
-
 			<button
 				type="button"
 				class="iconbtn"

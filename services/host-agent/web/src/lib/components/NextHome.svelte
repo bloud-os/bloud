@@ -6,6 +6,7 @@
 	import NextHomeActivity from './NextHomeActivity.svelte';
 	import NextHomeLauncher from './NextHomeLauncher.svelte';
 	import NextHomeServerCard from './NextHomeServerCard.svelte';
+	import NextSearch from '$lib/next/NextSearch.svelte';
 	import StatusDot from '$lib/next/StatusDot.svelte';
 	import {
 		gridApps,
@@ -97,6 +98,10 @@
 		</a>
 	</header>
 
+	<div class="home-hero">
+		<NextSearch variant="hero" />
+	</div>
+
 	{#each attention as app (app.catalog_id)}
 		<div class="attention">
 			<Icon name="warning" size={16} />
@@ -173,6 +178,11 @@
 		border: 1px solid var(--color-border);
 		border-radius: 24px;
 		box-shadow: var(--shadow-sm), var(--shadow-md);
+	}
+
+	.home-hero {
+		max-width: 760px;
+		margin: 0 auto 24px;
 	}
 
 	.home-head {
@@ -421,6 +431,10 @@
 	@media (max-width: 900px) {
 		.home {
 			padding: 16px 14px;
+		}
+
+		.home-hero {
+			margin-bottom: 18px;
 		}
 
 		.home-head h1 {
