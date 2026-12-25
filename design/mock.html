@@ -1457,25 +1457,30 @@ const iconPlug = '<svg class="ic" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8
 
 const appById = id => APPS.find(a => a.id === id);
 const INTEGRATIONS = {
-  jellyfin: {usedBy:['seerr','navidrome','navidrome-mcp','arr-mcp']},
-  navidrome: {usedBy:['navidrome-mcp'], worksWith:['jellyfin']},
-  'navidrome-mcp': {worksWith:['navidrome','jellyfin']},
-  'arr-mcp': {worksWith:['jellyfin','sonarr','radarr','lidarr','seerr']},
-  sonarr: {usedBy:['prowlarr','seerr','arr-mcp','radicale']},
-  radarr: {usedBy:['prowlarr','seerr','arr-mcp','radicale']},
-  lidarr: {usedBy:['prowlarr','seerr','arr-mcp','radicale']},
-  prowlarr: {worksWith:['sonarr','radarr','lidarr','seerr']},
-  seerr: {usedBy:['arr-mcp'], worksWith:['jellyfin','sonarr','radarr','prowlarr']},
-  hermes: {usedBy:['hermes-webui']},
+  jellyfin: {usedBy:['arr-mcp','seerr']},
+  navidrome: {usedBy:['navidrome-mcp']},
+  'navidrome-mcp': {usedBy:['hermes'], worksWith:['navidrome']},
+  'arr-mcp': {usedBy:['hermes'], worksWith:['jellyfin','lidarr','prowlarr','radarr','seerr','sonarr']},
+  sonarr: {usedBy:['arr-mcp','prowlarr','radicale','seerr'], worksWith:['qbittorrent']},
+  radarr: {usedBy:['arr-mcp','prowlarr','radicale','seerr'], worksWith:['qbittorrent']},
+  lidarr: {usedBy:['arr-mcp','prowlarr','radicale'], worksWith:['qbittorrent']},
+  qbittorrent: {usedBy:['lidarr','radarr','sonarr']},
+  prowlarr: {usedBy:['arr-mcp'], worksWith:['lidarr','radarr','sonarr']},
+  seerr: {usedBy:['arr-mcp'], worksWith:['jellyfin','radarr','sonarr']},
+  hermes: {usedBy:['hermes-webui'], worksWith:['affine-mcp','arr-mcp','dav-mcp','ha-mcp','hindsight','immich-mcp','navidrome-mcp','penpot','tuwunel']},
   'hermes-webui': {worksWith:['hermes']},
   immich: {usedBy:['immich-mcp']},
-  'immich-mcp': {worksWith:['immich']},
-  affine: {usedBy:['affine-mcp']},
-  'affine-mcp': {worksWith:['affine']},
+  'immich-mcp': {usedBy:['hermes'], worksWith:['immich']},
+  affine: {usedBy:['affine-mcp'], worksWith:['radicale']},
+  'affine-mcp': {usedBy:['hermes'], worksWith:['affine']},
   homeassistant: {usedBy:['ha-mcp']},
-  'ha-mcp': {worksWith:['homeassistant']},
-  radicale: {usedBy:['dav-mcp'], worksWith:['sonarr','radarr','lidarr']},
-  'dav-mcp': {worksWith:['radicale']}
+  'ha-mcp': {usedBy:['hermes'], worksWith:['homeassistant']},
+  radicale: {usedBy:['affine','dav-mcp'], worksWith:['lidarr','radarr','sonarr']},
+  'dav-mcp': {usedBy:['hermes'], worksWith:['radicale']},
+  tuwunel: {usedBy:['cinny','hermes']},
+  cinny: {worksWith:['tuwunel']},
+  hindsight: {usedBy:['hermes']},
+  penpot: {usedBy:['hermes']}
 };
 const routeFor = a => a.route || (a.id === 'homeassistant' ? 'homeassistant.localhost:8080' : a.id + '.localhost:8080');
 function setupFor(a){
