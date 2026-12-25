@@ -3,13 +3,19 @@
 	import '../app.css';
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
+	import { replaceState } from '$app/navigation';
 	import { page } from '$app/state';
+	import { resolve } from '$app/paths';
+	import type { RouteId } from '$app/types';
 	import Icon from '$lib/components/Icon.svelte';
+	import NextShell from '$lib/components/NextShell.svelte';
 	import LoadingShell from '$lib/components/LoadingShell.svelte';
 	import SetupWizard from '$lib/components/SetupWizard.svelte';
 	import Sidebar from '$lib/components/Sidebar.svelte';
 	import Toasts from '$lib/components/Toasts.svelte';
 	import { applyTheme, theme, watchSystemTheme } from '$lib/theme.svelte';
+	import { applyUiMode, uiMode } from '$lib/uiMode.svelte';
+	import { extractUiModeFlag } from '$lib/uiMode';
 	import { select, useDashboard } from '$lib/store';
 
 	let { children }: { children: Snippet } = $props();
@@ -66,12 +72,28 @@
 	// when it lives.
 	useDashboard();
 
+	// A flag on a client-side navigation is handled here; the first load is
+	// already resolved and stripped by the inline script in app.html.
+	$effect(() => {
+		const url = page.url;
+		const result = extractUiModeFlag({
+			pathname: url.pathname,
+			search: url.search,
+			hash: url.hash
+		});
+		if (!result.flag) return;
+		uiMode.choose(result.flag);
+		const target = resolve(result.url as RouteId);
+		replaceState(target, page.state);
+	});
+
 	onMount(() => {
 		// The inline script in app.html already put the palette on the document.
 		// This says it again, so a page that got here without that script (a strict
 		// content policy, a cached document) still lands on the right theme, and it
 		// starts the listener that follows the operating system.
 		applyTheme(theme.resolved);
+		applyUiMode(uiMode.current);
 		const stopWatchingSystem = watchSystemTheme();
 		return stopWatchingSystem;
 	});
@@ -92,6 +114,10 @@
 	{/if}
 {:else if session.current.setupRequired}
 	<SetupWizard />
+{:else if uiMode.current === 'next'}
+	<NextShell>
+		{@render children()}
+	</NextShell>
 {:else}
 	<div class="app">
 		<!-- First in the tab order, ahead of the sidebar, because every route
