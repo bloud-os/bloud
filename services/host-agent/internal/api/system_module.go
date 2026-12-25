@@ -15,6 +15,7 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/bloud-os/bloud/services/host-agent/internal/system"
 	"github.com/go-chi/chi/v5"
+	"github.com/shirou/gopsutil/v3/host"
 )
 
 // SystemModule encapsulates system-level operations: health check, system
@@ -146,7 +147,8 @@ func (m *systemModule) SystemStatusHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "failed to get system stats")
 			return
 		}
-		respondJSON(w, http.StatusOK, stats)
+		uptime, _ := host.Uptime()
+		respondJSON(w, http.StatusOK, systemStatusResponse{Stats: *stats, Uptime: uptime})
 	}
 }
 
