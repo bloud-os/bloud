@@ -490,6 +490,7 @@ func (m *routerModules) registerRoutes(r chi.Router) {
 		// Admin-only routes
 		admin := auth.With(adminMiddlewareFn)
 		admin.Post("/apps/refresh-catalog", m.apps.RefreshCatalogHandler())
+		admin.Get("/apps/{name}/logs", m.mcp.AppLogsHandler())
 		admin.Get("/system/rebuild/stream", rebuildStreamHandler())
 		NewSettingsRouter(m.settings, admin)
 		RegisterAIRoutes(m.ai, admin)
