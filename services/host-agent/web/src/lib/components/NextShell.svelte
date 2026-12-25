@@ -44,9 +44,16 @@
 
 	const navItems = $derived(admin.current ? allNavItems : allNavItems.filter((item) => !item.adminOnly));
 
+	// Advanced, Terminal, and Logs sit under Settings in the reference navigation.
+	const SETTINGS_SECTION = new Set(['/advanced', '/terminal', '/logs']);
+
 	function isActive(href: RouteId): boolean {
 		if (href === '/settings') {
-			return currentPath === '/settings' || currentPath.startsWith('/settings/');
+			return (
+				currentPath === '/settings' ||
+				currentPath.startsWith('/settings/') ||
+				SETTINGS_SECTION.has(currentPath)
+			);
 		}
 		return currentPath === href;
 	}
@@ -161,11 +168,19 @@
 							</a>
 							<a
 								class="um-item"
-								href={resolve('/developer')}
+								href={resolve('/advanced')}
 								role="menuitem"
 								onclick={() => (menuOpen = false)}
 							>
 								<Icon name="terminal" size={16} />Advanced
+							</a>
+							<a
+								class="um-item"
+								href={resolve('/logs')}
+								role="menuitem"
+								onclick={() => (menuOpen = false)}
+							>
+								<Icon name="logs" size={16} />Logs
 							</a>
 						{/if}
 						<button
