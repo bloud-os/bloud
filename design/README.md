@@ -22,10 +22,29 @@ What it carries:
   a toggle.
 - A dense inline-prompt terminal and a raw, searchable log viewer.
 
+`screenshots/` holds one picture of every mock screen at every breakpoint. Each
+file name states the screen and the width, for example `home-390.png` is Home on
+a phone. Use them for a visual review without a browser.
+
 `shot.mjs` captures one file at one size and optional hash:
 
 ```bash
 node design/shot.mjs "$PWD/design/bloud-redesign.html" /tmp/home.png 1440 900 home
+```
+
+To refresh the whole set:
+
+```bash
+for spec in "home:home" "catalog:catalog" "app-jellyfin:app/jellyfin" "chat:chat" \
+  "settings:settings" "settings-users:settings/users" "settings-ai:settings/ai" \
+  "advanced:advanced" "terminal-immich:terminal/immich" "logs:logs" "signin:signin"; do
+  name=${spec%%:*}; hash=${spec#*:}
+  for dims in "390:844" "768:1024" "1024:768" "1440:900"; do
+    w=${dims%%:*}; h=${dims#*:}
+    node design/shot.mjs "$PWD/design/bloud-redesign.html" \
+      "design/screenshots/${name}-${w}.png" "$w" "$h" "$hash"
+  done
+done
 ```
 
 The reference is a static mock. It does not build, and no test reads it.
