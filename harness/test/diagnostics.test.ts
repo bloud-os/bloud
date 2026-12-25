@@ -39,6 +39,25 @@ describe('isAuthRoundTripNoise', () => {
       }),
     ).toBe(false);
   });
+
+  it('reports the same cold-load path on an app origin', () => {
+    for (const path of [
+      '/api/apps',
+      '/api/external-apps',
+      '/api/settings/public-url',
+      '/api/system/storage',
+      '/api/system/status',
+    ]) {
+      expect(
+        isAuthRoundTripNoise({
+          kind: 'http',
+          url: `http://jellyfin.localhost:8080${path}`,
+          detail: '401 on GET',
+        }),
+        path,
+      ).toBe(false);
+    }
+  });
 });
 
 describe('missingIconApp', () => {

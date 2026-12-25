@@ -11,7 +11,7 @@
 
 export const name = 'dashboard';
 export const description = 'the home screen and the catalog, compared with what the API reports as installed';
-export const options = { target: 'bloud', timeoutMs: 4 * 60_000 };
+export const options = { target: 'bloud', look: 'classic', timeoutMs: 4 * 60_000 };
 
 export default async function ({ page, api, check, note, shot, newPage, harness }) {
   const apps = await check.must('the API reports what is installed', () => api.listInstalledApps());

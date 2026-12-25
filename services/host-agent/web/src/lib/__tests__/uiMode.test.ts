@@ -158,6 +158,15 @@ describe('screenUiMode', () => {
 	});
 });
 
+describe('the classic sidebar look switch', () => {
+	const sidebar = readFileSync(join(SRC, 'lib/components/Sidebar.svelte'), 'utf8');
+
+	it('hides the switch on a screen that cannot render the next look', () => {
+		expect(sidebar).toContain("screenUiMode(screenKey, 'next') === 'next'");
+		expect(sidebar).toMatch(/\{#if nextCapable\}[\s\S]*?ui-mode-btn[\s\S]*?\{\/if\}/);
+	});
+});
+
 describe('the pre-paint script in app.html', () => {
 	const html = readFileSync(join(SRC, 'app.html'), 'utf8');
 	const scripts = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);

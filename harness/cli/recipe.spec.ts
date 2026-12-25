@@ -159,13 +159,16 @@ async function runCheck(session: HarnessSession): Promise<void> {
 
   const openTarget = process.env.BLOUD_HARNESS_TARGET ?? resolved.options.target ?? 'bloud';
   const targetGiven = process.env.BLOUD_HARNESS_TARGET !== undefined;
+  const fromEnv = process.env.BLOUD_HARNESS_LOOK;
+  const look = fromEnv === 'classic' || fromEnv === 'next' ? undefined : resolved.options.look;
   if (session.signedIn && resolved.options.signedIn !== false) await session.signIn();
-  if (resolved.options.open !== false) await session.open(openTarget);
+  if (resolved.options.open !== false) await session.open(openTarget, look);
 
   const check = await runCheckFile(file, {
     session,
     target: openTarget,
     targetGiven,
+    look,
     args: JSON.parse(process.env.BLOUD_HARNESS_ARGS ?? '[]'),
     harness,
     onEvent: (line) => console.log(`  note    ${line}`),

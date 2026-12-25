@@ -7,7 +7,7 @@
 	import { gridApps, isAdmin, select } from '$lib/store';
 	import { AppStatus } from '$lib/types';
 	import { uiMode } from '$lib/uiMode.svelte';
-	import { uiModeToggleLabel } from '$lib/uiMode';
+	import { screenUiMode, uiModeToggleLabel } from '$lib/uiMode';
 	import { resolve } from '$app/paths';
 	import type { RouteId } from '$app/types';
 
@@ -48,6 +48,8 @@
 	});
 
 	let currentPath = $derived(page.url.pathname);
+	const screenKey = $derived(currentPath.split('/')[1] || 'home');
+	const nextCapable = $derived(screenUiMode(screenKey, 'next') === 'next');
 	// `/catalog` is the dashboard with the catalog modal over it, so Home stays
 	// the active destination while it is open.
 	let activePath = $derived(currentPath === '/catalog' ? '/' : currentPath);
@@ -143,15 +145,17 @@
 			</span>
 		{/if}
 		<div class="footer-actions">
-			<button
-				type="button"
-				class="ui-mode-btn"
-				title={uiModeToggleLabel(uiMode.current)}
-				aria-label={uiModeToggleLabel(uiMode.current)}
-				onclick={() => uiMode.toggle()}
-			>
-				<Icon name="grid" size={16} />
-			</button>
+			{#if nextCapable}
+				<button
+					type="button"
+					class="ui-mode-btn"
+					title={uiModeToggleLabel(uiMode.current)}
+					aria-label={uiModeToggleLabel(uiMode.current)}
+					onclick={() => uiMode.toggle()}
+				>
+					<Icon name="grid" size={16} />
+				</button>
+			{/if}
 			<ThemeToggle {collapsed} />
 			<form action="/auth/logout" method="POST" class="logout-form" data-sveltekit-reload>
 				<button

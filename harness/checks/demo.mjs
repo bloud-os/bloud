@@ -15,7 +15,7 @@ import { createRecorder } from '../demo/recorder.mjs';
 
 export const name = 'demo';
 export const description = 'record the integration demo into an MP4 and a GIF';
-export const options = { target: 'bloud', open: false, signedIn: false, timeoutMs: 30 * 60_000 };
+export const options = { target: 'bloud', look: 'classic', open: false, signedIn: false, timeoutMs: 30 * 60_000 };
 
 const HA_APP = 'homeassistant';
 const HA_NAME = 'Home Assistant';
@@ -176,7 +176,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
   await recorder.start();
   try {
     // Scene 1: an anonymous visitor reaches the sign-in page.
-    await page.goto('/');
+    await page.goto('/?ui=classic');
     const prompt = new harness.LoginPage(page);
     await prompt.usernameField.waitFor({ state: 'visible', timeout: 60_000 });
     await recorder.sync(page);

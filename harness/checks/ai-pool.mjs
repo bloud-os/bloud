@@ -14,7 +14,7 @@
 export const name = 'ai endpoint pool';
 export const description =
   'add an endpoint, point a capability at it, remove it, and prove the row follows';
-export const options = { open: false, timeoutMs: 5 * 60_000 };
+export const options = { look: 'classic', open: false, timeoutMs: 5 * 60_000 };
 
 /** Loopback port 1 answers nothing, so discovery fails the same way every run. */
 const UNREACHABLE = 'http://127.0.0.1:1/v1';

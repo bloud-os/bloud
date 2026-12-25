@@ -19,7 +19,7 @@
 export const name = 'ux review';
 export const description =
   'screenshot each Bloud screen, or the ones you name, and report what each one recorded';
-export const options = { target: 'bloud', timeoutMs: 8 * 60_000, open: false };
+export const options = { target: 'bloud', look: 'classic', timeoutMs: 8 * 60_000, open: false };
 
 /** The screens a pass covers when the caller names none. */
 const SCREENS = ['dashboard', 'catalog', 'settings'];

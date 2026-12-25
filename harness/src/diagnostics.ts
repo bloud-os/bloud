@@ -2,6 +2,7 @@
 import type { Page } from '@playwright/test';
 import http from 'node:http';
 import https from 'node:https';
+import { BLOUD_URL } from './config';
 
 /**
  * One thing that went wrong while a page was loading.
@@ -226,6 +227,16 @@ export function probeWebSocketUpgrade(
  */
 const COLD_LOAD_PATHS = /\/api\/(?:apps|external-apps|settings\/public-url|system\/storage|system\/status)$/;
 
+/** True for a URL on the Bloud dashboard origin, where the cold-load reads run. */
+function isBloudOrigin(url: string | undefined): boolean {
+  if (!url) return false;
+  try {
+    return new URL(url).origin === new URL(BLOUD_URL).origin;
+  } catch {
+    return false;
+  }
+}
+
 /**
  * True for the 401 or 403 a page records while a sign-in round trip is in flight.
  *
@@ -240,7 +251,7 @@ export function isAuthRoundTripNoise(problem: Problem): boolean {
     /\b40[13]\b/.test(problem.detail) || /status of a 40[13]/.test(problem.detail);
   if (!isAuthFailure) return false;
   if (/auth|session/i.test(`${problem.url ?? ''} ${problem.detail}`)) return true;
-  return COLD_LOAD_PATHS.test(problem.url ?? '');
+  return isBloudOrigin(problem.url) && COLD_LOAD_PATHS.test(problem.url ?? '');
 }
 
 /**

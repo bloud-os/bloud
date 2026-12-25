@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { test, expect, clearLaunchers, type Page } from '../lib/fixtures';
-import { addLauncher, homeTile, listLaunchers } from '@bloud/browser-harness';
+import { addLauncher, ensureSignedIn, homeTile, listLaunchers } from '@bloud/browser-harness';
 
 /**
  * Where a tile ends up when it is dropped, and whether that survives a reload.
@@ -208,5 +208,25 @@ test.describe('home layout', () => {
       .toBeLessThan(2);
     const afterConflict = await homeLayout(page);
     expect(afterConflict.find((row) => row.id === byName.get('Snap A'))?.x).toBe(0);
+  });
+});
+
+test.describe('look selection', () => {
+  test('a fresh context lands on the next look, and ?ui=classic reaches the classic shell', async ({
+    browser,
+  }) => {
+    const context = await browser.newContext();
+    try {
+      const page = await context.newPage();
+      await ensureSignedIn(page);
+      await expect(page.locator('.next-shell .navpill')).toBeVisible({ timeout: 30_000 });
+      expect(await page.evaluate(() => localStorage.getItem('bloud-ui-mode'))).toBeNull();
+
+      await page.goto('/?ui=classic');
+      await expect(page.locator('.app .sidebar')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('.next-shell')).toHaveCount(0);
+    } finally {
+      await context.close();
+    }
   });
 });

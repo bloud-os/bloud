@@ -13,7 +13,7 @@
 export const name = 'catalog-detail';
 export const description =
   'the catalog detail view, the uninstall confirmation, and the keyboard path between them';
-export const options = { target: 'catalog', timeoutMs: 5 * 60_000 };
+export const options = { target: 'catalog', look: 'classic', timeoutMs: 5 * 60_000 };
 
 export default async function ({ check, open, shot, note, page }) {
   await check.must('the catalog opens', () => open('catalog'));

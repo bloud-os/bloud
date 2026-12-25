@@ -15,7 +15,7 @@ import { isAuthRoundTripNoise, visibleText } from './diagnostics';
 import { BloudPage } from './page-objects/bloud';
 import { SettingsPage } from './page-objects/settings';
 import { appOrigin } from './origin';
-import type { ForkOptions, HarnessSession, ScreenshotOptions } from './session';
+import type { ForkOptions, HarnessSession, Look, ScreenshotOptions } from './session';
 import { waitFor } from './wait';
 
 /** The three outcomes one assertion can record. */
@@ -439,6 +439,8 @@ export interface CheckModuleOptions {
   timeoutMs?: number;
   /** False when the check drives its own navigation and wants no page opened first. */
   open?: boolean;
+  /** The look to request on Bloud routes, when the command line names none. */
+  look?: Look;
 }
 
 /** A check file's export, after `resolveCheck` normalizes it. */
@@ -494,6 +496,8 @@ export interface RunCheckOptions {
   target: string;
   /** True when the caller named the target rather than taking the check's default. */
   targetGiven?: boolean;
+  /** The check's look, when the command line named none. */
+  look?: Look;
   args?: string[];
   /** The library surface to hand the check as `harness`. */
   harness: HarnessLibrary;
@@ -562,11 +566,12 @@ function buildContext(check: Check, options: RunCheckOptions): CheckContext {
     target: options.target,
     targetGiven: options.targetGiven ?? true,
     args: options.args ?? [],
-    open: (target?: string) => session.open(target ?? options.target),
+    open: (target?: string) => session.open(target ?? options.target, options.look),
     shot: (name?: string, shotOptions?: ScreenshotOptions) =>
       session.screenshot(name ?? options.target, shotOptions),
     note: (message: string) => check.note(message),
     origin: (app: string) => appOrigin(app),
-    newPage: (pageOptions?: ForkOptions) => session.fork(pageOptions),
+    newPage: (pageOptions?: ForkOptions) =>
+      session.fork({ ...pageOptions, look: pageOptions?.look ?? options.look }),
   };
 }

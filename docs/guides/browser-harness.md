@@ -301,7 +301,7 @@ node harness/bin/browser.mjs run ux-review --mobile
 It asserts only that each screen rendered and recorded nothing alarming. Whether
 a screen looks right stays a human judgment.
 
-A built-in may name its own default target in `export const options`. The
+A built-in may name its own default target or look in `export const options`. The
 command line wins when the caller names one.
 
 ### Keep a breakpoint set current

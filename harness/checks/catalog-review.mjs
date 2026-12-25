@@ -14,7 +14,7 @@
 export const name = 'catalog-review';
 export const description =
   'assert the catalog dialog keeps its frame, its cards stay wide, and its footer fits';
-export const options = { target: 'catalog', timeoutMs: 8 * 60_000, open: false };
+export const options = { target: 'catalog', look: 'classic', timeoutMs: 8 * 60_000, open: false };
 
 /** The widths the catalog layout changes at. `BLOUD_SHOT_WIDTHS` replaces them. */
 const WIDTHS = [1440, 1024, 768, 390];

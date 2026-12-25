@@ -12,7 +12,7 @@
 
 export const name = 'client access';
 export const description = 'every published credential can still be revealed, through the control a person sees';
-export const options = { target: 'bloud', timeoutMs: 4 * 60_000 };
+export const options = { target: 'bloud', look: 'classic', timeoutMs: 4 * 60_000 };
 
 export default async function ({ page, api, check, note, shot, harness }) {
   const apps = await check.must('the API reports what is installed', () => api.listInstalledApps());

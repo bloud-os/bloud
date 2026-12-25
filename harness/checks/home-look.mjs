@@ -11,6 +11,7 @@
 
 export const name = 'home-look';
 export const description = 'photograph the home tiles on hover, the Add menu, and the phone layout';
+export const options = { target: 'bloud', look: 'classic' };
 
 export default async function ({ page, check, note, shot, open }) {
   await open('bloud');
