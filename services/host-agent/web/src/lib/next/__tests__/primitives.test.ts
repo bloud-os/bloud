@@ -1,0 +1,127 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+import { describe, expect, it } from 'vitest';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+
+/**
+ * Source contracts for the next-look primitives.
+ *
+ * The web unit suite runs without a DOM, so these assert the behavior written
+ * into each component: the sheet's dialog semantics and focus lifecycle, the
+ * segmented control's selection, and that every primitive draws from tokens.
+ */
+
+const SRC = new URL('../../..', import.meta.url).pathname;
+const NEXT = join(SRC, 'lib/next');
+const read = (name: string) => readFileSync(join(NEXT, name), 'utf8');
+
+const PRIMITIVES = [
+	'Panel.svelte',
+	'Chip.svelte',
+	'StatusDot.svelte',
+	'Sheet.svelte',
+	'Segmented.svelte',
+	'EmptyState.svelte'
+].sort();
+
+
+describe('shared primitives', () => {
+	it('adds the icon names the next-look screens need', () => {
+		const source = readFileSync(join(SRC, 'lib/components/Icon.svelte'), 'utf8');
+		for (const name of ['logs', 'chevron-right', 'chevron-down', 'chevron-up']) {
+			expect(source).toContain(name);
+		}
+	});
+
+	it('offers the reference button variants and block width', () => {
+		const source = readFileSync(join(SRC, 'lib/components/Button.svelte'), 'utf8');
+		for (const variant of ['primary', 'accent', 'ghost', 'soft', 'danger']) {
+			expect(source).toContain(`variant === '${variant}'`);
+		}
+		expect(source).toMatch(/block\?: boolean/);
+	});
+});
+
+describe('next-look primitives', () => {
+	it('ships the shared component set', () => {
+		expect(readdirSync(NEXT).filter((f) => f.endsWith('.svelte')).sort()).toEqual(PRIMITIVES);
+	});
+
+	it.each(PRIMITIVES)('%s reads theme tokens and has no literal colours', (file) => {
+		const source = read(file);
+		expect(source).toContain('var(--color-');
+		expect(source).not.toMatch(/#[0-9a-fA-F]{3,8}\b/);
+	});
+});
+
+describe('Sheet', () => {
+	const source = read('Sheet.svelte');
+
+	it('exposes dialog semantics and names itself from the body heading', () => {
+		expect(source).toMatch(/role="dialog"/);
+		expect(source).toMatch(/aria-modal="true"/);
+		expect(source).toMatch(/aria-labelledby=\{labelledBy\}/);
+		expect(source).toMatch(/aria-hidden=\{!open\}/);
+	});
+
+	it('closes from Escape, the close button, and the scrim', () => {
+		expect(source).toMatch(/function handleKeydown/);
+		expect(source).toContain("event.key === 'Escape'");
+		expect(source).toMatch(/addEventListener\('keydown', handleKeydown\)/);
+		expect(source).toMatch(/onclick=\{onclose\}/);
+		expect(source).toMatch(/onclick=\{\(event\) => event\.target === event\.currentTarget && onclose\(\)\}/);
+		expect(source).toMatch(/aria-label="Close"/);
+	});
+
+	it('lands focus inside on open and returns it to the trigger on close', () => {
+		expect(source).toMatch(/const trigger = document\.activeElement/);
+		expect(source).toMatch(/focusFirstControl/);
+		expect(source).toMatch(/\[data-autofocus\]/);
+		expect(source).toMatch(/trigger\.focus\(\)/);
+		expect(source).toMatch(/focusableWithin/);
+		expect(source).toMatch(/function trapTab/);
+	});
+
+	it('locks page scroll while open and releases it on close', () => {
+		expect(source).toMatch(/document\.body\.style\.overflow = 'hidden'/);
+		expect(source).toMatch(/document\.body\.style\.overflow = ''/);
+	});
+
+	it('fits a phone width without horizontal overflow', () => {
+		expect(source).toContain('width: min(500px, calc(100vw - 28px))');
+		expect(source).toMatch(/@media \(max-width: 900px\)/);
+		expect(source).toMatch(/width: 100%/);
+	});
+});
+
+describe('Segmented', () => {
+	const source = read('Segmented.svelte');
+
+	it('marks the selected option and exposes the group label', () => {
+		expect(source).toMatch(/role="group"/);
+		expect(source).toMatch(/aria-label=\{label\}/);
+		expect(source).toMatch(/aria-pressed=\{option\.value === value\}/);
+	});
+
+	it('selects an option and reports the change', () => {
+		expect(source).toMatch(/value = \$bindable/);
+		expect(source).toMatch(/function select/);
+		expect(source).toMatch(/onchange\?\.\(next\)/);
+		expect(source).toMatch(/onclick=\{\(\) => select\(option\.value\)\}/);
+	});
+
+	it('keeps a 44px tap target on phone widths', () => {
+		expect(source).toMatch(/min-height: 38px/);
+		expect(source).toMatch(/@media \(max-width: 900px\)/);
+		expect(source).toMatch(/min-height: 44px/);
+	});
+});
+
+describe('interactive primitives', () => {
+	it.each(['Chip.svelte', 'Segmented.svelte', 'Panel.svelte', 'EmptyState.svelte'])(
+		'%s stays inside a narrow viewport',
+		(file) => {
+			expect(read(file)).toMatch(/max-width|width: 100%|calc\(100vw/);
+		}
+	);
+});

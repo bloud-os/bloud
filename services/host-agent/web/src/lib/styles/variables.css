@@ -41,6 +41,8 @@
 	/* Accent colors */
 	--color-accent: #1C1917;
 	--color-accent-hover: #292524;
+	--color-accent-solid: #A94907;
+	--color-accent-softer: #FBF0E0;
 	/* The label on a filled control is a token, not `white`. A filled control
 	   flips to a light fill in the dark theme, and a hardcoded white label would
 	   then sit on white. --color-on-accent is the pair of --color-accent in both
@@ -180,6 +182,8 @@
 
 	--color-accent: #E7E5E4;
 	--color-accent-hover: #FFFFFF;
+	--color-accent-solid: #E8963F;
+	--color-accent-softer: #2B2119;
 	--color-on-accent: #1C1917;
 	--color-danger: #DC2626;
 	--color-danger-hover: #B91C1C;

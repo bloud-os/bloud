@@ -153,6 +153,7 @@ for (const { name, block } of THEMES) {
 		it.each([
 			['--color-on-accent', 'color-on-accent', 'color-accent'],
 			['--color-on-accent on hover', 'color-on-accent', 'color-accent-hover'],
+			['--color-on-accent on accent solid', 'color-on-accent', 'color-accent-solid'],
 			['--color-on-danger', 'color-on-danger', 'color-danger'],
 			['--color-on-danger on hover', 'color-on-danger', 'color-danger-hover'],
 			['--color-on-success', 'color-on-success', 'color-success']
