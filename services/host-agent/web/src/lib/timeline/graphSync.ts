@@ -19,6 +19,7 @@
  */
 
 import type { Edge, Node, XYPosition } from '@xyflow/svelte';
+import type { Identified } from '$lib/types';
 
 /** One rendering of the graph, as handed to xyflow. */
 export interface GraphSnapshot {
@@ -71,7 +72,7 @@ function sameEndpoints(edge: Edge, wanted: Edge): boolean {
 	return edge.source === wanted.source && edge.target === wanted.target && edge.label === wanted.label;
 }
 
-function indexById<T extends { id: string }>(items: T[]): Map<string, T> {
+function indexById<T extends Identified>(items: T[]): Map<string, T> {
 	return new Map(items.map((item) => [item.id, item]));
 }
 

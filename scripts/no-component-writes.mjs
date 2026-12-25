@@ -35,9 +35,9 @@ const COMMANDS = `${FRONTEND}/lib/store/commands/`;
  * surface rather than a list of words.
  */
 const WRITES = [
-  { name: 'installApp', owner: 'appClient' },
-  { name: 'uninstallApp', owner: 'appClient' },
-  { name: 'renameApp', owner: 'appClient' },
+  { name: 'postAppsNameInstall', owner: 'generated/client' },
+  { name: 'postAppsNameUninstall', owner: 'generated/client' },
+  { name: 'patchAppsNameRename', owner: 'generated/client' },
   { name: 'setPublicURL', owner: 'settingsClient' },
   { name: 'setTimezone', owner: 'settingsClient' },
   { name: 'createAIEndpoint', owner: 'settingsClient' },
@@ -49,10 +49,10 @@ const WRITES = [
   { name: 'addExternalProvider', owner: 'settingsClient' },
   { name: 'updateExternalApp', owner: 'settingsClient' },
   { name: 'removeExternalApp', owner: 'settingsClient' },
-  { name: 'createUser', owner: 'userClient' },
-  { name: 'deleteUser', owner: 'userClient' },
-  { name: 'setUserRole', owner: 'userClient' },
-  { name: 'createFirstUser', owner: 'setupClient' },
+  { name: 'postAdminUsers', owner: 'generated/client' },
+  { name: 'delAdminUsersUsername', owner: 'generated/client' },
+  { name: 'putAdminUsersUsernameRole', owner: 'generated/client' },
+  { name: 'postSetupCreateUser', owner: 'generated/client' },
   { name: 'revealClientCredential', owner: 'clientAccessClient' },
   { name: 'rotateClientCredential', owner: 'clientAccessClient' },
   { name: 'revokeClientSessions', owner: 'clientAccessClient' },

@@ -20,7 +20,7 @@
  *    nothing to show, so polling it is spending requests on nobody.
  */
 
-import { fetchDeveloperGraph } from '$lib/clients/developerClient';
+import { getSystemDeveloper } from '$lib/clients/generated/client';
 import { dispatch } from '../kernel';
 import { graphFailed, graphLoaded } from '../actions';
 import { messageOf } from '$lib/utils/error';
@@ -71,7 +71,7 @@ async function tick(): Promise<void> {
 	}
 	inflight = true;
 	try {
-		dispatch(graphLoaded(await fetchDeveloperGraph(), Date.now()));
+		dispatch(graphLoaded(await getSystemDeveloper(), Date.now()));
 	} catch (err) {
 		dispatch(graphFailed(messageOf(err, 'Failed to load developer graph')));
 	} finally {

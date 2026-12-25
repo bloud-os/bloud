@@ -16,7 +16,11 @@
 		resyncRestarts?: number;
 	}
 
-	let { data }: { data: NodeData } = $props();
+	interface Props {
+		data: NodeData;
+	}
+
+	let { data }: Props = $props();
 
 	const phase = $derived(phaseWord(data.phase, data.status));
 	const failed = $derived(isFailure(phase));

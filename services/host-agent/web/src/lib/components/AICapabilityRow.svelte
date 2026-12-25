@@ -9,21 +9,16 @@
  */
 import type { AICapability, AICapabilitySetting, AIEndpoint } from '$lib/clients/settingsClient';
 
-	let {
-		capability,
-		label,
-		description,
-		endpoints,
-		selection,
-		onchoose
-	}: {
+	interface Props {
 		capability: AICapability;
 		label: string;
 		description: string;
 		endpoints: AIEndpoint[];
 		selection: AICapabilitySetting;
 		onchoose: (capability: AICapability, endpointId: string, model: string) => void;
-	} = $props();
+	}
+
+	let { capability, label, description, endpoints, selection, onchoose }: Props = $props();
 
 	const endpointId = $derived(selection.endpointId ?? '');
 	const models = $derived(

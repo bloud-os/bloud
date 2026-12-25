@@ -14,7 +14,7 @@ import {
 	EXTERNAL_READ_STARTED,
 	EXTERNAL_RESET
 } from '../actions';
-import type { Action } from '../actions';
+import type { Action, ExternalLoadedPayload, ExternalReadFailedPayload } from '../actions';
 import type { Phase } from './phase';
 import { readPayload } from './readPayload';
 
@@ -37,7 +37,7 @@ export function external(state = initialExternal, action: Action): ExternalState
 		case EXTERNAL_READ_STARTED:
 			return { ...state, phase: 'loading', error: '' };
 		case EXTERNAL_LOADED: {
-			const { records } = readPayload<{ records: ExternalApp[]; at: number }>(action);
+			const { records } = readPayload<ExternalLoadedPayload>(action);
 			const byId: Record<string, ExternalApp> = {};
 			const order: string[] = [];
 			for (const record of records) {
@@ -47,7 +47,7 @@ export function external(state = initialExternal, action: Action): ExternalState
 			return { ...state, phase: 'ready', byId, order, error: '' };
 		}
 		case EXTERNAL_READ_FAILED: {
-			const { error } = readPayload<{ error: string }>(action);
+			const { error } = readPayload<ExternalReadFailedPayload>(action);
 			return {
 				...state,
 				phase: state.order.length > 0 ? 'stale' : 'error',

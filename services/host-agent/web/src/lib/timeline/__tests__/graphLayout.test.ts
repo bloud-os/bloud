@@ -8,7 +8,12 @@ import {
 	layoutGraph,
 	NODE_WIDTH
 } from '../graphLayout';
-import type { DeveloperGraph, GraphEdge, GraphNode } from '$lib/clients/developerClient';
+import type {
+	developerGraph as DeveloperGraph,
+	graphEdge as GraphEdge,
+	graphNode as GraphNode
+} from '$lib/clients/generated/types';
+import type { Identified } from '$lib/types';
 
 const node = (id: string, over: Partial<GraphNode> = {}): GraphNode => ({
 	id,
@@ -22,10 +27,15 @@ const conn = (id: string, over: Partial<GraphNode> = {}): GraphNode =>
 	node(id, { nodeType: 'connection', ...over });
 const edge = (source: string, target: string): GraphEdge => ({ source, target, label: `${source}->${target}` });
 
-const byId = <T extends { id: string }>(nodes: T[], id: string) => nodes.find((n) => n.id === id);
+const byId = <T extends Identified>(nodes: T[], id: string) => nodes.find((n) => n.id === id);
+
+interface BoxSize {
+	width: number;
+	height: number;
+}
 
 /** Read `width: Npx; height: Npx` off a node's inline style. */
-const boxSize = (style: unknown): { width: number; height: number } => {
+const boxSize = (style: unknown): BoxSize => {
 	const m = /width: (\d+(?:\.\d+)?)px; height: (\d+(?:\.\d+)?)px/.exec(String(style ?? ''));
 	return m ? { width: Number(m[1]), height: Number(m[2]) } : { width: 0, height: 0 };
 };

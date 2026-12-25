@@ -15,7 +15,7 @@ import { isAuthRoundTripNoise, visibleText } from './diagnostics';
 import { BloudPage } from './page-objects/bloud';
 import { SettingsPage } from './page-objects/settings';
 import { appOrigin } from './origin';
-import type { ColorScheme, HarnessSession, ScreenshotOptions } from './session';
+import type { ForkOptions, HarnessSession, ScreenshotOptions } from './session';
 import { waitFor } from './wait';
 
 /** The three outcomes one assertion can record. */
@@ -420,7 +420,7 @@ export interface CheckContext {
    * look, or a second identity, asks for a page here instead of disturbing it.
    * Pass `colorScheme` to report one scheme to that page alone.
    */
-  newPage(options?: { signedIn?: boolean; colorScheme?: ColorScheme }): Promise<HarnessSession>;
+  newPage(options?: ForkOptions): Promise<HarnessSession>;
 }
 
 /** The library surface, typed against the module that re-exports this file. */
@@ -567,6 +567,6 @@ function buildContext(check: Check, options: RunCheckOptions): CheckContext {
       session.screenshot(name ?? options.target, shotOptions),
     note: (message: string) => check.note(message),
     origin: (app: string) => appOrigin(app),
-    newPage: (pageOptions?: { signedIn?: boolean; colorScheme?: ColorScheme }) => session.fork(pageOptions),
+    newPage: (pageOptions?: ForkOptions) => session.fork(pageOptions),
   };
 }

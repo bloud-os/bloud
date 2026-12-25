@@ -13,8 +13,12 @@ import { FakeServer, jsonResponse, resetStore } from './harness';
  */
 
 
+interface Barrier {
+	wait(): Promise<void>;
+}
+
 /** Resolves only once both reads have begun. */
-function barrier(): { wait: () => Promise<void> } {
+function barrier(): Barrier {
 	let started = 0;
 	let release!: () => void;
 	const both = new Promise<void>((resolve) => {

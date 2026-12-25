@@ -9,7 +9,7 @@
 	// drawer carries its own dismissal.
 	import Icon from './Icon.svelte';
 	import Modal from './Modal.svelte';
-	import type { ChatSession } from '$lib/clients/chatClient';
+	import type { ChatSession } from '$lib/clients/generated/types';
 
 	interface Props {
 		sessions: ChatSession[];

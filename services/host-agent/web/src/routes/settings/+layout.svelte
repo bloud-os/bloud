@@ -7,7 +7,11 @@
 	import type { RouteId } from '$app/types';
 	import { isAdmin, select } from '$lib/store';
 
-	let { children }: { children: Snippet } = $props();
+	interface Props {
+		children: Snippet;
+	}
+
+	let { children }: Props = $props();
 
 	const admin = select(isAdmin);
 

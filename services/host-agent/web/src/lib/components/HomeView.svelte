@@ -20,7 +20,7 @@
 	import WidgetPicker from '$lib/widgets/WidgetPicker.svelte';
 	import Button from '$lib/components/Button.svelte';
 	import Icon from '$lib/components/Icon.svelte';
-	import { type App } from '$lib/types';
+	import { type App, type ExternalRemoveTarget } from '$lib/types';
 	import {
 		appView,
 		enabledWidgetIds,
@@ -134,7 +134,7 @@
 	let externalMenuId = $state<string | null>(null);
 	let externalMenuPos = $state({ x: 0, y: 0 });
 	let externalConfigApp = $state<ExternalApp | null>(null);
-	let externalRemoveTarget = $state<{ name: string; isProvider: boolean } | null>(null);
+	let externalRemoveTarget = $state<ExternalRemoveTarget | null>(null);
 	let externalRemoveId = $state<string | null>(null);
 	let showExternalAppModal = $state(false);
 

@@ -10,6 +10,7 @@
 	import { browser } from '$app/environment';
 	import Icon from './Icon.svelte';
 	import { isAdmin, select } from '$lib/store';
+	import type { Point } from '$lib/types';
 
 	const admin = select(isAdmin);
 
@@ -19,7 +20,7 @@
 		displayName: string;
 		/** Providers get the remote-app copy; a launcher gets the tile copy. */
 		isProvider: boolean;
-		position: { x: number; y: number };
+		position: Point;
 		onConfigure?: (itemId: string) => void;
 		onRemove?: (itemId: string) => void;
 		onClose?: () => void;

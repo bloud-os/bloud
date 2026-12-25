@@ -13,6 +13,17 @@
 	 * The empty value is a real choice, not a missing one: it means Bloud states
 	 * no zone. It leads the list while the field is empty, so it stays reachable.
 	 */
+	interface ZoneOption {
+		value: string;
+		label: string;
+	}
+
+	interface DivFocusTarget {
+		currentTarget: HTMLDivElement;
+	}
+
+	type DivFocusEvent = FocusEvent & DivFocusTarget;
+
 	interface Props {
 		value: string;
 		zones: string[];
@@ -65,7 +76,7 @@
 		active = selected === -1 ? 0 : selected;
 	}
 
-	function commit(option: { value: string; label: string } | undefined) {
+	function commit(option: ZoneOption | undefined) {
 		if (!option) return;
 		onchange(option.value);
 		typed = null;
@@ -108,7 +119,7 @@
 	 * operator did not commit. A half-typed query is not a zone, and leaving it in
 	 * the field makes the form disagree with the value it will save.
 	 */
-	function onFocusOut(event: FocusEvent & { currentTarget: HTMLDivElement }) {
+	function onFocusOut(event: DivFocusEvent) {
 		const next = event.relatedTarget as Node | null;
 		if (next && event.currentTarget.contains(next)) return;
 		open = false;

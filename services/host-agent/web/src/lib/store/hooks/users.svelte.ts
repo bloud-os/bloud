@@ -8,7 +8,7 @@
  */
 
 import { onMount } from 'svelte';
-import type { ManagedUser } from '$lib/clients/userClient';
+import type { ManagedUserInfo as ManagedUser, createUserRequest } from '$lib/clients/generated/types';
 import type { Role } from '$lib/types';
 import { select } from '../bindings.svelte';
 import { commands } from '../commands';
@@ -19,7 +19,7 @@ export interface UsersList {
 	readonly list: ManagedUser[];
 	readonly loading: boolean;
 	readonly error: string;
-	create(input: { username: string; password: string; role: Role }): void;
+	create(input: createUserRequest): void;
 	remove(username: string): void;
 	setRole(username: string, role: Role): void;
 }

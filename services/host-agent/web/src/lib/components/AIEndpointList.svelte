@@ -10,7 +10,11 @@
 import { AI_CAPABILITY_LABELS, type AIEndpoint } from '$lib/clients/settingsClient';
 import type { AIPool } from '$lib/store';
 
-	let { pool }: { pool: AIPool } = $props();
+	interface Props {
+		pool: AIPool;
+	}
+
+	let { pool }: Props = $props();
 
 	/** Which endpoint the form edits. Empty means the form is closed. */
 	let editing = $state('');

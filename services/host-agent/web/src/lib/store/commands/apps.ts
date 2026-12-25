@@ -14,7 +14,11 @@
  */
 
 import type { App, IntentResponse } from '$lib/types';
-import { installApp as apiInstall, renameApp as apiRename, uninstallApp as apiUninstall } from '$lib/clients/appClient';
+import {
+	patchAppsNameRename,
+	postAppsNameInstall,
+	postAppsNameUninstall
+} from '$lib/clients/generated/client';
 import { runCommand } from '../runner';
 import type { CommandResult, PollWindow } from '../runner';
 import { commandKey } from '../reducers/commands';
@@ -36,7 +40,7 @@ export function installApp(name: string): Promise<CommandResult<App>> {
 		failure: `Could not install ${name}`,
 		unconfirmed: `${name} was accepted but never came up`,
 		run: async () => {
-			const res = await apiInstall(name);
+			const res = await postAppsNameInstall(name);
 			return res.app ?? syntheticInstalling(name);
 		},
 		refine: (entry) => ({
@@ -61,7 +65,7 @@ export function uninstallApp(name: string, clearData: boolean): Promise<CommandR
 		key: commandKey('uninstall', name),
 		failure: `Could not uninstall ${name}`,
 		unconfirmed: `${name} is still installed`,
-		run: () => apiUninstall(name, clearData),
+		run: () => postAppsNameUninstall(name, { clearData }),
 		optimistic: { kind: 'apps.removed', key: name, value: { catalogId: name } },
 		read: streamIsTheRead,
 		window: SNAPSHOT_WINDOW
@@ -74,7 +78,7 @@ export function renameApp(name: string, displayName: string): Promise<CommandRes
 		key: commandKey('rename', name),
 		failure: `Could not rename ${name}`,
 		unconfirmed: `The new name for ${name} is not live yet`,
-		run: () => apiRename(name, displayName),
+		run: () => patchAppsNameRename(name, { displayName }),
 		optimistic: {
 			kind: 'apps.patch',
 			key: name,

@@ -78,6 +78,24 @@ export interface InstalledApp {
   is_system: boolean;
 }
 
+/** An OIDC/SSO strategy shape as the catalog reports it. */
+export interface SSO {
+  strategy?: string;
+}
+
+/** A read that failed, as a status snapshot carries it. */
+export interface ReadError {
+  error: string;
+}
+
+interface InstalledAppsPayload {
+  apps: InstalledApp[];
+}
+
+interface CatalogAppsPayload {
+  apps: CatalogApp[];
+}
+
 /** One catalog entry, as `GET /api/apps` reports it (camelCase, unlike the
  * installed list). A check reads the SSO strategy from here to decide which
  * sign-in a page should show. */
@@ -88,23 +106,23 @@ export interface CatalogApp {
   category?: string;
   port?: number;
   isSystem?: boolean;
-  sso?: { strategy?: string };
+  sso?: SSO;
 }
 
 async function getApp(name: string): Promise<InstalledApp | null> {
-  const body = await fetchJSON<{ apps: InstalledApp[] }>('/api/apps/installed');
+  const body = await fetchJSON<InstalledAppsPayload>('/api/apps/installed');
   return body.apps.find((a) => a.catalog_id === name) ?? null;
 }
 
 /** Every installed app, system apps included. */
 export async function listInstalledApps(): Promise<InstalledApp[]> {
-  const body = await fetchJSON<{ apps: InstalledApp[] }>('/api/apps/installed');
+  const body = await fetchJSON<InstalledAppsPayload>('/api/apps/installed');
   return body.apps;
 }
 
 /** Every app the catalog offers. */
 export async function listCatalogApps(): Promise<CatalogApp[]> {
-  const body = await fetchJSON<{ apps: CatalogApp[] }>('/api/apps');
+  const body = await fetchJSON<CatalogAppsPayload>('/api/apps');
   return body.apps;
 }
 
@@ -131,6 +149,10 @@ export interface RevealedClientCredential {
   snippet: string;
 }
 
+interface ClientCredentialsResponse {
+  credentials?: ClientCredential[];
+}
+
 /**
  * The client credentials an installed app publishes.
  *
@@ -143,7 +165,7 @@ export async function listClientCredentials(name: string): Promise<ClientCredent
   });
   if (resp.status === 404) return [];
   if (!resp.ok) throw new Error(`client credentials for ${name} → ${resp.status}`);
-  const body = (await resp.json()) as { credentials?: ClientCredential[] };
+  const body = (await resp.json()) as ClientCredentialsResponse;
   return body.credentials ?? [];
 }
 
@@ -152,8 +174,12 @@ export async function listClientCredentials(name: string): Promise<ClientCredent
  * is down. A 200 means the bootstrap gate is open, not that the system is well;
  * this reads the same check the endpoint runs.
  */
-export async function getHealth(): Promise<{ status: string }> {
-  return fetchJSON<{ status: string }>('/api/health');
+export interface HealthStatus {
+  status: string;
+}
+
+export async function getHealth(): Promise<HealthStatus> {
+  return fetchJSON<HealthStatus>('/api/health');
 }
 
 /**
@@ -162,16 +188,14 @@ export async function getHealth(): Promise<{ status: string }> {
  * `authentikReady` is a live probe of the provider, so this is the read that
  * separates "the API is up" from "a user could actually sign in".
  */
-export async function getSetupStatus(): Promise<{
+export interface SetupStatus {
   setupRequired: boolean;
   authentikReady: boolean;
   authReady: boolean;
-}> {
-  return fetchJSON<{
-    setupRequired: boolean;
-    authentikReady: boolean;
-    authReady: boolean;
-  }>('/api/setup/status');
+}
+
+export async function getSetupStatus(): Promise<SetupStatus> {
+  return fetchJSON<SetupStatus>('/api/setup/status');
 }
 
 /**
@@ -271,7 +295,7 @@ export async function getPublicURL(): Promise<PublicURLSettings> {
  * the API rewrote or dropped fails here with both values named.
  */
 export async function savePublicURLAndWait(url: string): Promise<PublicURLSettings> {
-  const res = await fetchJSON<{ url: string }>(
+  const res = await fetchJSON<PublicURLSettings>(
     '/api/settings/public-url',
     { method: 'PUT', body: JSON.stringify({ url }) },
   );
@@ -304,7 +328,7 @@ export async function getTimezone(): Promise<TimezoneSettings> {
  * after the save returns; the poll here only confirms the stored value.
  */
 export async function saveTimezoneAndWait(zone: string): Promise<TimezoneSettings> {
-  const res = await fetchJSON<{ zone: string }>('/api/settings/timezone', {
+  const res = await fetchJSON<TimezoneSettings>('/api/settings/timezone', {
     method: 'PUT',
     body: JSON.stringify({ zone }),
   });
@@ -327,10 +351,12 @@ export async function getAppStatus(name: string): Promise<string | null> {
  * a rung that only makes sense for one strategy can check that the app still
  * declares it. A rung that guards nothing is a rung that has gone stale.
  */
+interface SsoMetadata {
+  sso?: SSO;
+}
+
 export async function getAppSSOStrategy(name: string): Promise<string> {
-  const meta = await fetchJSON<{ sso?: { strategy?: string } }>(
-    '/api/apps/' + name + '/metadata',
-  );
+  const meta = await fetchJSON<SsoMetadata>('/api/apps/' + name + '/metadata');
   return meta.sso?.strategy ?? '';
 }
 
@@ -436,7 +462,13 @@ export async function listLaunchers(): Promise<Launcher[]> {
   return fetchJSON<Launcher[]>('/api/external-apps');
 }
 
-export async function addLauncher(input: { name: string; url: string; icon?: string }): Promise<void> {
+export interface LauncherInput {
+  name: string;
+  url: string;
+  icon?: string;
+}
+
+export async function addLauncher(input: LauncherInput): Promise<void> {
   await fetchJSON('/api/external-apps', {
     method: 'POST',
     body: JSON.stringify({ name: input.name, url: input.url, icon: input.icon ?? '' }),
@@ -473,12 +505,14 @@ export async function getAISettings(): Promise<AISettings> {
   return fetchJSON<AISettings>('/api/settings/ai');
 }
 
-/** Add one endpoint. The server discovers its models before it answers. */
-export async function addAIEndpoint(body: {
+export interface AIEndpointRequest {
   name: string;
   baseUrl: string;
   apiKey?: string;
-}): Promise<AIEndpoint> {
+}
+
+/** Add one endpoint. The server discovers its models before it answers. */
+export async function addAIEndpoint(body: AIEndpointRequest): Promise<AIEndpoint> {
   return fetchJSON<AIEndpoint>('/api/settings/ai/endpoints', { method: 'POST', body: JSON.stringify(body) });
 }
 
@@ -493,11 +527,21 @@ export async function deleteAIEndpoint(id: string): Promise<void> {
  * same reason `savePublicURLAndWait` keeps one: a row that came back rewritten or
  * dropped fails with both values named rather than as a bare mismatch later.
  */
+export interface AICapabilityRequest {
+  endpointId: string;
+  model?: string;
+}
+
+interface AICapabilityAccepted {
+  endpointId: string;
+  model: string;
+}
+
 export async function setAICapability(
   capability: string,
-  body: { endpointId: string; model?: string },
+  body: AICapabilityRequest,
 ): Promise<AICapabilitySetting> {
-  const accepted = await fetchJSON<{ endpointId: string; model: string }>(
+  const accepted = await fetchJSON<AICapabilityAccepted>(
     `/api/settings/ai/capabilities/${capability}`,
     { method: 'PUT', body: JSON.stringify({ model: '', ...body }) },
   );
@@ -521,16 +565,16 @@ export async function setAICapability(
  * because the reason one read failed is the thing a reader needs most.
  */
 export interface StatusSnapshot {
-  health: { status: string } | { error: string };
-  setup: { setupRequired: boolean; authentikReady: boolean; authReady: boolean } | { error: string };
-  publicUrl: string | { error: string };
-  timezone: string | { error: string };
-  ai: AISettings | { error: string };
-  diagnostics: Record<string, unknown> | { error: string };
-  apps: InstalledApp[] | { error: string };
+  health: HealthStatus | ReadError;
+  setup: SetupStatus | ReadError;
+  publicUrl: string | ReadError;
+  timezone: string | ReadError;
+  ai: AISettings | ReadError;
+  diagnostics: Record<string, unknown> | ReadError;
+  apps: InstalledApp[] | ReadError;
 }
 
-async function attempt<T>(read: () => Promise<T>): Promise<T | { error: string }> {
+async function attempt<T>(read: () => Promise<T>): Promise<T | ReadError> {
   try {
     return await read();
   } catch (err) {

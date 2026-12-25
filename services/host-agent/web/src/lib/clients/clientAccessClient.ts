@@ -1,20 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Client credentials API - descriptors and admin actions for one app. */
-import { get, post } from './httpClient';
+import {
+	postAppsNameClientCredentialsSecretReveal,
+	postAppsNameClientCredentialsSecretRevoke,
+	postAppsNameClientCredentialsSecretRotate,
+	getAppsNameClientCredentials
+} from './generated/client';
+import type {
+	CredentialRevealResponse,
+	CredentialRevokeResponse,
+	CredentialRotateResponse
+} from './generated/types';
 import type { Descriptor } from '$lib/clientAccess';
 
-export interface RevealResult {
-	secret: string;
-	value: string;
-	snippet?: string;
-}
-
-export interface RotateResult {
-	secret: string;
-	value: string;
-	snippet?: string;
-	endsAllSessions?: boolean;
-}
+export type RevealResult = CredentialRevealResponse;
+export type RotateResult = CredentialRotateResponse;
 
 interface HttpFailure {
 	status?: number;
@@ -31,13 +31,9 @@ function failure(err: unknown, fallback: string): Error {
 	return new Error('Could not reach the host agent.');
 }
 
-function base(appName: string): string {
-	return `/api/apps/${encodeURIComponent(appName)}/client-credentials`;
-}
-
 export async function fetchClientCredentials(appName: string): Promise<Descriptor[]> {
 	try {
-		const data = await get<{ credentials: Descriptor[] }>(base(appName));
+		const data = await getAppsNameClientCredentials(appName);
 		return data.credentials ?? [];
 	} catch (err) {
 		throw failure(err, 'Could not load client credentials');
@@ -46,7 +42,7 @@ export async function fetchClientCredentials(appName: string): Promise<Descripto
 
 export async function revealClientCredential(appName: string, name: string): Promise<RevealResult> {
 	try {
-		return await post<RevealResult>(`${base(appName)}/${encodeURIComponent(name)}/reveal`);
+		return await postAppsNameClientCredentialsSecretReveal(appName, name);
 	} catch (err) {
 		throw failure(err, 'Could not reveal the credential');
 	}
@@ -54,15 +50,18 @@ export async function revealClientCredential(appName: string, name: string): Pro
 
 export async function rotateClientCredential(appName: string, name: string): Promise<RotateResult> {
 	try {
-		return await post<RotateResult>(`${base(appName)}/${encodeURIComponent(name)}/rotate`);
+		return await postAppsNameClientCredentialsSecretRotate(appName, name);
 	} catch (err) {
 		throw failure(err, 'Could not rotate the credential');
 	}
 }
 
-export async function revokeClientSessions(appName: string, name: string): Promise<unknown> {
+export async function revokeClientSessions(
+	appName: string,
+	name: string
+): Promise<CredentialRevokeResponse> {
 	try {
-		return await post<unknown>(`${base(appName)}/${encodeURIComponent(name)}/revoke`);
+		return await postAppsNameClientCredentialsSecretRevoke(appName, name);
 	} catch (err) {
 		throw failure(err, 'Could not revoke sessions');
 	}

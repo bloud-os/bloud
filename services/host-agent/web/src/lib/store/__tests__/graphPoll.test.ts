@@ -12,7 +12,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import * as kernel from '../kernel';
 import { graphFailed } from '../actions';
 import { GRAPH_POLL_MS, isPolling, startGraphPoll, stopGraphPoll } from '../effects/graphPoll';
-import type { DeveloperGraph } from '$lib/clients/developerClient';
+import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/types';
 
 const EMPTY: DeveloperGraph = { nodes: [], edges: [] };
 

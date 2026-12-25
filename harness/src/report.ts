@@ -5,7 +5,7 @@
 // These are pure functions over API payloads, so a test can pin the wording and
 // a recipe stays three lines: read, format, print. The wording matters: a table
 // an agent has to re-read twice is a table that wasted the run.
-import type { ApiResponse, InstalledApp, StatusSnapshot } from './api';
+import type { ApiResponse, InstalledApp, ReadError, StatusSnapshot } from './api';
 import { BLOUD_API_URL, BLOUD_URL } from './config';
 
 /** Align one `label  value` line. */
@@ -25,7 +25,7 @@ function appNote(app: InstalledApp): string {
 }
 
 /** One line per installed app: what it is, what state it is in, and why not. */
-export function formatAppTable(apps: InstalledApp[] | { error: string }): string {
+export function formatAppTable(apps: InstalledApp[] | ReadError): string {
   if (!Array.isArray(apps)) return row('apps', `unreadable: ${apps.error}`);
   if (apps.length === 0) return row('apps', 'none installed');
   const lines = [`  ${'APP'.padEnd(18)}${'STATE'.padEnd(12)}${'PORT'.padEnd(8)}NOTE`];
@@ -77,7 +77,7 @@ function describeDiagnostics(diagnostics: StatusSnapshot['diagnostics']): string
   return `host ${diagnostics.hostResolves ? 'resolves' : 'does NOT resolve'}, ${container}`;
 }
 
-function value(field: string | { error: string }): string {
+function value(field: string | ReadError): string {
   return typeof field === 'string' ? field : `unreadable: ${field.error}`;
 }
 

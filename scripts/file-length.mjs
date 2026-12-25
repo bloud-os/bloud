@@ -45,6 +45,9 @@ import { fileURLToPath } from 'node:url';
 
 const LIMIT = 500;
 
+// Generated client files are owned by scripts/api-clients.mjs.
+const GENERATED_PREFIXES = ['services/host-agent/web/src/lib/clients/generated/'];
+
 // Built from fragments so the literal marker text never appears in this file
 // outside the generated block itself; otherwise the search would land on the
 // constant definition instead of the baseline.
@@ -110,6 +113,7 @@ function trackedSources() {
     .filter(Boolean);
   const out = [];
   for (const f of all) {
+    if (GENERATED_PREFIXES.some((prefix) => f.startsWith(prefix))) continue;
     const lang = langOf(f);
     if (!lang) continue;
     let src;

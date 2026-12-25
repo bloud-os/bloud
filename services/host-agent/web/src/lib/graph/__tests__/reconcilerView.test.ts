@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, it, expect } from 'vitest';
 import { frameStatus } from '../reconcilerView';
-import type { OrchestratorStatus } from '$lib/clients/developerClient';
+import type { OrchestratorStatus } from '$lib/clients/generated/types';
 
 const NOW = Date.parse('2026-10-10T12:00:00Z');
 
@@ -9,6 +9,7 @@ function status(over: Partial<OrchestratorStatus> = {}): OrchestratorStatus {
 	return {
 		queueDepth: 0,
 		isConverging: false,
+		loopStopped: false,
 		recentActivity: [],
 		lastConverged: new Date(NOW - 20_000).toISOString(),
 		...over

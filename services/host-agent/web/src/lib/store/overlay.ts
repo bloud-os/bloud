@@ -32,7 +32,7 @@
 
 import type { App } from '$lib/types';
 import type { AISettings } from '$lib/clients/settingsClient';
-import type { ManagedUser } from '$lib/clients/userClient';
+import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import type { AppsState } from './reducers/apps';
 import type { CommandsState } from './reducers/commands';
 import type { RootState } from './reducers';
@@ -59,18 +59,48 @@ export type OverlayKind =
 /** Which half of the AI pool an AI write touched. The settle rule differs. */
 export type AIWriteKind = 'endpoints' | 'capabilities';
 
+export interface AppRecordClaim {
+	record: App;
+}
+
+export interface AppPatchClaim {
+	catalogId: string;
+	patch: Partial<App>;
+}
+
+export interface AppRemovedClaim {
+	catalogId: string;
+}
+
+export interface PublicUrlClaim {
+	url: string;
+}
+
+export interface TimezoneClaim {
+	zone: string;
+}
+
+export interface AIClaim {
+	settings: AISettings;
+	write: AIWriteKind;
+}
+
+export interface UsersClaim {
+	users: ManagedUser[];
+}
+
 /** What a patch claims. */
 export interface OverlayValues {
 	/** An app the server accepted, before the snapshot carries it. */
-	'apps.record': { record: App };
+	'apps.record': AppRecordClaim;
 	/** One app's fields, for a status change or a rename. */
-	'apps.patch': { catalogId: string; patch: Partial<App> };
+	'apps.patch': AppPatchClaim;
 	/** An app leaving the list. */
-	'apps.removed': { catalogId: string };
-	'settings.publicUrl': { url: string };
-	'settings.timezone': { zone: string };
-	'settings.ai': { settings: AISettings; write: AIWriteKind };
-	'settings.users': { users: ManagedUser[] };
+	'apps.removed': AppRemovedClaim;
+	'settings.publicUrl': PublicUrlClaim;
+	'settings.timezone': TimezoneClaim;
+	'settings.ai': AIClaim;
+	'settings.users': UsersClaim;
 }
 
 /** What a patch is projected onto. One confirmed value per kind. */
@@ -84,10 +114,18 @@ export interface OverlayTargets {
 	'settings.users': ManagedUser[] | null;
 }
 
+export interface OptimisticPatchRecord<K extends OverlayKind> {
+	kind: K;
+	key: string;
+	value: OverlayValues[K];
+}
+
 /** A patch, tagged so a selector can find the one it owns. */
 export type OptimisticPatch = {
-	[K in OverlayKind]: { kind: K; key: string; value: OverlayValues[K] };
+	[K in OverlayKind]: OptimisticPatchRecord<K>;
 }[OverlayKind];
+
+export type OptimisticPatchOf<K extends OverlayKind> = OptimisticPatchRecord<K>;
 
 /** One kind's two rules. `project` calls both, so neither can be forgotten. */
 interface OverlaySpec<V, T> {
@@ -247,18 +285,23 @@ export function overlayReady(patch: OptimisticPatch, confirmed: RootState): bool
  * command supersedes the one before it, so the newest pending patch is the only
  * one that can still be unconfirmed.
  */
+interface PendingOverlay<T> {
+	at: number;
+	patch: T;
+}
+
 export function pendingOverlay<K extends OverlayKind>(
 	commands: CommandsState,
 	kind: K,
 	key: string
-): Extract<OptimisticPatch, { kind: K }> | null {
-	let newest: { at: number; patch: Extract<OptimisticPatch, { kind: K }> } | null = null;
+): OptimisticPatchOf<K> | null {
+	let newest: PendingOverlay<OptimisticPatchOf<K>> | null = null;
 	for (const record of Object.values(commands.byKey)) {
 		if (record.status !== 'pending') continue;
 		const patch = record.optimistic;
 		if (!patch || patch.kind !== kind || patch.key !== key) continue;
 		if (newest && newest.at > record.startedAt) continue;
-		newest = { at: record.startedAt, patch: patch as Extract<OptimisticPatch, { kind: K }> };
+		newest = { at: record.startedAt, patch: patch as OptimisticPatchOf<K> };
 	}
 	return newest?.patch ?? null;
 }

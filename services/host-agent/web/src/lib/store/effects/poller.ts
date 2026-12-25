@@ -14,9 +14,9 @@
 
 import { dispatch, getState } from '../kernel';
 import { connectionEvent, homeSnapshot } from '../actions';
-import type { HomeData } from '$lib/types';
+import { getUserHome } from '$lib/clients/generated/client';
+import { homeDataFromWire } from '$lib/utils/homeMapping';
 
-const HOME_URL = '/api/user/home';
 const IDLE_INTERVAL_MS = 10_000;
 const ACTIVE_INTERVAL_MS = 2_000;
 
@@ -43,10 +43,8 @@ export function stopPolling(): void {
 async function tick(): Promise<void> {
 	if (!running) return;
 	try {
-		const res = await fetch(HOME_URL, { headers: { Accept: 'application/json' } });
-		if (!res.ok) throw new Error(`home poll failed: ${res.status}`);
 		dispatch(connectionEvent({ type: 'poll.ok' }));
-		dispatch(homeSnapshot((await res.json()) as HomeData));
+		dispatch(homeSnapshot(homeDataFromWire(await getUserHome())));
 	} catch {
 		// Nothing is dispatched: a failed poll does not change which source the
 		// machine treats as authoritative. The next tick is the retry.

@@ -9,8 +9,12 @@
 
 import type { Action } from '../actions';
 
+interface PayloadCarrier<T> {
+	payload?: T;
+}
+
 export function readPayload<T>(action: Action): T {
-	const payload = (action as { payload?: T }).payload;
+	const payload = (action as PayloadCarrier<T>).payload;
 	if (payload === undefined) {
 		throw new Error(`action ${action.type} carries no payload`);
 	}

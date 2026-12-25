@@ -8,21 +8,16 @@
  * now, and the redirect is one branch instead of a comment.
  */
 
-import { fetchSetupStatus, type SetupStatus } from '$lib/clients/setupClient';
+import { getAuthMe, getSetupStatus } from '$lib/clients/generated/client';
+import { isHttpError } from '$lib/clients/httpClient';
+import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
 import { setupLoaded, setupReadFailed, setupReadStarted } from '../actions';
 import { messageOf } from '$lib/utils/error';
-import type { Role } from '$lib/types';
 import { runCommand } from '../runner';
 import { commandKey } from '../reducers/commands';
 import { bootstrapLoaded, bootstrapStarted, connectionEvent, signedOut } from '../actions';
 import { dispatch } from '../kernel';
 import { startTransport, stopTransport } from '../effects/connection';
-
-interface AuthMe {
-	id: number;
-	username: string;
-	role: Role;
-}
 
 const BOOTSTRAP_KEY = commandKey('bootstrap', 'session');
 
@@ -63,7 +58,7 @@ async function readSession(): Promise<void> {
 async function readSetupStatus(): Promise<SetupStatus> {
 	dispatch(setupReadStarted());
 	try {
-		const status = await fetchSetupStatus();
+		const status = await getSetupStatus();
 		dispatch(setupLoaded({ status, at: Date.now() }));
 		return status;
 	} catch (err) {
@@ -73,10 +68,13 @@ async function readSetupStatus(): Promise<SetupStatus> {
 }
 
 /** Null is an answer, not a failure: it means nobody is signed in. */
-async function readIdentity(): Promise<AuthMe | null> {
-	const res = await fetch('/api/auth/me', { headers: { Accept: 'application/json' } });
-	if (!res.ok) return null;
-	return (await res.json()) as AuthMe;
+async function readIdentity() {
+	try {
+		return await getAuthMe();
+	} catch (err) {
+		if (isHttpError(err)) return null;
+		throw err;
+	}
 }
 
 /** Tear the transport down before handing the browser to the logout route. */

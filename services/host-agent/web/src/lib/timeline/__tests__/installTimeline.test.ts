@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, it, expect } from 'vitest';
-import { deriveTimeline } from '../installTimeline';
+import { deriveTimeline, type TimelineStep } from '../installTimeline';
 import type { AppProgress } from '$lib/store';
 
 const NOW = 1_700_000_000_000;
@@ -19,7 +19,7 @@ function progress(phase: string | null, extra: Partial<AppProgress> = {}): AppPr
 	};
 }
 
-const states = (steps: { id: string; state: string; label?: string }[]) =>
+const states = (steps: Pick<TimelineStep, 'id' | 'state' | 'label'>[]) =>
 	steps.map(({ id, state }) => ({ id, state }));
 
 describe('deriveTimeline', () => {

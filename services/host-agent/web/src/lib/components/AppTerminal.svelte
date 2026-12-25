@@ -23,7 +23,22 @@ interface TerminalApp {
 	display_name: string;
 }
 
-let { apps }: { apps: TerminalApp[] } = $props();
+interface Props {
+	apps: TerminalApp[];
+}
+
+interface TerminalPalette {
+	background: string;
+	foreground: string;
+}
+
+interface TerminalFrame {
+	type?: string;
+	code?: number;
+	message?: string;
+}
+
+let { apps }: Props = $props();
 
 const admin = select(isAdmin);
 
@@ -44,7 +59,7 @@ let lastError = '';
 let sawExit = false;
 
 /** The xterm palette follows the page scheme, so the panel reads in both. */
-function palette(): { background: string; foreground: string } {
+function palette(): TerminalPalette {
 	return theme.resolved === 'dark'
 		? { background: '#1c1917', foreground: '#e7e5e4' }
 		: { background: '#ffffff', foreground: '#1c1917' };
@@ -69,7 +84,7 @@ function doFit(): void {
 
 /** The server's text JSON frames: an exit carries the code, an error the message. */
 function handleFrame(data: string): void {
-	let frame: { type?: string; code?: number; message?: string };
+	let frame: TerminalFrame;
 	try {
 		frame = JSON.parse(data);
 	} catch {

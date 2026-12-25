@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { uninstallApp } from '../appClient';
+import { postAppsNameUninstall } from '../generated/client';
 
 /**
  * The uninstall client must carry the operator's data choice to the API.
@@ -31,7 +31,7 @@ function stubFetch(captured: CapturedRequest[]): void {
 	);
 }
 
-describe('appClient.uninstallApp', () => {
+describe('generated postAppsNameUninstall', () => {
 	afterEach(() => {
 		vi.unstubAllGlobals();
 	});
@@ -40,13 +40,13 @@ describe('appClient.uninstallApp', () => {
 		const captured: CapturedRequest[] = [];
 		stubFetch(captured);
 
-		await uninstallApp('jellyfin', true);
+		await postAppsNameUninstall('jellyfin', { clearData: true });
 		expect(captured).toHaveLength(1);
 		expect(captured[0].url).toBe('/api/apps/jellyfin/uninstall');
 		expect(captured[0].method).toBe('POST');
 		expect(JSON.parse(captured[0].body ?? '{}')).toEqual({ clearData: true });
 
-		await uninstallApp('jellyfin', false);
+		await postAppsNameUninstall('jellyfin', { clearData: false });
 		expect(captured).toHaveLength(2);
 		expect(JSON.parse(captured[1].body ?? '{}')).toEqual({ clearData: false });
 	});

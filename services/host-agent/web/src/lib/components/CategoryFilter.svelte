@@ -87,7 +87,13 @@
 	 * Close when focus leaves the control. A menu still open after Tab moves away
 	 * covers the very list it just filtered.
 	 */
-	function onFocusOut(event: FocusEvent & { currentTarget: HTMLDivElement }) {
+	interface DivFocusTarget {
+		currentTarget: HTMLDivElement;
+	}
+
+	type DivFocusEvent = FocusEvent & DivFocusTarget;
+
+	function onFocusOut(event: DivFocusEvent) {
 		const next = event.relatedTarget as Node | null;
 		if (next && event.currentTarget.contains(next)) return;
 		open = false;

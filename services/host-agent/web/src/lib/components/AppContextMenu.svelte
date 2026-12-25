@@ -3,7 +3,7 @@
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { browser } from '$app/environment';
 	import Icon from './Icon.svelte';
-	import type { App } from '$lib/types';
+	import type { App, Point } from '$lib/types';
 	import { getAppUrl } from '$lib/utils/appUrl';
 	import { isAdmin, select } from '$lib/store';
 
@@ -11,7 +11,7 @@
 
 	interface Props {
 		app: App | null;
-		position: { x: number; y: number };
+		position: Point;
 		onRename?: (app: App) => void;
 		onUninstall?: (app: App) => void;
 		onClientAccess?: (app: App) => void;

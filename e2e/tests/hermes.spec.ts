@@ -168,9 +168,13 @@ function unverifiableSessionToken(): string {
   return `${header}.${payload}.${b64(signer.sign(privateKey))}`;
 }
 
+interface PageFixture {
+  page: Page;
+}
+
 // newIsolatedContext opens a browser context with no inherited cookies, so the
 // gate and sign-in rungs observe a genuinely session-less visitor.
-async function newIsolatedContext(app: { page: Page }): Promise<BrowserContext> {
+async function newIsolatedContext(app: PageFixture): Promise<BrowserContext> {
   const browser = app.page.context().browser();
   if (!browser) {
     throw new Error('no browser handle for an isolated context');

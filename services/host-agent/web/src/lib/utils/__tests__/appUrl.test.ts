@@ -2,9 +2,13 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { getAppUrl } from '../appUrl';
 
+interface GlobalWithWindow {
+	window?: unknown;
+}
+
 // Minimal window.location stub (tests run in a node environment without a DOM).
 function setLocation(hostname: string, port = '8080', protocol = 'http:') {
-	(globalThis as { window?: unknown }).window = {
+	(globalThis as GlobalWithWindow).window = {
 		location: { hostname, port, protocol, href: `${protocol}//${hostname}` },
 	};
 }

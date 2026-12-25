@@ -6,10 +6,8 @@
 //
 // Shared reads belong in the store, behind a client module and a command. A
 // component that calls fetch bypasses the store phase, the error contract, and
-// every other surface that reads the same endpoint. The one expected exception
-// is the chat streaming turn: it is a streaming request with an abort, not a
-// shared read. The table prints on every run, and an entry that matches nothing
-// fails the check so the list cannot rot.
+// every other surface that reads the same endpoint. The table prints on every
+// run, and an entry that matches nothing fails the check so the list cannot rot.
 
 import { readFileSync } from 'node:fs';
 import { workingFiles } from './checkTargets.mjs';
@@ -18,14 +16,7 @@ const FRONTEND = 'services/host-agent/web/src';
 
 // Every component that may call fetch, why, and the narrower pattern when a
 // file also needs to be checked for other calls.
-const EXCEPTIONS = [
-  {
-    file: `${FRONTEND}/routes/chat/+page.svelte`,
-    pattern: 'fetch\\s*\\(\\s*url\\s*,',
-    reason:
-      'streaming chat turn. It sends a request body and aborts the stream; it is not a shared read.',
-  },
-];
+const EXCEPTIONS = [];
 
 const FETCH = /\bfetch\s*\(/g;
 const PATTERNS = [`${FRONTEND}/**/*.svelte`];

@@ -18,7 +18,11 @@
 		'c0 0.3 0 0.5 0.1 0.8C4.7 14.8 3 16.8 3 19.2c0 2.9 2.4 5.3 5.3 5.3h15.4c2.4 0 4.3-1.9 4.3-4.3' +
 		'c0-2-1.4-3.7-3.2-4.2 0.1-0.2 0.2-0.3 0.2-0.5z';
 
-	let { children }: { children: Snippet } = $props();
+	interface Props {
+		children: Snippet;
+	}
+
+	let { children }: Props = $props();
 
 	const currentPath = $derived(page.url.pathname);
 	const user = select((s) => s.session.user);

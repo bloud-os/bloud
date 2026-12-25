@@ -10,7 +10,7 @@
  * when the loop was alive. That is the sentence this module exists to put on the
  * frame, and it is the reason the frame is the last overlay left.
  */
-import type { OrchestratorStatus } from '$lib/clients/developerClient';
+import type { OrchestratorStatus } from '$lib/clients/generated/types';
 
 export type EngineTone = 'error' | 'info' | 'warn' | 'idle';
 

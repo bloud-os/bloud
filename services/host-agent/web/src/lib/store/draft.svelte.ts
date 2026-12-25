@@ -61,6 +61,10 @@ export interface Draft<T> {
  */
 export const sameText = (a: string, b: string): boolean => a.trim() === b.trim();
 
+interface DraftBox<T> {
+	value: T;
+}
+
 /**
  * Make a value editable against a live source.
  *
@@ -69,7 +73,7 @@ export const sameText = (a: string, b: string): boolean => a.trim() === b.trim()
  * default is right for every value the dashboard edits today: a string.
  */
 export function draft<T>(live: () => T, same: (a: T, b: T) => boolean = Object.is): Draft<T> {
-	let typed = $state<{ value: T } | null>(null);
+	let typed = $state<DraftBox<T> | null>(null);
 
 	return {
 		get value(): T {

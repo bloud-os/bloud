@@ -8,17 +8,27 @@
  * that can change the dashboard is one readable list.
  */
 
-import type { App, CatalogApp, GridElement, HomeData, InstallPlan, Launcher, RemovePlan, Role } from '$lib/types';
+import type {
+	App,
+	CatalogApp,
+	GridElement,
+	GridElementRef,
+	HomeData,
+	InstallPlan,
+	Launcher,
+	RemovePlan,
+	Role
+} from '$lib/types';
 import type { ActivityEvent, NodeEvent, PullEvent } from './wire';
 import type { ConnectionEvent } from './machine';
 import type { ToastTone } from './reducers/toasts';
 import type { CommandKey, SettleKind } from './reducers/commands';
 import type { SettingsField, SettingsLoadedPayload } from './reducers/settings';
 import type { OptimisticPatch } from './overlay';
-import type { DeveloperGraph } from '$lib/clients/developerClient';
+import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/types';
 import type { ExternalApp } from '$lib/clients/settingsClient';
-import type { SetupStatus } from '$lib/clients/setupClient';
-import type { StorageStats, SystemStats } from '$lib/clients/systemClient';
+import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
+import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
 import type { CatalogPlanKind } from './reducers/catalog';
 import type { SystemKind } from './reducers/system';
 
@@ -44,8 +54,133 @@ export interface Action {
 	[key: string]: unknown;
 }
 
-export function action<T extends string, P>(type: T, payload: P): Action & { payload: P } {
+export interface PayloadAction<P> extends Action {
+	payload: P;
+}
+
+export function action<T extends string, P>(type: T, payload: P): PayloadAction<P> {
 	return { type, payload };
+}
+
+export interface BootstrapLoadedPayload {
+	user: SessionUser | null;
+	setupRequired: boolean;
+}
+
+export interface BootstrapFailedPayload {
+	message: string;
+}
+
+export interface AppStatusPatchedPayload {
+	catalogId: string;
+	status: App['status'];
+}
+
+export interface AppsReadFailedPayload {
+	message: string;
+}
+
+export interface ToastPushedPayload {
+	tone: ToastTone;
+	message: string;
+}
+
+export interface ToastDismissedPayload {
+	id: number;
+}
+
+export interface CommandStartedPayload {
+	key: CommandKey;
+	kind: SettleKind;
+	at: number;
+	optimistic?: OptimisticPatch;
+}
+
+export interface CommandRefinedPayload {
+	key: CommandKey;
+	patch: OptimisticPatch | null;
+}
+
+export interface CommandSettledPayload {
+	key: CommandKey;
+	at: number;
+}
+
+export interface CommandFailedPayload {
+	key: CommandKey;
+	error: string;
+	at: number;
+}
+
+export interface CommandSupersededPayload {
+	key: CommandKey;
+	at: number;
+}
+
+export interface SettingsReadStartedPayload {
+	field: SettingsField;
+}
+
+export interface SettingsReadFailedPayload {
+	field: SettingsField;
+	error: string;
+}
+
+export interface GraphLoadedPayload {
+	payload: DeveloperGraph;
+	at: number;
+}
+
+export interface GraphFailedPayload {
+	error: string;
+}
+
+export interface CatalogLoadedPayload {
+	apps: CatalogApp[];
+	at: number;
+}
+
+export interface CatalogReadFailedPayload {
+	error: string;
+}
+
+export interface CatalogPlanLoadedPayload {
+	catalogId: string;
+	kind: CatalogPlanKind;
+	plan: InstallPlan | RemovePlan;
+}
+
+export interface ExternalLoadedPayload {
+	records: ExternalApp[];
+	at: number;
+}
+
+export interface ExternalReadFailedPayload {
+	error: string;
+}
+
+export interface SystemReadStartedPayload {
+	kind: SystemKind;
+}
+
+export interface SystemLoadedPayload {
+	kind: SystemKind;
+	value: SystemStats | StorageStats;
+	at: number;
+}
+
+export interface SystemReadFailedPayload {
+	kind: SystemKind;
+	error: string;
+}
+
+export interface SetupLoadedPayload {
+	status: SetupStatus;
+	at: number;
+}
+
+export interface SetupReadFailedPayload {
+	error: string;
 }
 
 /**
@@ -72,10 +207,11 @@ export function isKnownAction(type: string): boolean {
 
 export const bootstrapStarted = () => action(actionTypes.SESSION_BOOTSTRAP_STARTED, null);
 
-export const bootstrapLoaded = (payload: { user: SessionUser | null; setupRequired: boolean }) =>
+export const bootstrapLoaded = (payload: BootstrapLoadedPayload) =>
 	action(actionTypes.SESSION_BOOTSTRAP_LOADED, payload);
 
-export const bootstrapFailed = (payload: { message: string }) => action(actionTypes.SESSION_BOOTSTRAP_FAILED, payload);
+export const bootstrapFailed = (payload: BootstrapFailedPayload) =>
+	action(actionTypes.SESSION_BOOTSTRAP_FAILED, payload);
 
 export const signedOut = () => action(actionTypes.SESSION_SIGNED_OUT, null);
 
@@ -85,12 +221,13 @@ export const connectionReset = () => action(actionTypes.CONNECTION_RESET, null);
 export const homeSnapshot = (payload: HomeData) => action(actionTypes.HOME_SNAPSHOT, payload);
 
 export const appsUpserted = (payload: App) => action(actionTypes.APPS_UPSERTED, payload);
-export const appsStatusPatched = (payload: { catalogId: string; status: App['status'] }) =>
+export const appsStatusPatched = (payload: AppStatusPatchedPayload) =>
 	action(actionTypes.APPS_STATUS_PATCHED, payload);
-export const appsReadFailed = (payload: { message: string }) => action(actionTypes.APPS_READ_FAILED, payload);
+export const appsReadFailed = (payload: AppsReadFailedPayload) =>
+	action(actionTypes.APPS_READ_FAILED, payload);
 
 export const layoutElementAdded = (payload: GridElement) => action(actionTypes.LAYOUT_ELEMENT_ADDED, payload);
-export const layoutElementRemoved = (payload: { type: GridElement['type']; id: string }) =>
+export const layoutElementRemoved = (payload: GridElementRef) =>
 	action(actionTypes.LAYOUT_ELEMENT_REMOVED, payload);
 export const layoutPositionsSet = (payload: GridElement[]) => action(actionTypes.LAYOUT_POSITIONS_SET, payload);
 export const layoutRevisionSet = (payload: number) => action(actionTypes.LAYOUT_REVISION_SET, payload);
@@ -100,74 +237,66 @@ export const progressNode = (payload: NodeEvent) => action(actionTypes.PROGRESS_
 export const progressPull = (payload: PullEvent) => action(actionTypes.PROGRESS_PULL, payload);
 export const progressActivity = (payload: ActivityEvent) => action(actionTypes.PROGRESS_ACTIVITY, payload);
 
-export const toastPushed = (payload: { tone: ToastTone; message: string }) => action(actionTypes.TOAST_PUSHED, payload);
-export const toastDismissed = (payload: { id: number }) => action(actionTypes.TOAST_DISMISSED, payload);
+export const toastPushed = (payload: ToastPushedPayload) => action(actionTypes.TOAST_PUSHED, payload);
+export const toastDismissed = (payload: ToastDismissedPayload) =>
+	action(actionTypes.TOAST_DISMISSED, payload);
 
-export const commandStarted = (payload: {
-	key: CommandKey;
-	kind: SettleKind;
-	at: number;
-	optimistic?: OptimisticPatch;
-}) => action(actionTypes.COMMAND_STARTED, payload);
-export const commandRefined = (payload: { key: CommandKey; patch: OptimisticPatch | null }) =>
+export const commandStarted = (payload: CommandStartedPayload) =>
+	action(actionTypes.COMMAND_STARTED, payload);
+export const commandRefined = (payload: CommandRefinedPayload) =>
 	action(actionTypes.COMMAND_REFINED, payload);
-export const commandSettled = (payload: { key: CommandKey; at: number }) =>
+export const commandSettled = (payload: CommandSettledPayload) =>
 	action(actionTypes.COMMAND_SETTLED, payload);
-export const commandFailed = (payload: { key: CommandKey; error: string; at: number }) =>
+export const commandFailed = (payload: CommandFailedPayload) =>
 	action(actionTypes.COMMAND_FAILED, payload);
-export const commandSuperseded = (payload: { key: CommandKey; at: number }) =>
+export const commandSuperseded = (payload: CommandSupersededPayload) =>
 	action(actionTypes.COMMAND_SUPERSEDED, payload);
 export const commandsAbandoned = () => action(actionTypes.COMMANDS_ABANDONED, null);
 
-export const settingsReadStarted = (payload: { field: SettingsField }) =>
+export const settingsReadStarted = (payload: SettingsReadStartedPayload) =>
 	action(actionTypes.SETTINGS_READ_STARTED, payload);
 export const settingsLoaded = (payload: SettingsLoadedPayload) =>
 	action(actionTypes.SETTINGS_LOADED, payload);
-export const settingsReadFailed = (payload: { field: SettingsField; error: string }) =>
+export const settingsReadFailed = (payload: SettingsReadFailedPayload) =>
 	action(actionTypes.SETTINGS_READ_FAILED, payload);
 
 export const launchersReplaced = (payload: Launcher[]) => action(actionTypes.LAUNCHERS_REPLACED, payload);
 
 /** A developer-graph read landed. Carries the clock so the reducer stays pure. */
 export const graphLoaded = (payload: DeveloperGraph, at: number) =>
-	action(actionTypes.GRAPH_LOADED, { payload, at });
-export const graphFailed = (error: string) => action(actionTypes.GRAPH_FAILED, { error });
+	action(actionTypes.GRAPH_LOADED, { payload, at } satisfies GraphLoadedPayload);
+export const graphFailed = (error: string) =>
+	action(actionTypes.GRAPH_FAILED, { error } satisfies GraphFailedPayload);
 export const graphReset = () => action(actionTypes.GRAPH_RESET, null);
 
 export const catalogReadStarted = () => action(actionTypes.CATALOG_READ_STARTED, null);
-export const catalogLoaded = (payload: { apps: CatalogApp[]; at: number }) =>
+export const catalogLoaded = (payload: CatalogLoadedPayload) =>
 	action(actionTypes.CATALOG_LOADED, payload);
-export const catalogReadFailed = (payload: { error: string }) =>
+export const catalogReadFailed = (payload: CatalogReadFailedPayload) =>
 	action(actionTypes.CATALOG_READ_FAILED, payload);
-export const catalogPlanLoaded = (payload: {
-	catalogId: string;
-	kind: CatalogPlanKind;
-	plan: InstallPlan | RemovePlan;
-}) => action(actionTypes.CATALOG_PLAN_LOADED, payload);
+export const catalogPlanLoaded = (payload: CatalogPlanLoadedPayload) =>
+	action(actionTypes.CATALOG_PLAN_LOADED, payload);
 export const catalogReset = () => action(actionTypes.CATALOG_RESET, null);
 
 export const externalReadStarted = () => action(actionTypes.EXTERNAL_READ_STARTED, null);
-export const externalLoaded = (payload: { records: ExternalApp[]; at: number }) =>
+export const externalLoaded = (payload: ExternalLoadedPayload) =>
 	action(actionTypes.EXTERNAL_LOADED, payload);
-export const externalReadFailed = (payload: { error: string }) =>
+export const externalReadFailed = (payload: ExternalReadFailedPayload) =>
 	action(actionTypes.EXTERNAL_READ_FAILED, payload);
 export const externalReset = () => action(actionTypes.EXTERNAL_RESET, null);
 
-export const systemReadStarted = (payload: { kind: SystemKind }) =>
+export const systemReadStarted = (payload: SystemReadStartedPayload) =>
 	action(actionTypes.SYSTEM_READ_STARTED, payload);
-export const systemLoaded = (payload: {
-	kind: SystemKind;
-	value: SystemStats | StorageStats;
-	at: number;
-}) => action(actionTypes.SYSTEM_LOADED, payload);
-export const systemReadFailed = (payload: { kind: SystemKind; error: string }) =>
+export const systemLoaded = (payload: SystemLoadedPayload) =>
+	action(actionTypes.SYSTEM_LOADED, payload);
+export const systemReadFailed = (payload: SystemReadFailedPayload) =>
 	action(actionTypes.SYSTEM_READ_FAILED, payload);
 export const systemReset = () => action(actionTypes.SYSTEM_RESET, null);
 
 export const setupReadStarted = () => action(actionTypes.SETUP_READ_STARTED, null);
-export const setupLoaded = (payload: { status: SetupStatus; at: number }) =>
+export const setupLoaded = (payload: SetupLoadedPayload) =>
 	action(actionTypes.SETUP_LOADED, payload);
-export const setupReadFailed = (payload: { error: string }) =>
+export const setupReadFailed = (payload: SetupReadFailedPayload) =>
 	action(actionTypes.SETUP_READ_FAILED, payload);
 export const setupInvalidated = () => action(actionTypes.SETUP_INVALIDATED, null);
 export const setupReset = () => action(actionTypes.SETUP_RESET, null);

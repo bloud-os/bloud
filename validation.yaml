@@ -214,6 +214,11 @@ tiers:
       - id: openapi-check
         cwd: .
         run: ./bloud openapi --check
+      # The web client is generated from docs/api/openapi.json, so a stale copy
+      # is a client whose paths or payload types disagree with the API document.
+      - id: api-clients-check
+        cwd: .
+        run: npm run check:api-clients
       # CHANGELOG.md is the source of every release's notes. This fails a file the
       # release workflow cannot publish from: a section with no entries, a section
       # out of order, a line the parser cannot read, and a tag with no section. The
@@ -290,7 +295,7 @@ inference:
       # These ride the catch-all: any change can invalidate a doc, a link, an
       # image pin, or a file-length ceiling, and the matcher has no recursive
       # `**/*.md` form (see pathMatches in cli).
-      triggers: [license-headers, prose-lint, no-emdash, docs-links, image-pins, file-length, comment-length, no-component-timers, no-component-fetch, no-component-writes, no-bare-chmod, no-component-commands, no-legacy-store, no-harness-attribution, depgraph-check, catalogdoc-check, ports-check, openapi-check, changelog-check, backup-keep]
+      triggers: [license-headers, prose-lint, no-emdash, docs-links, image-pins, file-length, comment-length, no-component-timers, no-component-fetch, no-component-writes, no-bare-chmod, no-component-commands, no-legacy-store, no-harness-attribution, depgraph-check, catalogdoc-check, ports-check, openapi-check, api-clients-check, changelog-check, backup-keep]
 
 # E2E projects that belong to the framework rather than to one app.
 #

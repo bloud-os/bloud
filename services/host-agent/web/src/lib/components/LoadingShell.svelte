@@ -4,7 +4,11 @@
 	import Skeleton from './Skeleton.svelte';
 	import type { UiMode } from '$lib/uiMode';
 
-	let { mode = 'classic' }: { mode?: UiMode } = $props();
+	interface Props {
+		mode?: UiMode;
+	}
+
+	let { mode = 'classic' }: Props = $props();
 
 	// The whole page, drawn in blocks, for the window between the document
 	// arriving and the session read answering. Nothing here waits on data, because

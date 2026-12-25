@@ -3,7 +3,7 @@
 	import DeleteUserModal from './DeleteUserModal.svelte';
 	import Icon from './Icon.svelte';
 	import { select, useUsers } from '$lib/store';
-	import type { ManagedUser } from '$lib/clients/userClient';
+	import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 	import type { Role } from '$lib/types';
 	import { guardUserRow, demoteBlocked, deleteBlocked } from '$lib/utils/userGuard';
 

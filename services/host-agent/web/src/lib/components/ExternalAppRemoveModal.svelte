@@ -7,9 +7,10 @@
 	// the dialog too much or refuses a change that was safe.
 	import Modal from './Modal.svelte';
 	import CloseButton from './CloseButton.svelte';
+	import type { ExternalRemoveTarget } from '$lib/types';
 
 	interface Props {
-		target: { name: string; isProvider: boolean } | null;
+		target: ExternalRemoveTarget | null;
 		onclose: () => void;
 		onremove: () => void;
 	}

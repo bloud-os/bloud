@@ -35,13 +35,17 @@ it('serializes rapid saves and coalesces to the latest pending layout', async ()
 	const skipped: GridElement[] = [{ type: 'app', id: 'jellyfin', x: 2, y: 0, w: 1, h: 1 }];
 	const latest: GridElement[] = [{ type: 'app', id: 'jellyfin', x: 3, y: 0, w: 1, h: 1 }];
 
+	interface LayoutWriteBody {
+		revision: number;
+	}
+
 	let releaseFirst: () => void = () => undefined;
 	let firstStarted: () => void = () => undefined;
 	const waitingForFirst = new Promise<void>((resolve) => {
 		firstStarted = resolve;
 	});
 	server.on('PUT /api/user/layout', (body) => {
-		const request = body as { revision: number };
+		const request = body as LayoutWriteBody;
 		if (request.revision === 3) {
 			firstStarted();
 			return new Promise<Response>((resolve) => {

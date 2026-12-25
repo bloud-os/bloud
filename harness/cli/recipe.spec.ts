@@ -46,7 +46,11 @@ const settleMs = Number(process.env.BLOUD_HARNESS_SETTLE_MS ?? 1_500);
 const signedIn = process.env.BLOUD_HARNESS_SIGNED_IN !== 'false';
 const timeoutMs = Number(process.env.BLOUD_HARNESS_TIMEOUT_MS ?? 5 * 60_000);
 const asJson = process.env.BLOUD_HARNESS_JSON === 'true';
-const expects: { kind: string; pattern: string }[] = JSON.parse(process.env.BLOUD_HARNESS_EXPECTS ?? '[]');
+interface Expectation {
+  kind: string;
+  pattern: string;
+}
+const expects: Expectation[] = JSON.parse(process.env.BLOUD_HARNESS_EXPECTS ?? '[]');
 
 const BROWSER_RECIPES = ['shot', 'review', 'verify', 'run'];
 const API_RECIPES = ['apps', 'status', 'api'];

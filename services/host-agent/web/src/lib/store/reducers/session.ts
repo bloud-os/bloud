@@ -15,7 +15,12 @@ import {
 	SESSION_BOOTSTRAP_STARTED,
 	SESSION_SIGNED_OUT
 } from '../actions';
-import type { Action, SessionUser } from '../actions';
+import type {
+	Action,
+	BootstrapFailedPayload,
+	BootstrapLoadedPayload,
+	SessionUser
+} from '../actions';
 import { readPayload } from './readPayload';
 
 export type SessionStatus = 'bootstrapping' | 'anonymous' | 'ready' | 'unreachable';
@@ -39,7 +44,7 @@ export function session(state = initialSession, action: Action): SessionState {
 		case SESSION_BOOTSTRAP_STARTED:
 			return { ...state, status: 'bootstrapping', error: null };
 		case SESSION_BOOTSTRAP_LOADED: {
-			const payload = readPayload<{ user: SessionUser | null; setupRequired: boolean }>(action);
+			const payload = readPayload<BootstrapLoadedPayload>(action);
 			return {
 				status: payload.user ? 'ready' : 'anonymous',
 				user: payload.user,
@@ -48,7 +53,7 @@ export function session(state = initialSession, action: Action): SessionState {
 			};
 		}
 		case SESSION_BOOTSTRAP_FAILED: {
-			const payload = readPayload<{ message: string }>(action);
+			const payload = readPayload<BootstrapFailedPayload>(action);
 			return { ...state, status: 'unreachable', error: payload.message };
 		}
 		case SESSION_SIGNED_OUT:

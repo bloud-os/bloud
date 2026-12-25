@@ -11,7 +11,7 @@
 
 import type { App } from '$lib/types';
 import { TOAST_DISMISSED, TOAST_PUSHED } from '../actions';
-import type { Action } from '../actions';
+import type { Action, ToastDismissedPayload, ToastPushedPayload } from '../actions';
 import { readPayload } from './readPayload';
 
 export type ToastTone = 'success' | 'error' | 'info';
@@ -35,11 +35,11 @@ export const TOAST_TTL_MS = 5_000;
 export function toasts(state = initialToasts, action: Action): ToastsState {
 	switch (action.type) {
 		case TOAST_PUSHED: {
-			const { tone, message } = readPayload<{ tone: ToastTone; message: string }>(action);
+			const { tone, message } = readPayload<ToastPushedPayload>(action);
 			return { items: [...state.items, { id: state.nextId, tone, message }], nextId: state.nextId + 1 };
 		}
 		case TOAST_DISMISSED: {
-			const { id } = readPayload<{ id: number }>(action);
+			const { id } = readPayload<ToastDismissedPayload>(action);
 			return { ...state, items: state.items.filter((t) => t.id !== id) };
 		}
 		default:

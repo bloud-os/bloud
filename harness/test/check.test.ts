@@ -11,7 +11,14 @@ import type { Page } from '@playwright/test';
  */
 
 /** A page that answers only what the assertions below read. */
-function fakePage(options: { url?: string; title?: string; text?: string; count?: number } = {}): Page {
+interface FakePageOptions {
+  url?: string;
+  title?: string;
+  text?: string;
+  count?: number;
+}
+
+function fakePage(options: FakePageOptions = {}): Page {
   return {
     url: () => options.url ?? 'http://app.localhost:8080/x',
     title: async () => options.title ?? 'App - Sign in',
@@ -29,7 +36,12 @@ function fakeDiag(problems: Problem[] = []): Diagnostics {
   } as unknown as Diagnostics;
 }
 
-function checkWith(options: { page?: Page; diag?: Diagnostics } = {}): Check {
+interface CheckWithOptions {
+  page?: Page;
+  diag?: Diagnostics;
+}
+
+function checkWith(options: CheckWithOptions = {}): Check {
   return new Check({
     name: 'a check',
     page: options.page ?? fakePage(),

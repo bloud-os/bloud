@@ -12,6 +12,22 @@ export interface GridSlot {
 	y: number;
 }
 
+export interface GridSize {
+	w: number;
+	h: number;
+}
+
+export interface GridRect {
+	x: number;
+	y: number;
+	w: number;
+	h: number;
+}
+
+export interface AutoPlacement {
+	autoPosition: true;
+}
+
 /**
  * First free slot for a `w`×`h` element at or below `fromY`, scanning rows
  * top-to-bottom and each row left-to-right.
@@ -51,7 +67,7 @@ export function firstFreeSlot(
 
 
 /** Where a new element goes, or `autoPosition` when GridStack picks the cell. */
-export type Placement = GridSlot | { autoPosition: true };
+export type Placement = GridSlot | AutoPlacement;
 
 /** Bottom row of the app and launcher block, so widgets start below it. */
 export function appBlockBottom(elements: GridElement[], occupied: GridNodeState[]): number {
@@ -68,7 +84,7 @@ export function appBlockBottom(elements: GridElement[], occupied: GridNodeState[
 /** Place a new element: stored position, auto-position, or the widget block. */
 export function placementFor(
 	element: GridElement,
-	size: { w: number; h: number },
+	size: GridSize,
 	elements: GridElement[],
 	occupied: GridNodeState[],
 	columns: number
@@ -82,10 +98,7 @@ export function placementFor(
 }
 
 /** Fit a stored position into the columns on screen. */
-export function fitToColumns(
-	element: GridElement,
-	columns: number
-): { x: number; y: number; w: number; h: number } {
+export function fitToColumns(element: GridElement, columns: number): GridRect {
 	const maxX = Math.max(0, columns - Math.min(element.w, columns));
 	return {
 		x: Math.min(Math.max(element.x ?? 0, 0), maxX),

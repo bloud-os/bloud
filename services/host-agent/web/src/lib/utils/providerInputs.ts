@@ -93,7 +93,7 @@ function mergeInput(
 			id,
 			key: field.key,
 			label: field.label,
-			kind: field.kind,
+			kind: field.kind === 'secret' ? 'secret' : 'value',
 			contracts: [contractName],
 			help: field.help ?? ''
 		});

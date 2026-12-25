@@ -89,6 +89,7 @@ export default tseslint.config(
       'build/**',
       'dist/**',
       'static/**',
+      'src/lib/clients/generated/**',
       'playwright-report/**',
       'test-results/**',
     ],

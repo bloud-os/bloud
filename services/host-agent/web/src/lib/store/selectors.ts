@@ -20,10 +20,10 @@
 
 import { AppStatus, type App, type CatalogApp } from '$lib/types';
 import type { AISettings } from '$lib/clients/settingsClient';
-import type { ManagedUser } from '$lib/clients/userClient';
+import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import type { ExternalApp } from '$lib/clients/settingsClient';
-import type { SetupStatus } from '$lib/clients/setupClient';
-import type { StorageStats, SystemStats } from '$lib/clients/systemClient';
+import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
+import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
 import type { RootState } from './reducers';
 import { isGridApp } from './reducers/apps';
 import type { AppsState } from './reducers/apps';

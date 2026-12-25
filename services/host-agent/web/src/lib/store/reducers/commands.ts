@@ -25,7 +25,14 @@ import {
 	COMMAND_SUPERSEDED,
 	COMMANDS_ABANDONED
 } from '../actions';
-import type { Action } from '../actions';
+import type {
+	Action,
+	CommandFailedPayload,
+	CommandRefinedPayload,
+	CommandSettledPayload,
+	CommandStartedPayload,
+	CommandSupersededPayload
+} from '../actions';
 import type { OptimisticPatch } from '../overlay';
 import { readPayload } from './readPayload';
 
@@ -97,12 +104,7 @@ export function commands(state = initialCommands, action: Action): CommandsState
 }
 
 function started(state: CommandsState, action: Action): CommandsState {
-	const { key, kind, at, optimistic } = readPayload<{
-		key: CommandKey;
-		kind: SettleKind;
-		at: number;
-		optimistic?: OptimisticPatch;
-	}>(action);
+	const { key, kind, at, optimistic } = readPayload<CommandStartedPayload>(action);
 	return {
 		byKey: {
 			...state.byKey,
@@ -117,19 +119,19 @@ function started(state: CommandsState, action: Action): CommandsState {
  * confirmed state, and the poll runs to its cap over a save that already landed.
  */
 function refined(state: CommandsState, action: Action): CommandsState {
-	const { key, patch } = readPayload<{ key: CommandKey; patch: OptimisticPatch | null }>(action);
+	const { key, patch } = readPayload<CommandRefinedPayload>(action);
 	const record = state.byKey[key];
 	if (!record || record.status !== 'pending') return state;
 	return { byKey: { ...state.byKey, [key]: { ...record, optimistic: patch ?? undefined } } };
 }
 
 function ended(state: CommandsState, action: Action, status: 'settled' | 'superseded'): CommandsState {
-	const { key, at } = readPayload<{ key: CommandKey; at: number }>(action);
+	const { key, at } = readPayload<CommandSettledPayload & CommandSupersededPayload>(action);
 	return mark(state, key, { status, settledAt: at, error: '', optimistic: undefined });
 }
 
 function failed(state: CommandsState, action: Action): CommandsState {
-	const { key, error, at } = readPayload<{ key: CommandKey; error: string; at: number }>(action);
+	const { key, error, at } = readPayload<CommandFailedPayload>(action);
 	return mark(state, key, { status: 'failed', settledAt: at, error, optimistic: undefined });
 }
 

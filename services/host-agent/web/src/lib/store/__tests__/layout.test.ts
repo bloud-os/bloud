@@ -19,7 +19,7 @@ import { dispatch, getState } from '../kernel';
 import { FakeServer, jsonResponse, resetStore, toastMessages } from './harness';
 import type { GridElement, HomeApp, HomeData, Launcher } from '$lib/types';
 
-function launcher(overrides: Partial<Launcher> & { id: string }): Launcher {
+function launcher(overrides: Partial<Launcher> & Pick<Launcher, 'id'>): Launcher {
 	return {
 		name: overrides.id,
 		url: 'https://example.com',
@@ -32,7 +32,7 @@ function launcher(overrides: Partial<Launcher> & { id: string }): Launcher {
 	};
 }
 
-function app(overrides: Partial<HomeApp> & { catalog_id: string }): HomeApp {
+function app(overrides: Partial<HomeApp> & Pick<HomeApp, 'catalog_id'>): HomeApp {
 	return {
 		id: 1,
 		display_name: overrides.catalog_id,

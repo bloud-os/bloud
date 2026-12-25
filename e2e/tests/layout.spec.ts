@@ -36,18 +36,33 @@ async function homeLayout(page: Page) {
   return (await homeState(page)).rows;
 }
 
+interface LayoutPosition {
+  type: string;
+  id: string;
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+}
+
+interface Point {
+  x: number;
+  y: number;
+}
+
+interface RevisionBody {
+  revision: number;
+}
+
 /** Write the full layout with the revision the server currently holds. */
-async function putLayout(
-  page: Page,
-  positions: Array<{ type: string; id: string; x: number; y: number; w: number; h: number }>,
-) {
+async function putLayout(page: Page, positions: LayoutPosition[]) {
   const { revision } = await homeState(page);
   const res = await page.request.put(new URL('/api/user/layout', page.url()).toString(), {
     data: { revision, positions },
   });
   const text = await res.text();
   expect(res.ok(), `${res.status()} ${text} body=${JSON.stringify({ revision, positions })}`).toBeTruthy();
-  return (JSON.parse(text) as { revision: number }).revision;
+  return (JSON.parse(text) as RevisionBody).revision;
 }
 
 /** One tile by its name, and the drag pitch of the grid it sits in. */
@@ -67,7 +82,7 @@ async function tileGeometry(page: Page, name: string) {
 }
 
 /** Press, cross the row, release. */
-async function dragBy(page: Page, from: { x: number; y: number }, distance: number) {
+async function dragBy(page: Page, from: Point, distance: number) {
   await page.mouse.move(from.x, from.y);
   await page.mouse.down();
   await page.waitForTimeout(80);

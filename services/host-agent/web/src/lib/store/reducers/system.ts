@@ -7,14 +7,19 @@
  * resource each.
  */
 
-import type { StorageStats, SystemStats } from '$lib/clients/systemClient';
+import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
 import {
 	SYSTEM_LOADED,
 	SYSTEM_READ_FAILED,
 	SYSTEM_READ_STARTED,
 	SYSTEM_RESET
 } from '../actions';
-import type { Action } from '../actions';
+import type {
+	Action,
+	SystemLoadedPayload,
+	SystemReadFailedPayload,
+	SystemReadStartedPayload
+} from '../actions';
 import { idleRead, readFailed, readLoaded, readStarted } from './readState';
 import type { ReadState } from './readState';
 import { readPayload } from './readPayload';
@@ -34,23 +39,19 @@ export const initialSystem: SystemState = {
 export function system(state = initialSystem, action: Action): SystemState {
 	switch (action.type) {
 		case SYSTEM_READ_STARTED: {
-			const { kind } = readPayload<{ kind: SystemKind }>(action);
+			const { kind } = readPayload<SystemReadStartedPayload>(action);
 			if (kind === 'status') return { ...state, status: readStarted(state.status) };
 			return { ...state, storage: readStarted(state.storage) };
 		}
 		case SYSTEM_LOADED: {
-			const payload = readPayload<{
-				kind: SystemKind;
-				value: SystemStats | StorageStats;
-				at: number;
-			}>(action);
+			const payload = readPayload<SystemLoadedPayload>(action);
 			if (payload.kind === 'status') {
 				return { ...state, status: readLoaded(payload.value as SystemStats, payload.at) };
 			}
 			return { ...state, storage: readLoaded(payload.value as StorageStats, payload.at) };
 		}
 		case SYSTEM_READ_FAILED: {
-			const { kind, error } = readPayload<{ kind: SystemKind; error: string }>(action);
+			const { kind, error } = readPayload<SystemReadFailedPayload>(action);
 			if (kind === 'status') {
 				return { ...state, status: readFailed(state.status, error) };
 			}

@@ -7,7 +7,7 @@
 	// is arriving, which are all facts about this column and nothing else.
 	import ChatAssistantMessage from './ChatAssistantMessage.svelte';
 	import ChatToolCalls from './ChatToolCalls.svelte';
-	import type { ChatMessage } from '$lib/clients/chatClient';
+	import type { ChatMessage } from '$lib/types';
 
 	interface ToolCallChip {
 		id: number;

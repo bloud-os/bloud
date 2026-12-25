@@ -6,7 +6,7 @@
  * tab is visible, using the same spacing and visibility rules as graphPoll.ts.
  */
 
-import { fetchSetupStatus } from '$lib/clients/setupClient';
+import { getSetupStatus } from '$lib/clients/generated/client';
 import { messageOf } from '$lib/utils/error';
 import { setupLoaded, setupReadFailed, setupReadStarted } from '../actions';
 import { dispatch } from '../kernel';
@@ -60,7 +60,7 @@ async function tick(): Promise<void> {
 	inflight = true;
 	dispatch(setupReadStarted());
 	try {
-		const status = await fetchSetupStatus();
+		const status = await getSetupStatus();
 		dispatch(setupLoaded({ status, at: Date.now() }));
 	} catch (err) {
 		dispatch(setupReadFailed({ error: messageOf(err, 'Could not load setup status') }));

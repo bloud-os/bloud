@@ -87,6 +87,12 @@ export const UI_ROUTES: Record<string, string> = {
 /** The two color schemes a run can force. */
 export type ColorScheme = 'light' | 'dark';
 
+/** Options for a second page in a browser context of its own. */
+export interface ForkOptions {
+  signedIn?: boolean;
+  colorScheme?: ColorScheme;
+}
+
 /** The viewport a `--mobile` run drives: the narrow layout a phone gets. */
 export const MOBILE_VIEWPORT = { width: 390, height: 844 };
 
@@ -256,7 +262,7 @@ export class HarnessSession {
    * that page holds the Authentik session, and signing out of it signs out of
    * everything behind it. The caller closes the returned session when it is done.
    */
-  async fork(options: { signedIn?: boolean; colorScheme?: ColorScheme } = {}): Promise<HarnessSession> {
+  async fork(options: ForkOptions = {}): Promise<HarnessSession> {
     const browser = this.page.context().browser();
     if (!browser) {
       throw new Error('this page has no browser to fork a context from');

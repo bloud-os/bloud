@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
 import { diffGrid, type GridNodeState } from '../gridDiff';
-import type { GridElement } from '$lib/types';
+import type { GridElement, Identified } from '$lib/types';
 
 const el = (id: string, over: Partial<GridElement> = {}): GridElement => ({
 	type: 'app',
@@ -21,7 +21,7 @@ const ns = (id: string, over: Partial<GridNodeState> = {}): GridNodeState => ({
 	...over
 });
 
-const ids = (els: { id: string }[]) => els.map((e) => e.id);
+const ids = (els: Identified[]) => els.map((e) => e.id);
 
 describe('diffGrid', () => {
 	it('removes grid nodes absent from the store', () => {

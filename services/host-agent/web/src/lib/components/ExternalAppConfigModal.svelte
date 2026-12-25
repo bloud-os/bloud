@@ -135,7 +135,11 @@
 		fieldValues = seeded;
 	}
 
-	function secretPlaceholder(input: { contracts: string[] }): string {
+	interface ContractInput {
+		contracts: string[];
+	}
+
+	function secretPlaceholder(input: ContractInput): string {
 		const held = input.contracts.some((contract) => storedSecrets.includes(contract));
 		return held ? 'Leave blank to keep the stored credential' : 'Required';
 	}

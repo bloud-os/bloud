@@ -12,7 +12,7 @@
 	import { layoutGraph } from '$lib/timeline/graphLayout';
 	import { syncGraph } from '$lib/timeline/graphSync';
 	import { theme } from '$lib/theme.svelte';
-	import type { DeveloperGraph } from '$lib/clients/developerClient';
+	import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/types';
 	import { graphView, isAdmin, select, startGraphPoll, stopGraphPoll } from '$lib/store';
 	import AppNode from '$lib/graph/AppNode.svelte';
 	import AppBox from '$lib/graph/AppBox.svelte';

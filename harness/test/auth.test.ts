@@ -14,12 +14,17 @@ interface Stub {
   fills: string[];
 }
 
+interface StubPageOptions {
+  flowArrives: boolean;
+  signedIn: boolean;
+}
+
 /**
  * A stand-in for the Playwright page. The redirect chain either arrives at
  * the flow page or it does not, and `/api/auth/me` answers `signedIn`.
  * Every locator method is a no-op, except `fill`, which records.
  */
-function stubPage(opts: { flowArrives: boolean; signedIn: boolean }): Stub {
+function stubPage(opts: StubPageOptions): Stub {
   const fills: string[] = [];
   const locator = {
     click: async () => {},
@@ -69,12 +74,14 @@ describe('ensureSignedIn', () => {
     expect(fills).toEqual([CREDENTIALS.username, CREDENTIALS.password]);
   });
 });
+interface LoginStubOptions {
+  visible?: boolean;
+  onFill?: (value: string) => void;
+  onWaitFor?: (options: unknown) => void;
+}
+
 describe('LoginPage.completeSignIn', () => {
-  function stubPage(options: {
-    visible?: boolean;
-    onFill?: (value: string) => void;
-    onWaitFor?: (options: unknown) => void;
-  } = {}) {
+  function stubPage(options: LoginStubOptions = {}) {
     const fills: string[] = [];
     const locator = {
       click: async () => {},

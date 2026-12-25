@@ -15,7 +15,7 @@ import { describe, expect, it } from 'vitest';
 import { overlayReady, project, satisfied } from '../overlay';
 import type { AppsState } from '../reducers/apps';
 import type { AISettings } from '$lib/clients/settingsClient';
-import type { ManagedUser } from '$lib/clients/userClient';
+import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import { app } from './harness';
 import { createStore } from 'redux';
 import { rootReducer } from '../reducers';
@@ -41,8 +41,8 @@ const AI: AISettings = {
 };
 
 const USERS: ManagedUser[] = [
-	{ id: 1, username: 'ada', name: 'Ada', is_admin: true, is_active: true },
-	{ id: 2, username: 'bob', name: 'Bob', is_admin: false, is_active: true }
+	{ id: 1, username: 'ada', name: 'Ada', email: 'ada@example.com', is_admin: true, is_active: true },
+	{ id: 2, username: 'bob', name: 'Bob', email: 'bob@example.com', is_admin: false, is_active: true }
 ];
 
 describe('apps.record', () => {
