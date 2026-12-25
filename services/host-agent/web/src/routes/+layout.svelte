@@ -3,7 +3,7 @@
 	import '../app.css';
 	import type { Snippet } from 'svelte';
 	import { onMount } from 'svelte';
-	import { replaceState } from '$app/navigation';
+	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import type { RouteId } from '$app/types';
@@ -89,7 +89,12 @@
 		if (!result.flag) return;
 		uiMode.choose(result.flag);
 		const target = resolve(result.url as RouteId);
-		replaceState(target, page.state);
+		void goto(target, {
+			replaceState: true,
+			noScroll: true,
+			keepFocus: true,
+			state: page.state
+		});
 	});
 
 	onMount(() => {

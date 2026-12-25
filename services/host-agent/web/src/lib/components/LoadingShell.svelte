@@ -277,6 +277,7 @@
 
 	.next-content {
 		margin-left: 0;
+		padding-top: 0;
 	}
 
 	.next-tabbar {

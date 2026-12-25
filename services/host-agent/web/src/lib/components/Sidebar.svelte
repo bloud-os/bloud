@@ -148,7 +148,7 @@
 				class="ui-mode-btn"
 				title={uiModeToggleLabel(uiMode.current)}
 				aria-label={uiModeToggleLabel(uiMode.current)}
-				onclick={() => uiMode.choose('next')}
+				onclick={() => uiMode.toggle()}
 			>
 				<Icon name="grid" size={16} />
 			</button>
