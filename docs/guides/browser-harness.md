@@ -311,7 +311,7 @@ screen at 390, 768, 1024, and 1440 pixels, and it names each file after the
 screen and the width instead of the time:
 
 ```bash
-npm run screenshots                       # the committed set in screenshots/
+npm run screenshots -- --look both        # the committed set in screenshots/
 node harness/bin/browser.mjs run screenshots --out /tmp/shots
 node harness/bin/browser.mjs run screenshots --look next --out /tmp/shots
 node harness/bin/browser.mjs run screenshots --look both --out /tmp/shots
@@ -328,10 +328,10 @@ pictures of one screen after two runs, and nothing compares them. With one name
 per pair, a refresh replaces the image, and the image diff in a pull request is
 the review.
 
-The set lives in [`screenshots/`](../../screenshots/README.md), and `npm run
-screenshots` refreshes it. The check captures the sign-in page on a page with no
-session, because the run's own page holds one and signing it out would take the
-rest of the sweep with it. `BLOUD_SHOT_WIDTHS` replaces the width list; an
+The set lives in [`screenshots/`](../../screenshots/README.md), and
+`npm run screenshots -- --look both` refreshes it. The check captures the
+sign-in page on a page with no session, because the run's own page holds one
+and signing it out would take the rest of the sweep with it. `BLOUD_SHOT_WIDTHS` replaces the width list; an
 unknown screen name fails the run rather than being dropped.
 
 ### Record the demo

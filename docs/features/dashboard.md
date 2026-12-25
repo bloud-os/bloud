@@ -1,7 +1,10 @@
 # Dashboard
 
-The home screen (`/`) is the app launcher plus optional widgets, on a single
-drag-and-drop grid.
+The next look is the default dashboard. This document describes the classic
+shell, which stays reachable with `?ui=classic` for one release.
+
+The classic home screen (`/`) is the app launcher plus optional widgets, on a
+single drag-and-drop grid.
 
 ## Layout model
 

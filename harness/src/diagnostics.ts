@@ -244,14 +244,16 @@ function isBloudOrigin(url: string | undefined): boolean {
  * before the identity provider has answered, and the honest answer is 401. The
  * Bloud dashboard does the same on a cold load. That is the protocol working, so
  * a caller that wants faults and not noise filters it out, and says what it
- * filtered: nothing is dropped silently here.
+ * filtered: nothing is dropped silently here. A 403 on the dashboard cold-load
+ * paths is an authorization answer, not a sign-in round trip, so it stays a
+ * problem.
  */
 export function isAuthRoundTripNoise(problem: Problem): boolean {
-  const isAuthFailure =
-    /\b40[13]\b/.test(problem.detail) || /status of a 40[13]/.test(problem.detail);
+  const is401 = /\b401\b/.test(problem.detail) || /status of a 401/.test(problem.detail);
+  const isAuthFailure = is401 || /\b403\b/.test(problem.detail) || /status of a 403/.test(problem.detail);
   if (!isAuthFailure) return false;
   if (/auth|session/i.test(`${problem.url ?? ''} ${problem.detail}`)) return true;
-  return isBloudOrigin(problem.url) && COLD_LOAD_PATHS.test(problem.url ?? '');
+  return is401 && isBloudOrigin(problem.url) && COLD_LOAD_PATHS.test(problem.url ?? '');
 }
 
 /**

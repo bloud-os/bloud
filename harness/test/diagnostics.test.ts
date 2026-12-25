@@ -40,6 +40,25 @@ describe('isAuthRoundTripNoise', () => {
     ).toBe(false);
   });
 
+  it('reports a 403 on a cold-load path as a problem', () => {
+    for (const path of [
+      '/api/apps',
+      '/api/external-apps',
+      '/api/settings/public-url',
+      '/api/system/storage',
+      '/api/system/status',
+    ]) {
+      expect(
+        isAuthRoundTripNoise({
+          kind: 'http',
+          url: `http://localhost:8080${path}`,
+          detail: '403 on GET',
+        }),
+        path,
+      ).toBe(false);
+    }
+  });
+
   it('reports the same cold-load path on an app origin', () => {
     for (const path of [
       '/api/apps',

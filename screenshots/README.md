@@ -74,7 +74,7 @@ home grid on a desktop.
 ## How to use it for a review
 
 1. Make the change.
-2. Run `npm run screenshots`.
+2. Run `npm run screenshots -- --look both`.
 3. Read the image diff in the pull request.
 
 The images show the instance they were taken from. The catalog and the home grid
