@@ -335,3 +335,39 @@ func TestMigrate_AppsConfigColumn(t *testing.T) {
 		t.Errorf("ledger rows = %d after rerun, want %d (no duplicate stamps)", after, before)
 	}
 }
+
+// TestMigrate_LayoutRevisionColumn covers migration 17: an existing
+// user_preferences row gains layout_revision at 0, and a fresh database
+// already carries the column from schema.sql.
+func TestMigrate_LayoutRevisionColumn(t *testing.T) {
+	db := openRawDB(t)
+	if _, err := db.Exec(`CREATE TABLE user_preferences (
+		username TEXT PRIMARY KEY,
+		layout TEXT DEFAULT '[]',
+		created_at TEXT DEFAULT (datetime('now'))
+	)`); err != nil {
+		t.Fatalf("create legacy user_preferences: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO user_preferences (username) VALUES ('alice')`); err != nil {
+		t.Fatalf("seed user: %v", err)
+	}
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	has, err := columnExists(db, "user_preferences", "layout_revision")
+	if err != nil {
+		t.Fatalf("columnExists user_preferences.layout_revision: %v", err)
+	}
+	if !has {
+		t.Fatal("user_preferences.layout_revision missing after migration")
+	}
+	var revision int
+	if err := db.QueryRow(`SELECT layout_revision FROM user_preferences WHERE username = 'alice'`).Scan(&revision); err != nil {
+		t.Fatalf("read layout_revision: %v", err)
+	}
+	if revision != 0 {
+		t.Errorf("existing row layout_revision = %d, want 0", revision)
+	}
+}

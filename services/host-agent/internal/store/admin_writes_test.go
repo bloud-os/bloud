@@ -3,8 +3,10 @@
 package store
 
 import (
+	"errors"
 	"io"
 	"log/slog"
+	"sync"
 	"testing"
 	"time"
 
@@ -76,10 +78,11 @@ func TestPositionStore_SetForUserReplacesTheLayout(t *testing.T) {
 	positions := NewPositionStore(db)
 
 	x, y := 1, 2
-	require.NoError(t, positions.SetForUser("alice", []Position{
+	_, err := positions.SetForUser("alice", []Position{
 		{ElementID: "jellyfin", ElementType: "app", X: &x, Y: &y, W: 2, H: 2},
 		{ElementID: "clock", ElementType: "widget", W: 1, H: 1},
-	}))
+	}, 0)
+	require.NoError(t, err)
 
 	byID := storedPositions(t, positions, "alice")
 	require.Len(t, byID, 2)
@@ -89,15 +92,106 @@ func TestPositionStore_SetForUserReplacesTheLayout(t *testing.T) {
 
 	// A save is the whole layout, not a patch: a tile the operator removed must
 	// not survive because the write only upserted the ones it still had.
-	require.NoError(t, positions.SetForUser("alice", []Position{
+	_, err = positions.SetForUser("alice", []Position{
 		{ElementID: "bandcamp", ElementType: "launcher", W: 1, H: 1},
-	}))
+	}, 1)
+	require.NoError(t, err)
 	byID = storedPositions(t, positions, "alice")
 	require.Len(t, byID, 1)
 	assert.Contains(t, byID, "bandcamp")
 
-	require.NoError(t, positions.SetForUser("alice", nil))
+	_, err = positions.SetForUser("alice", nil, 2)
+	require.NoError(t, err)
 	assert.Empty(t, storedPositions(t, positions, "alice"))
+}
+
+func TestPositionStore_RevisionIncrementsOnMatch(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	positions := NewPositionStore(db)
+
+	got, revision, err := positions.GetForUser("alice")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+	assert.Equal(t, 0, revision, "a user with no layout starts at revision 0")
+
+	newRevision, err := positions.SetForUser("alice", []Position{{ElementID: "first", ElementType: "app", W: 1, H: 1}}, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 1, newRevision, "the first save creates the preferences row and returns 1")
+
+	got, revision, err = positions.GetForUser("alice")
+	require.NoError(t, err)
+	assert.Equal(t, 1, revision)
+	require.Len(t, got, 1)
+	assert.Equal(t, "first", got[0].ElementID)
+
+	newRevision, err = positions.SetForUser("alice", []Position{{ElementID: "second", ElementType: "app", W: 1, H: 1}}, 1)
+	require.NoError(t, err)
+	assert.Equal(t, 2, newRevision)
+	got, revision, err = positions.GetForUser("alice")
+	require.NoError(t, err)
+	assert.Equal(t, 2, revision)
+	require.Len(t, got, 1)
+	assert.Equal(t, "second", got[0].ElementID)
+}
+
+func TestPositionStore_StaleRevisionChangesNothing(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	positions := NewPositionStore(db)
+
+	_, err := positions.SetForUser("alice", []Position{{ElementID: "saved", ElementType: "app", W: 1, H: 1}}, 0)
+	require.NoError(t, err)
+
+	_, err = positions.SetForUser("alice", []Position{{ElementID: "stale", ElementType: "app", W: 1, H: 1}}, 0)
+	require.Error(t, err)
+	var conflict *RevisionConflictError
+	require.True(t, errors.As(err, &conflict))
+	assert.Equal(t, 1, conflict.CurrentRevision)
+
+	got, revision, err := positions.GetForUser("alice")
+	require.NoError(t, err)
+	assert.Equal(t, 1, revision, "a rejected write does not move the revision")
+	require.Len(t, got, 1)
+	assert.Equal(t, "saved", got[0].ElementID, "a rejected write leaves the stored layout alone")
+}
+
+func TestPositionStore_ConcurrentWritesFromSameRevisionSerialize(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	positions := NewPositionStore(db)
+	_, err := positions.SetForUser("alice", []Position{}, 0)
+	require.NoError(t, err)
+
+	const writers = 2
+	start := make(chan struct{})
+	results := make(chan error, writers)
+	var wg sync.WaitGroup
+	for i := 0; i < writers; i++ {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			<-start
+			_, err := positions.SetForUser("alice", []Position{
+				{ElementID: string(rune('a' + i)), ElementType: "app", W: 1, H: 1},
+			}, 1)
+			results <- err
+		}(i)
+	}
+	close(start)
+	wg.Wait()
+	close(results)
+
+	var wins, conflicts int
+	for err := range results {
+		if err == nil {
+			wins++
+			continue
+		}
+		var conflict *RevisionConflictError
+		require.True(t, errors.As(err, &conflict), "a losing write must be a revision conflict, got %v", err)
+		assert.Equal(t, 2, conflict.CurrentRevision)
+		conflicts++
+	}
+	assert.Equal(t, 1, wins)
+	assert.Equal(t, 1, conflicts)
 }
 
 func TestPositionStore_UsersDoNotShareALayout(t *testing.T) {
@@ -107,8 +201,10 @@ func TestPositionStore_UsersDoNotShareALayout(t *testing.T) {
 	require.NoError(t, prefs.EnsureUser("bob"))
 	positions := NewPositionStore(db)
 
-	require.NoError(t, positions.SetForUser("alice", []Position{{ElementID: "alice-tile", ElementType: "app", W: 1, H: 1}}))
-	require.NoError(t, positions.SetForUser("bob", []Position{{ElementID: "bob-tile", ElementType: "app", W: 1, H: 1}}))
+	_, err := positions.SetForUser("alice", []Position{{ElementID: "alice-tile", ElementType: "app", W: 1, H: 1}}, 0)
+	require.NoError(t, err)
+	_, err = positions.SetForUser("bob", []Position{{ElementID: "bob-tile", ElementType: "app", W: 1, H: 1}}, 0)
+	require.NoError(t, err)
 
 	assert.Contains(t, storedPositions(t, positions, "alice"), "alice-tile")
 	assert.Contains(t, storedPositions(t, positions, "bob"), "bob-tile")
@@ -124,13 +220,15 @@ func TestPositionStore_DeleteForElementRemovesEveryUsersRow(t *testing.T) {
 	require.NoError(t, prefs.EnsureUser("bob"))
 	positions := NewPositionStore(db)
 
-	require.NoError(t, positions.SetForUser("alice", []Position{
+	_, err := positions.SetForUser("alice", []Position{
 		{ElementID: "jellyfin", ElementType: "app", W: 1, H: 1},
 		{ElementID: "clock", ElementType: "widget", W: 1, H: 1},
-	}))
-	require.NoError(t, positions.SetForUser("bob", []Position{
+	}, 0)
+	require.NoError(t, err)
+	_, err = positions.SetForUser("bob", []Position{
 		{ElementID: "jellyfin", ElementType: "app", W: 1, H: 1},
-	}))
+	}, 0)
+	require.NoError(t, err)
 
 	require.NoError(t, positions.DeleteForElement("jellyfin", "app"))
 
@@ -148,8 +246,10 @@ func TestPositionStore_DeleteForElementMatchesType(t *testing.T) {
 	require.NoError(t, prefs.EnsureUser("bob"))
 	positions := NewPositionStore(db)
 
-	require.NoError(t, positions.SetForUser("alice", []Position{{ElementID: "shared", ElementType: "app", W: 1, H: 1}}))
-	require.NoError(t, positions.SetForUser("bob", []Position{{ElementID: "shared", ElementType: "launcher", W: 1, H: 1}}))
+	_, err := positions.SetForUser("alice", []Position{{ElementID: "shared", ElementType: "app", W: 1, H: 1}}, 0)
+	require.NoError(t, err)
+	_, err = positions.SetForUser("bob", []Position{{ElementID: "shared", ElementType: "launcher", W: 1, H: 1}}, 0)
+	require.NoError(t, err)
 
 	require.NoError(t, positions.DeleteForElement("shared", "app"))
 
@@ -165,8 +265,10 @@ func TestPreferencesStore_DeleteUserCascadesToPositions(t *testing.T) {
 	positions := NewPositionStore(db)
 	require.NoError(t, prefs.EnsureUser("alice"))
 	require.NoError(t, prefs.EnsureUser("bob"))
-	require.NoError(t, positions.SetForUser("alice", []Position{{ElementID: "a", ElementType: "app", W: 1, H: 1}}))
-	require.NoError(t, positions.SetForUser("bob", []Position{{ElementID: "b", ElementType: "app", W: 1, H: 1}}))
+	_, err := positions.SetForUser("alice", []Position{{ElementID: "a", ElementType: "app", W: 1, H: 1}}, 0)
+	require.NoError(t, err)
+	_, err = positions.SetForUser("bob", []Position{{ElementID: "b", ElementType: "app", W: 1, H: 1}}, 0)
+	require.NoError(t, err)
 
 	require.NoError(t, prefs.DeleteUser("alice"))
 	hasUsers, err := prefs.HasUsers()
@@ -285,7 +387,7 @@ func TestExternalAppStore_FindBySource(t *testing.T) {
 
 func storedPositions(t *testing.T, positions *PositionStore, username string) map[string]Position {
 	t.Helper()
-	got, err := positions.GetForUser(username)
+	got, _, err := positions.GetForUser(username)
 	require.NoError(t, err)
 	byID := make(map[string]Position, len(got))
 	for _, p := range got {

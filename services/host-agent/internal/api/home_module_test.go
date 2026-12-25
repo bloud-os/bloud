@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -48,9 +49,9 @@ func TestHomeModule_GetLayout_WithPositions(t *testing.T) {
 	appStore.AddApp(&store.InstalledApp{CatalogID: "jellyfin", DisplayName: "Jellyfin", IsSystem: false})
 
 	x, y := 0, 0
-	_ = posStore.SetForUser("alice", []store.Position{
+	_, _ = posStore.SetForUser("alice", []store.Position{
 		{ElementID: "jellyfin", ElementType: "app", X: &x, Y: &y, W: 2, H: 2},
-	})
+	}, 0)
 
 	getLaunchPaths := func() map[string]string { return nil }
 	mod := NewHomeModule(posStore, appStore, getLaunchPaths, logger)
@@ -128,8 +129,9 @@ func TestHomeModule_SetLayout(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
 
 	mod := NewHomeModule(posStore, appStore, func() map[string]string { return nil }, logger)
-	err := mod.SetLayout("alice", []store.Position{})
+	revision, err := mod.SetLayout("alice", []store.Position{}, 0)
 	assert.NoError(t, err)
+	assert.Equal(t, 1, revision)
 }
 
 // ---- HTTP handler tests ----
@@ -159,6 +161,11 @@ func TestHomeHTTP_GetLayout(t *testing.T) {
 	err := json.NewDecoder(w.Body).Decode(&resp)
 	require.NoError(t, err)
 	assert.Len(t, resp.Apps, 1)
+	assert.Equal(t, 0, resp.LayoutRevision)
+
+	payload, err := json.Marshal(resp)
+	require.NoError(t, err)
+	assert.Contains(t, string(payload), `"layoutRevision":0`)
 }
 
 func TestHomeHTTP_SetLayout(t *testing.T) {
@@ -171,13 +178,17 @@ func TestHomeHTTP_SetLayout(t *testing.T) {
 	r := chi.NewRouter()
 	NewHomeRouter(mod, r)
 
-	body := `[]`
+	body := `{"revision":0,"positions":[]}`
 	req := httptest.NewRequest(http.MethodPut, "/user/layout", strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, "saved", resp["status"])
+	assert.Equal(t, float64(1), resp["revision"])
 }
 
 func TestHomeHTTP_SetLayout_InvalidBody(t *testing.T) {
@@ -197,6 +208,89 @@ func TestHomeHTTP_SetLayout_InvalidBody(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestHomeHTTP_SetLayout_MissingRevision(t *testing.T) {
+	posStore := NewFakePositionStore()
+	appStore := NewFakeAppStore()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	mod := NewHomeModule(posStore, appStore, func() map[string]string { return nil }, logger)
+	r := chi.NewRouter()
+	NewHomeRouter(mod, r)
+
+	for _, body := range []string{`{"positions":[]}`, `{"revision":"0","positions":[]}`, `{"revision":null,"positions":[]}`} {
+		req := httptest.NewRequest(http.MethodPut, "/user/layout", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		assert.Equal(t, http.StatusBadRequest, w.Code, "body %s", body)
+	}
+}
+
+func TestHomeHTTP_SetLayout_StaleRevisionConflict(t *testing.T) {
+	posStore := NewFakePositionStore()
+	appStore := NewFakeAppStore()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+	_, err := posStore.SetForUser("alice", []store.Position{}, 0)
+	require.NoError(t, err)
+
+	mod := NewHomeModule(posStore, appStore, func() map[string]string { return nil }, logger)
+	r := chi.NewRouter()
+	NewHomeRouter(mod, r)
+
+	req := httptest.NewRequest(http.MethodPut, "/user/layout", strings.NewReader(`{"revision":0,"positions":[]}`))
+	req.Header.Set("Content-Type", "application/json")
+	user := &store.User{Username: "alice", Role: store.RoleMember}
+	req = req.WithContext(context.WithValue(req.Context(), userContextKey, user))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+
+	assert.Equal(t, http.StatusConflict, w.Code)
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
+	assert.Equal(t, float64(1), resp["revision"])
+}
+
+func TestHomeHTTP_SetLayout_IncrementsRevision(t *testing.T) {
+	posStore := NewFakePositionStore()
+	appStore := NewFakeAppStore()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	mod := NewHomeModule(posStore, appStore, func() map[string]string { return nil }, logger)
+	r := chi.NewRouter()
+	NewHomeRouter(mod, r)
+
+	send := func(revision int) *httptest.ResponseRecorder {
+		body := fmt.Sprintf(`{"revision":%d,"positions":[]}`, revision)
+		req := httptest.NewRequest(http.MethodPut, "/user/layout", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		user := &store.User{Username: "alice", Role: store.RoleMember}
+		req = req.WithContext(context.WithValue(req.Context(), userContextKey, user))
+		w := httptest.NewRecorder()
+		r.ServeHTTP(w, req)
+		return w
+	}
+
+	first := send(0)
+	require.Equal(t, http.StatusOK, first.Code)
+	var resp map[string]any
+	require.NoError(t, json.Unmarshal(first.Body.Bytes(), &resp))
+	assert.Equal(t, float64(1), resp["revision"])
+
+	// GET now reports the stored revision.
+	req := httptest.NewRequest(http.MethodGet, "/user/home", nil)
+	req = req.WithContext(context.WithValue(req.Context(), userContextKey, &store.User{Username: "alice", Role: store.RoleMember}))
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	var home homeResponse
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &home))
+	assert.Equal(t, 1, home.LayoutRevision)
+
+	second := send(1)
+	require.Equal(t, http.StatusOK, second.Code)
+	require.NoError(t, json.Unmarshal(second.Body.Bytes(), &resp))
+	assert.Equal(t, float64(2), resp["revision"])
 }
 
 // TestHomeModule_GetLayout_ClientAccess pins the flag the dashboard's
@@ -273,9 +367,11 @@ func TestHomeModule_ExternalRecordGridRoundTrip(t *testing.T) {
 
 	// Position it.
 	x, y := 3, 2
-	require.NoError(t, mod.SetLayout("alice", []store.Position{
+	newRevision, err := mod.SetLayout("alice", []store.Position{
 		{ElementID: "nas-router", ElementType: "launcher", X: &x, Y: &y, W: 2, H: 1},
-	}))
+	}, 0)
+	require.NoError(t, err)
+	assert.Equal(t, 1, newRevision)
 
 	home, err := mod.GetLayout("alice")
 	require.NoError(t, err)

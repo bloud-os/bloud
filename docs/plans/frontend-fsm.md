@@ -61,8 +61,8 @@ Not landed, and named so the next reader does not assume otherwise:
   reads are still component-local. The write-path check covers writes only,
   because the wider rule needs those reads migrated first.
 - **Phase 5.** The widgets still own their timers (a row each in the `EXCEPTIONS`
-  table of `scripts/no-component-timers.mjs`), and the layout write has no
-  revision, so two tabs still clobber each other.
+  table of `scripts/no-component-timers.mjs`). The layout write now carries a
+  revision and rejects a stale save.
 - **`check:no-legacy-store`** is in, with an empty exception table: nothing in the
   tree imports `svelte/store`, and the check is what keeps it that way.
 - **`check:no-component-fetch` and `check:bundle-budget`.** The fetch check needs

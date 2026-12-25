@@ -165,5 +165,7 @@ export interface HomeData {
 	/** Optional so older snapshots (and tests) that predate launchers still typecheck. */
 	launchers?: Launcher[];
 	widgets: HomeWidget[];
+	/** Layout revision the positions were read at; 0 when older payloads omit it. */
+	layoutRevision?: number;
 }
 

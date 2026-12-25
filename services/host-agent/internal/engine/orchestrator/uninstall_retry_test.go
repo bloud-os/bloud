@@ -63,11 +63,13 @@ type recordingPositionStore struct {
 	deleted []string
 }
 
-func (p *recordingPositionStore) GetForUser(string) ([]store.Position, error) {
-	return nil, nil
+func (p *recordingPositionStore) GetForUser(string) ([]store.Position, int, error) {
+	return nil, 0, nil
 }
 
-func (p *recordingPositionStore) SetForUser(string, []store.Position) error { return nil }
+func (p *recordingPositionStore) SetForUser(string, []store.Position, int) (int, error) {
+	return 0, nil
+}
 
 func (p *recordingPositionStore) DeleteForElement(elementID, elementType string) error {
 	p.deleted = append(p.deleted, elementID+":"+elementType)

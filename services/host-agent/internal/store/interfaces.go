@@ -41,8 +41,8 @@ var _ PreferencesStoreInterface = (*PreferencesStore)(nil)
 
 // PositionStoreInterface defines the interface for managing user grid positions.
 type PositionStoreInterface interface {
-	GetForUser(username string) ([]Position, error)
-	SetForUser(username string, positions []Position) error
+	GetForUser(username string) ([]Position, int, error)
+	SetForUser(username string, positions []Position, revision int) (int, error)
 	// DeleteForElement removes every user's position row for one grid element.
 	// Uninstall uses it so a removed app does not leave an orphaned position.
 	DeleteForElement(elementID, elementType string) error
