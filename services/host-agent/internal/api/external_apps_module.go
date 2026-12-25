@@ -137,10 +137,10 @@ func (m *externalAppsModule) AddHandler() http.HandlerFunc {
 		spec.ID = uuid.NewString()
 		intent := orchestrator.NewAddExternalAppIntent(spec)
 		m.orch.Submit(intent)
-		respondJSON(w, http.StatusAccepted, map[string]any{
-			"status":   "accepted",
-			"intentId": intent.IntentID(),
-			"app":      m.readBack(spec),
+		respondJSON(w, http.StatusAccepted, ExternalAppAcceptedResponse{
+			App:      m.readBack(spec),
+			IntentID: intent.IntentID(),
+			Status:   "accepted",
 		})
 	}
 }
@@ -182,7 +182,7 @@ func (m *externalAppsModule) UpdateHandler() http.HandlerFunc {
 		}
 		intent := orchestrator.NewUpdateExternalAppIntent(spec)
 		m.orch.Submit(intent)
-		respondJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "intentId": intent.IntentID()})
+		respondJSON(w, http.StatusAccepted, ExternalAppIntentAcceptedResponse{IntentID: intent.IntentID(), Status: "accepted"})
 	}
 }
 
@@ -195,7 +195,7 @@ func (m *externalAppsModule) DeleteHandler() http.HandlerFunc {
 		}
 		intent := orchestrator.NewRemoveExternalAppIntent(chi.URLParam(r, "id"))
 		m.orch.Submit(intent)
-		respondJSON(w, http.StatusAccepted, map[string]any{"status": "accepted", "intentId": intent.IntentID()})
+		respondJSON(w, http.StatusAccepted, ExternalAppIntentAcceptedResponse{IntentID: intent.IntentID(), Status: "accepted"})
 	}
 }
 

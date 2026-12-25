@@ -2,6 +2,10 @@
 
 > Moved from [`../../AGENTS.md`](../../AGENTS.md). The handler source is [`../../services/host-agent/internal/api/`](../../services/host-agent/internal/api/).
 
+The machine-readable contract is [`../api/openapi.json`](../api/openapi.json). The route
+manifest and the Go payload types generate it. Run `./bloud openapi --write` to refresh the
+document, and `./bloud openapi --check` to find drift. The document excludes `/mcp`.
+
 
 - Public: `GET /health`, `GET /auth/login`, `GET /auth/callback`,
   `POST /auth/logout`, `GET /api/health`, `GET /api/setup/status`,

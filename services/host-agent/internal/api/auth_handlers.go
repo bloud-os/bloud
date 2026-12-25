@@ -58,10 +58,10 @@ func (m *authModule) GetCurrentUserHandler() http.HandlerFunc {
 			return
 		}
 
-		respondJSON(w, http.StatusOK, map[string]any{
-			"id":       session.UserID,
-			"username": session.Username,
-			"role":     session.Role,
+		respondJSON(w, http.StatusOK, CurrentUserResponse{
+			ID:       session.UserID,
+			Role:     session.Role,
+			Username: session.Username,
 		})
 	}
 }

@@ -223,19 +223,7 @@ func NewRouter(
 	r := chi.NewRouter()
 	applyRouterMiddleware(r, cfg)
 
-	// Public routes
-	pub := r.With(mods.requestTimeout)
-	pub.Get("/health", mods.system.HealthHandler())
-	pub.Get("/auth/login", mods.auth.LoginHandler())
-	pub.Get("/auth/callback", mods.auth.CallbackHandler())
-	pub.Post("/auth/logout", mods.auth.LogoutHandler())
-	// The per-app waiting page. It is public because Traefik's error middleware
-	// fetches it on behalf of a visitor to an app whose container is down,
-	// before that visitor has a Bloud session, and because the page polls it
-	// again to find out when the app is serving.
-	pub.Get("/bloud-loading/{name}", mods.apps.AppLoadingHandler())
-
-	mods.registerRoutes(r)
+	registerManifestRoutes(r, mods, logger)
 
 	// The MCP endpoint is direct-only on the agent port: the base Traefik
 	// config excludes /mcp from the public catch-all, so it is reachable only
@@ -247,7 +235,6 @@ func NewRouter(
 		respondError(w, http.StatusNotFound, "not found")
 	})
 
-	setupFrontendHelper(r.With(mods.requestTimeout), logger)
 	return r, mods.realOrch
 }
 
@@ -286,9 +273,6 @@ type routerModules struct {
 	mcp *mcpModule
 
 	requestTimeout func(http.Handler) http.Handler
-	// chatTimeout bounds the chat route, which runs an agent loop that makes
-	// several model calls and so outlives the default request budget.
-	chatTimeout    func(http.Handler) http.Handler
 	authMiddleware func(http.Handler) http.Handler
 	realOrch       *orchestrator.Orchestrator
 }
@@ -403,10 +387,6 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		// No global request timeout on the router: SSE streams must outlive a
 		// single request. Non-streaming routes opt in explicitly via With().
 		requestTimeout: middleware.Timeout(60 * time.Second),
-		// The chat route is the one non-streaming route that can run long: the
-		// agent loop makes several model calls. Five minutes is a ceiling, not a
-		// target; a healthy reply lands in seconds.
-		chatTimeout: middleware.Timeout(5 * time.Minute),
 	}
 	// The MCP module is built last: it reads through the finished set.
 	mods.mcp = newMCPModule(deps, cfg, mods)
@@ -442,131 +422,54 @@ func applyRouterMiddleware(r *chi.Mux, cfg ServerConfig) {
 	}
 }
 
-// registerRoutes mounts the /api subtree: the long-lived streams, the
-// non-streaming public routes that first-run needs before any credential
-// exists, and the authenticated and admin tiers above them.
-func (m *routerModules) registerRoutes(r chi.Router) {
-	r.Route("/api", func(api chi.Router) {
-		// SSE streaming routes: authenticated, but exempt from the request
-		// timeout: these are long-lived streams, not single requests.
-		stream := api.With(m.authMiddleware)
-		NewEventsRouter(m.events, stream)
-		stream.Get("/system/status/stream", m.system.SystemStatusStreamHandler())
-
-		// Non-streaming public routes. The setup pair must be reachable before
-		// any credential exists: first-run has no user to authenticate as.
-		// Everything else under /api is authenticated: the system info routes
-		// report the host's CPU, memory, disk, and container topology, and a
-		// public origin has no business serving them.
-		npub := api.With(m.requestTimeout)
-		npub.Get("/health", m.system.HealthHandler())
-		NewSetupRouter(m.settings, npub)
-		npub.Get("/auth/me", m.auth.GetCurrentUserHandler())
-
-		// Authenticated non-streaming routes
-		auth := api.With(m.requestTimeout, m.authMiddleware)
-
-		// System info: status and storage report the host, the developer graph
-		// reports container names, topology, and lifecycle phases. The UI needs
-		// them for a signed-in user; an unauthenticated caller gets 401.
-		auth.Get("/system/status", m.system.SystemStatusHandler())
-		auth.Get("/system/storage", m.system.StorageHandler())
-		auth.Get("/system/developer", m.system.DeveloperGraphHandler())
-
-		// Operator-only diagnostics: reports resolver upstreams and container
-		// names from inside the runtime.
-		auth.Get("/system/diagnostics", m.system.DiagnosticsHandler())
-
-		// User-accessible routes (registered directly)
-		NewAppsRouter(m.apps, auth)
-		NewHomeRouter(m.home, auth)
-
-		// The chat route is authenticated like the user routes but is not
-		// admin-only: reading instance state is something any signed-in user may
-		// do. It gets its own, longer timeout because the agent loop makes
-		// several model calls.
-		NewChatRouter(m.chat, api.With(m.chatTimeout, m.authMiddleware))
-
-		// Admin-only routes
-		admin := auth.With(adminMiddlewareFn)
-		admin.Post("/apps/refresh-catalog", m.apps.RefreshCatalogHandler())
-		admin.Get("/apps/{name}/logs", m.mcp.AppLogsHandler())
-		admin.Get("/system/rebuild/stream", rebuildStreamHandler())
-		NewSettingsRouter(m.settings, admin)
-		RegisterAIRoutes(m.ai, admin)
-		m.external.Register(admin)
-
-		// The terminal session is a long-lived WebSocket stream, so it sits on
-		// its own chain: authenticated and admin-only, but without the request
-		// timeout, the same way the SSE streams above skip it.
-		term := api.With(m.authMiddleware, adminMiddlewareFn)
-		m.terminal.Register(term)
-
-		// Client credentials: reveal and rotate for credentials a provider
-		// declares under `clientAccess`. Admin-only, because the reveal
-		// endpoint returns a live credential, and the admin position is the
-		// only thing standing between that and any authenticated user.
-		m.clientCreds.Register(admin)
-	})
-}
-
 // ---- Frontend ----
 
 func setupFrontendHelper(r chi.Router, logger *slog.Logger) {
-	buildDir := filepath.Join("web", "build")
+	r.Get("/*", frontendHandler(logger))
+}
 
-	// Dev switch: serve the dashboard from a live `vite dev` server so a saved
-	// file reaches the browser without a rebuild. Everything else about the
-	// origin stays as it is in a real deployment, which is what keeps the OIDC
-	// round trip working (see DevViteURLEnv).
+func frontendHandler(logger *slog.Logger) http.HandlerFunc {
+	buildDir := filepath.Join("web", "build")
 	if proxy, configured, err := viteDevProxyFromEnv(logger); configured {
 		if err != nil {
 			logger.Error("ignoring unusable vite dev proxy target", "error", err)
-			r.Get("/*", func(w http.ResponseWriter, _ *http.Request) {
+			return func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Cache-Control", "no-store")
 				http.Error(w, viteProxyErrorBody(err), http.StatusServiceUnavailable)
-			})
-			return
+			}
 		}
 		logger.Info("proxying frontend to the vite dev server", "env", DevViteURLEnv)
-		r.Get("/*", proxy.ServeHTTP)
-		return
+		return proxy.ServeHTTP
 	}
-
 	if _, err := os.Stat(buildDir); os.IsNotExist(err) {
 		logger.Warn("frontend build directory not found, serving fallback HTML")
-		r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
+		return func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "text/html")
 			w.Header().Set("Cache-Control", "no-store")
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write(devDashboardHTML)
-		})
-		return
+		}
 	}
-
 	logger.Info("serving frontend from filesystem", "path", buildDir)
-	r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
+	return func(w http.ResponseWriter, r *http.Request) {
 		urlPath := r.URL.Path
 		if urlPath == "/" {
 			urlPath = "/index.html"
 		}
 		filePath := filepath.Join(buildDir, filepath.Clean(urlPath))
-
 		if _, err := os.Stat(filePath); os.IsNotExist(err) {
 			w.Header().Set("Cache-Control", "no-store")
 			http.ServeFile(w, r, filepath.Join(buildDir, "index.html"))
 			return
 		}
-
 		switch {
 		case urlPath == "/index.html":
 			w.Header().Set("Cache-Control", "no-store")
 		case strings.HasPrefix(urlPath, "/_app/immutable/"):
 			w.Header().Set("Cache-Control", "public, immutable, max-age=31536000")
 		}
-
 		http.ServeFile(w, r, filePath)
-	})
+	}
 }
 
 // ---- Auth initialization ----

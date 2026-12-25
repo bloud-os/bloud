@@ -84,7 +84,7 @@ func (m *settingsModule) SetPublicURLHandler() http.HandlerFunc {
 		// The canonical origin comes back so the caller can compare what it typed
 		// against what is stored without re-implementing the parser. It reports
 		// "saved": the apps reach the new address when the pass finishes.
-		respondJSON(w, http.StatusOK, map[string]string{"url": origin})
+		respondJSON(w, http.StatusOK, publicURLResponse{URL: origin})
 	}
 }
 

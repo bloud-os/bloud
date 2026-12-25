@@ -40,8 +40,8 @@ func (m *settingsModule) ListUsersHandler() http.HandlerFunc {
 			return
 		}
 
-		respondJSON(w, http.StatusOK, map[string]any{
-			"users": users,
+		respondJSON(w, http.StatusOK, UsersResponse{
+			Users: users,
 		})
 	}
 }
@@ -177,8 +177,8 @@ func (m *settingsModule) DeleteManagedUserHandler() http.HandlerFunc {
 			return
 		}
 
-		respondJSON(w, http.StatusOK, map[string]string{
-			"status": "deleted",
+		respondJSON(w, http.StatusOK, StatusResponse{
+			Status: "deleted",
 		})
 	}
 }
@@ -275,9 +275,9 @@ func (m *settingsModule) SetUserRoleHandler() http.HandlerFunc {
 			}
 		}
 
-		respondJSON(w, http.StatusOK, map[string]any{
-			"username": username,
-			"role":     req.Role,
+		respondJSON(w, http.StatusOK, SetUserRoleResponse{
+			Role:     req.Role,
+			Username: username,
 		})
 	}
 }

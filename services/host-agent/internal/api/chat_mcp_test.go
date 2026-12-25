@@ -114,12 +114,15 @@ func TestChatMCPToolEventCarriesAppMetadata(t *testing.T) {
 		"immich-mcp__get_photo": {App: "immich-mcp", Display: "Immich MCP", Tool: "get_photo"},
 	}
 	evt := toolEvent("immich-mcp__get_photo", meta)
-	assert.Equal(t, "immich-mcp", evt["app"])
-	assert.Equal(t, "Immich MCP", evt["display"])
-	assert.Equal(t, "get_photo", evt["tool"])
+	require.NotNil(t, evt.App)
+	assert.Equal(t, "immich-mcp", *evt.App)
+	require.NotNil(t, evt.Display)
+	assert.Equal(t, "Immich MCP", *evt.Display)
+	require.NotNil(t, evt.Tool)
+	assert.Equal(t, "get_photo", *evt.Tool)
 
 	builtin := toolEvent("list_catalog", meta)
-	assert.NotContains(t, builtin, "app")
+	assert.Nil(t, builtin.App)
 }
 
 // TestChatMCPUnpublishedBindingContributesNothing: a provider with no bearer,

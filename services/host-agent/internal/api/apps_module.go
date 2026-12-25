@@ -417,12 +417,12 @@ func (m *appsModule) GetCatalogHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "failed to get apps")
 			return
 		}
-		resp := map[string]any{"apps": apps}
+		resp := CatalogResponse{Apps: apps}
 		// Additive: a client that reads only `apps` is unaffected. The dashboard
 		// uses this to render an install button that explains itself instead of
 		// one that accepts an install the orchestrator will refuse.
 		if blockers := m.installBlockers(apps); blockers != nil {
-			resp["installBlockers"] = blockers
+			resp.InstallBlockers = blockers
 		}
 		respondJSON(w, http.StatusOK, resp)
 	}
@@ -436,7 +436,7 @@ func (m *appsModule) GetInstalledHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "failed to get apps")
 			return
 		}
-		respondJSON(w, http.StatusOK, map[string]any{"apps": installed})
+		respondJSON(w, http.StatusOK, InstalledAppsResponse{Apps: installed})
 	}
 }
 
@@ -469,29 +469,29 @@ func (m *appsModule) InstallHandler() http.HandlerFunc {
 			}
 			var blocked *installBlockedError
 			if errors.As(err, &blocked) {
-				respondJSON(w, http.StatusConflict, map[string]any{
-					"error":    blocked.Error(),
-					"code":     "install_blocked",
-					"blockers": blocked.Blockers(),
+				respondJSON(w, http.StatusConflict, InstallBlockedResponse{
+					Blockers: blocked.Blockers(),
+					Code:     "install_blocked",
+					Error:    blocked.Error(),
 				})
 				return
 			}
 			var space *insufficientSpaceError
 			if errors.As(err, &space) {
-				respondJSON(w, http.StatusBadRequest, map[string]any{
-					"error":      space.Error(),
-					"code":       "insufficient_space",
-					"estimateMB": space.estimateMB,
-					"freeMB":     space.freeMB,
+				respondJSON(w, http.StatusBadRequest, InsufficientSpaceResponse{
+					Code:       "insufficient_space",
+					Error:      space.Error(),
+					EstimateMB: space.estimateMB,
+					FreeMB:     space.freeMB,
 				})
 				return
 			}
 			respondError(w, http.StatusServiceUnavailable, err.Error())
 			return
 		}
-		resp := map[string]any{"intentId": ref.ID}
+		resp := InstallResponse{IntentID: ref.ID}
 		if app != nil {
-			resp["app"] = app
+			resp.App = app
 		}
 		respondJSON(w, http.StatusAccepted, resp)
 	}
@@ -500,9 +500,7 @@ func (m *appsModule) InstallHandler() http.HandlerFunc {
 func (m *appsModule) UninstallHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
-		var req struct {
-			ClearData bool `json:"clearData"`
-		}
+		var req UninstallRequest
 		if r.ContentLength > 0 {
 			if !decodeJSONBody(w, r, &req) {
 				return
@@ -513,16 +511,14 @@ func (m *appsModule) UninstallHandler() http.HandlerFunc {
 			respondError(w, http.StatusServiceUnavailable, err.Error())
 			return
 		}
-		respondJSON(w, http.StatusAccepted, map[string]string{"intentId": ref.ID})
+		respondJSON(w, http.StatusAccepted, IntentAcceptedResponse{IntentID: ref.ID})
 	}
 }
 
 func (m *appsModule) RenameHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		name := chi.URLParam(r, "name")
-		var req struct {
-			DisplayName string `json:"displayName"`
-		}
+		var req RenameAppRequest
 		if !decodeJSONBody(w, r, &req) {
 			return
 		}
@@ -535,7 +531,7 @@ func (m *appsModule) RenameHandler() http.HandlerFunc {
 			respondError(w, http.StatusBadRequest, err.Error())
 			return
 		}
-		respondJSON(w, http.StatusAccepted, map[string]string{"intentId": ref.ID})
+		respondJSON(w, http.StatusAccepted, IntentAcceptedResponse{IntentID: ref.ID})
 	}
 }
 
@@ -551,7 +547,7 @@ func (m *appsModule) RefreshCatalogHandler() http.HandlerFunc {
 		if m.orch != nil {
 			m.orch.Submit(orchestrator.NewReconcileIntent())
 		}
-		respondJSON(w, http.StatusOK, map[string]string{"status": "catalog refreshed"})
+		respondJSON(w, http.StatusOK, StatusResponse{Status: "catalog refreshed"})
 	}
 }
 

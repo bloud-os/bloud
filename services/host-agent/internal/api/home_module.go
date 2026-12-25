@@ -246,11 +246,6 @@ func (m *homeModuleSimple) GetLayoutHandler() http.HandlerFunc {
 	}
 }
 
-type setLayoutRequest struct {
-	Revision  *int             `json:"revision"`
-	Positions []store.Position `json:"positions"`
-}
-
 // SetLayoutHandler saves the user's grid layout.
 func (m *homeModuleSimple) SetLayoutHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -259,7 +254,7 @@ func (m *homeModuleSimple) SetLayoutHandler() http.HandlerFunc {
 			username = user.Username
 		}
 
-		var req setLayoutRequest
+		var req SetLayoutRequest
 		if !decodeJSONBody(w, r, &req) {
 			return
 		}
@@ -272,9 +267,9 @@ func (m *homeModuleSimple) SetLayoutHandler() http.HandlerFunc {
 		if err != nil {
 			var conflict *store.RevisionConflictError
 			if errors.As(err, &conflict) {
-				respondJSON(w, http.StatusConflict, map[string]any{
-					"error":    conflict.Error(),
-					"revision": conflict.CurrentRevision,
+				respondJSON(w, http.StatusConflict, LayoutConflictResponse{
+					Error:    conflict.Error(),
+					Revision: conflict.CurrentRevision,
 				})
 				return
 			}
@@ -282,7 +277,7 @@ func (m *homeModuleSimple) SetLayoutHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "failed to save layout")
 			return
 		}
-		respondJSON(w, http.StatusOK, map[string]any{"status": "saved", "revision": revision})
+		respondJSON(w, http.StatusOK, SetLayoutResponse{Status: "saved", Revision: revision})
 	}
 }
 

@@ -135,13 +135,10 @@ func (m *clientCredentialsModule) revokeHandler() http.HandlerFunc {
 			"secret", secretName,
 			"remote", r.RemoteAddr)
 
-		respondJSON(w, http.StatusAccepted, map[string]any{
-			"intentId": intent.IntentID(),
-			"secret":   secretName,
-			// Every live session ends once the revoke lands. The UI needs this
-			// to render the confirm honestly, and a caller needs it to poll
-			// for the effect rather than assume the request was the effect.
-			"endsAllSessions": true,
+		respondJSON(w, http.StatusAccepted, CredentialRevokeResponse{
+			EndsAllSessions: true,
+			IntentID:        intent.IntentID(),
+			Secret:          secretName,
 		})
 	}
 }
@@ -187,7 +184,7 @@ func (m *clientCredentialsModule) ListHandler() http.HandlerFunc {
 		for _, offer := range offers {
 			descriptors = append(descriptors, m.describe(appName, offer))
 		}
-		respondJSON(w, http.StatusOK, map[string]any{"credentials": descriptors})
+		respondJSON(w, http.StatusOK, CredentialsResponse{Credentials: descriptors})
 	}
 }
 
@@ -241,10 +238,10 @@ func (m *clientCredentialsModule) revealHandler() http.HandlerFunc {
 			"policy", string(access.Reveal),
 			"remote", r.RemoteAddr)
 
-		respondJSON(w, http.StatusOK, map[string]string{
-			"secret":  secretName,
-			"value":   value,
-			"snippet": m.renderSnippet(access.Snippet, appName, value),
+		respondJSON(w, http.StatusOK, CredentialRevealResponse{
+			Secret:  secretName,
+			Value:   value,
+			Snippet: m.renderSnippet(access.Snippet, appName, value),
 		})
 	}
 }
@@ -356,11 +353,11 @@ func (m *clientCredentialsModule) rotateHandler() http.HandlerFunc {
 			"endsAllSessions", revokes,
 			"remote", r.RemoteAddr)
 
-		respondJSON(w, http.StatusOK, map[string]any{
-			"secret":          secretName,
-			"value":           value,
-			"snippet":         m.renderSnippet(access.Snippet, appName, value),
-			"endsAllSessions": revokes,
+		respondJSON(w, http.StatusOK, CredentialRotateResponse{
+			EndsAllSessions: revokes,
+			Secret:          secretName,
+			Snippet:         m.renderSnippet(access.Snippet, appName, value),
+			Value:           value,
 		})
 	}
 }

@@ -9,7 +9,7 @@ func respondError(w http.ResponseWriter, status int, message string) {
 }
 
 func respondErrorCode(w http.ResponseWriter, status int, code, message string) {
-	respondJSON(w, status, map[string]string{"error": message, "code": code})
+	respondJSON(w, status, ErrorResponse{Error: message, Code: code})
 }
 
 func errorCodeForStatus(status int) string {
