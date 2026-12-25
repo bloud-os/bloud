@@ -52,6 +52,10 @@ const WRITES = [
   { name: 'createUser', owner: 'userClient' },
   { name: 'deleteUser', owner: 'userClient' },
   { name: 'setUserRole', owner: 'userClient' },
+  { name: 'createFirstUser', owner: 'setupClient' },
+  { name: 'revealClientCredential', owner: 'clientAccessClient' },
+  { name: 'rotateClientCredential', owner: 'clientAccessClient' },
+  { name: 'revokeClientSessions', owner: 'clientAccessClient' },
 ];
 
 /**

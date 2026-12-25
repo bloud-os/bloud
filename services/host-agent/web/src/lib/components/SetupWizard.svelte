@@ -1,25 +1,15 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 	import Button from './Button.svelte';
+	import { useSetupWizard } from '$lib/store';
 
-	interface SetupStatus {
-		setupRequired: boolean;
-		authentikReady: boolean;
-	}
-
-	interface CreateUserResponse {
-		success: boolean;
-		error?: string;
-		adoptedUrl?: string;
-	}
+	const setup = useSetupWizard();
 
 	let username = $state('');
 	let password = $state('');
 	let confirmPassword = $state('');
 	let error = $state('');
 	let submitting = $state(false);
-	let authentikReady = $state(false);
-	let checkingStatus = $state(true);
 	// Set once first-run setup has moved the primary host to the address this
 	// install was actually reached on. That move re-provisions the identity
 	// provider's redirect URIs, so the wizard waits for the provider to come
@@ -28,34 +18,18 @@
 	let finishingSetup = $state(false);
 	let adoptedUrl = $state('');
 
-	// Check if Authentik is ready on mount
-	$effect(() => {
-		checkAuthentikStatus();
-		const interval = setInterval(checkAuthentikStatus, 5000);
-		return () => clearInterval(interval);
-	});
+	let authentikReady = $derived(setup.authentikReady);
+	let checkingStatus = $derived(setup.checkingStatus);
 
 	// The handoff. Reloading is what takes the browser out of the wizard, and
 	// it is deliberately gated on authentikReady rather than done inline: the
-	// poller above is already reading the one signal that says the redirect
-	// URIs for the new host are live.
+	// poller is already reading the one signal that says the redirect URIs for
+	// the new host are live.
 	$effect(() => {
 		if (finishingSetup && authentikReady) {
 			window.location.reload();
 		}
 	});
-
-	async function checkAuthentikStatus() {
-		try {
-			const res = await fetch('/api/setup/status');
-			const data: SetupStatus = await res.json();
-			authentikReady = data.authentikReady;
-			checkingStatus = false;
-		} catch {
-			authentikReady = false;
-			checkingStatus = false;
-		}
-	}
 
 	async function handleSubmit(e: SubmitEvent) {
 		e.preventDefault();
@@ -73,34 +47,20 @@
 		submitting = true;
 		error = '';
 
-		try {
-			const res = await fetch('/api/setup/create-user', {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify({ username, password })
-			});
-
-			const data: CreateUserResponse = await res.json();
-
-			if (data.success) {
-				if (data.adoptedUrl) {
-					finishingSetup = true;
-					adoptedUrl = data.adoptedUrl;
-					// Force the wait: the provider is about to be re-provisioned
-					// for the new host, and the last known state is stale.
-					authentikReady = false;
-					return;
-				}
-				// Reload the page to trigger normal app flow
-				window.location.reload();
-			} else {
-				error = data.error || 'Failed to create account';
-				submitting = false;
-			}
-		} catch {
-			error = 'Failed to connect to server';
+		const result = await setup.createAccount({ username, password });
+		if (!result.ok) {
+			error = result.error || 'Failed to create account';
 			submitting = false;
+			return;
 		}
+
+		if (result.value.adoptedUrl) {
+			finishingSetup = true;
+			adoptedUrl = result.value.adoptedUrl;
+			return;
+		}
+		// Reload the page to trigger normal app flow
+		window.location.reload();
 	}
 </script>
 

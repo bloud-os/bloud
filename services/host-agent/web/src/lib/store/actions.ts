@@ -8,7 +8,7 @@
  * that can change the dashboard is one readable list.
  */
 
-import type { App, GridElement, HomeData, Launcher, Role } from '$lib/types';
+import type { App, CatalogApp, GridElement, HomeData, InstallPlan, Launcher, RemovePlan, Role } from '$lib/types';
 import type { ActivityEvent, NodeEvent, PullEvent } from './wire';
 import type { ConnectionEvent } from './machine';
 import type { ToastTone } from './reducers/toasts';
@@ -16,6 +16,11 @@ import type { CommandKey, SettleKind } from './reducers/commands';
 import type { SettingsField, SettingsLoadedPayload } from './reducers/settings';
 import type { OptimisticPatch } from './overlay';
 import type { DeveloperGraph } from '$lib/clients/developerClient';
+import type { ExternalApp } from '$lib/clients/settingsClient';
+import type { SetupStatus } from '$lib/clients/setupClient';
+import type { StorageStats, SystemStats } from '$lib/clients/systemClient';
+import type { CatalogPlanKind } from './reducers/catalog';
+import type { SystemKind } from './reducers/system';
 
 // The type strings live in `actionTypes.ts` so the known-type set below can be
 // derived from them instead of transcribed. Re-exported here because every
@@ -128,3 +133,41 @@ export const graphLoaded = (payload: DeveloperGraph, at: number) =>
 	action(actionTypes.GRAPH_LOADED, { payload, at });
 export const graphFailed = (error: string) => action(actionTypes.GRAPH_FAILED, { error });
 export const graphReset = () => action(actionTypes.GRAPH_RESET, null);
+
+export const catalogReadStarted = () => action(actionTypes.CATALOG_READ_STARTED, null);
+export const catalogLoaded = (payload: { apps: CatalogApp[]; at: number }) =>
+	action(actionTypes.CATALOG_LOADED, payload);
+export const catalogReadFailed = (payload: { error: string }) =>
+	action(actionTypes.CATALOG_READ_FAILED, payload);
+export const catalogPlanLoaded = (payload: {
+	catalogId: string;
+	kind: CatalogPlanKind;
+	plan: InstallPlan | RemovePlan;
+}) => action(actionTypes.CATALOG_PLAN_LOADED, payload);
+export const catalogReset = () => action(actionTypes.CATALOG_RESET, null);
+
+export const externalReadStarted = () => action(actionTypes.EXTERNAL_READ_STARTED, null);
+export const externalLoaded = (payload: { records: ExternalApp[]; at: number }) =>
+	action(actionTypes.EXTERNAL_LOADED, payload);
+export const externalReadFailed = (payload: { error: string }) =>
+	action(actionTypes.EXTERNAL_READ_FAILED, payload);
+export const externalReset = () => action(actionTypes.EXTERNAL_RESET, null);
+
+export const systemReadStarted = (payload: { kind: SystemKind }) =>
+	action(actionTypes.SYSTEM_READ_STARTED, payload);
+export const systemLoaded = (payload: {
+	kind: SystemKind;
+	value: SystemStats | StorageStats;
+	at: number;
+}) => action(actionTypes.SYSTEM_LOADED, payload);
+export const systemReadFailed = (payload: { kind: SystemKind; error: string }) =>
+	action(actionTypes.SYSTEM_READ_FAILED, payload);
+export const systemReset = () => action(actionTypes.SYSTEM_RESET, null);
+
+export const setupReadStarted = () => action(actionTypes.SETUP_READ_STARTED, null);
+export const setupLoaded = (payload: { status: SetupStatus; at: number }) =>
+	action(actionTypes.SETUP_LOADED, payload);
+export const setupReadFailed = (payload: { error: string }) =>
+	action(actionTypes.SETUP_READ_FAILED, payload);
+export const setupInvalidated = () => action(actionTypes.SETUP_INVALIDATED, null);
+export const setupReset = () => action(actionTypes.SETUP_RESET, null);

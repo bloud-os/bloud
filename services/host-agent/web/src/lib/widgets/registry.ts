@@ -3,18 +3,9 @@ import type { Component } from 'svelte';
 import SystemStats from './SystemStats.svelte';
 import Storage from './Storage.svelte';
 import QuickNotes from './QuickNotes.svelte';
+import { WIDGET_DEFINITIONS, type WidgetSize } from './definitions';
 
-/**
- * Widget size in grid units. The dashboard grid is 6 columns wide and rows
- * are a fixed height, so `cols: 2, rows: 2` is roughly 360x260 at desktop
- * width.
- */
-export interface WidgetSize {
-	/** Width in columns (1-6 in a 6-col grid). */
-	cols: number;
-	/** Height in rows. */
-	rows: number;
-}
+export type { WidgetSize };
 
 /**
  * Definition for a widget that can be displayed on the home page.
@@ -36,39 +27,20 @@ export interface WidgetDefinition {
 	maxSize: WidgetSize;
 }
 
+const COMPONENTS: Record<string, Component> = {
+	'system-stats': SystemStats,
+	storage: Storage,
+	'quick-notes': QuickNotes
+};
+
 /**
  * Registry of all available widgets. Sizes are grid-unit defaults, not
  * ceilings: the user can drag a widget larger up to `maxSize`.
  */
-export const widgetRegistry: WidgetDefinition[] = [
-	{
-		id: 'system-stats',
-		name: 'System',
-		description: 'Live CPU, memory, and disk load',
-		icon: 'activity',
-		component: SystemStats,
-		size: { cols: 2, rows: 2 },
-		maxSize: { cols: 4, rows: 3 },
-	},
-	{
-		id: 'storage',
-		name: 'Storage',
-		description: 'Disk capacity and free space',
-		icon: 'hard-drive',
-		component: Storage,
-		size: { cols: 2, rows: 2 },
-		maxSize: { cols: 4, rows: 3 },
-	},
-	{
-		id: 'quick-notes',
-		name: 'Notes',
-		description: 'A scratchpad that stays in this browser',
-		icon: 'note',
-		component: QuickNotes,
-		size: { cols: 2, rows: 2 },
-		maxSize: { cols: 4, rows: 4 },
-	},
-];
+export const widgetRegistry: WidgetDefinition[] = WIDGET_DEFINITIONS.map((meta) => ({
+	...meta,
+	component: COMPONENTS[meta.id]
+}));
 
 /**
  * Get a widget definition by ID

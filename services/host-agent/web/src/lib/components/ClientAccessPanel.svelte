@@ -9,9 +9,10 @@
 	// declares nothing, the panel renders nothing.
 	import Button from './Button.svelte';
 	import { canReveal, rotateAllowed, type Descriptor } from '$lib/clientAccess';
-	import { isAdmin, select } from '$lib/store';
+	import { isAdmin, select, useClientAccess } from '$lib/store';
 
 	const admin = select(isAdmin);
+	const access = useClientAccess();
 
 	interface Props {
 		appName: string;
@@ -19,106 +20,30 @@
 
 	let { appName }: Props = $props();
 
-	let descriptors = $state<Descriptor[]>([]);
-	let loading = $state(true);
-	let busy = $state<string | null>(null);
-	let error = $state<string | null>(null);
-	let revealed = $state<Record<string, string>>({});
+	let descriptors = $derived(access.descriptors);
+	let loading = $derived(access.loading);
+	let busy = $derived(access.busy);
+	let error = $derived(access.error);
+	let revealed = $derived(access.revealed);
 	let copied = $state<string | null>(null);
 
 	// The panel only ever shows for an admin, and only after the app is
 	// installed, so a non-admin never triggers a request that would 403.
 	$effect(() => {
 		if (!appName || !admin.current) return;
-		load();
+		void access.load(appName);
 	});
 
-	async function load() {
-		loading = true;
-		error = null;
-		try {
-			const res = await fetch(`/api/apps/${appName}/client-credentials`);
-			if (!res.ok) {
-				const body = await res.json().catch(() => ({}));
-				descriptors = [];
-				error =
-					(body as { error?: string }).error ||
-					`Could not load client credentials (${res.status})`;
-				return;
-			}
-			const data = await res.json();
-			descriptors = data.credentials ?? [];
-		} catch {
-			descriptors = [];
-			error = 'Could not reach the host agent.';
-		} finally {
-			loading = false;
-		}
+	function reveal(name: string) {
+		void access.reveal(appName, name);
 	}
 
-	async function reveal(name: string) {
-		busy = name;
-		error = null;
-		try {
-			const res = await fetch(`/api/apps/${appName}/client-credentials/${name}/reveal`, {
-				method: 'POST'
-			});
-			if (!res.ok) {
-				const body = await res.json().catch(() => ({}));
-				error = body.error || `Could not reveal the credential (${res.status})`;
-				return;
-			}
-			const data = await res.json();
-			revealed[name] = data.value;
-			await load();
-		} catch {
-			error = 'Could not reach the host agent.';
-		} finally {
-			busy = null;
-		}
+	function rotate(name: string) {
+		void access.rotate(appName, name);
 	}
 
-	async function rotate(name: string) {
-		busy = name;
-		error = null;
-		try {
-			const res = await fetch(`/api/apps/${appName}/client-credentials/${name}/rotate`, {
-				method: 'POST'
-			});
-			if (!res.ok) {
-				const body = await res.json().catch(() => ({}));
-				error = body.error || `Could not rotate the credential (${res.status})`;
-				return;
-			}
-			// The old value is gone from the panel's view whether or not it was
-			// showing, so a rotate cannot leave a stale secret on screen.
-			delete revealed[name];
-			await load();
-		} catch {
-			error = 'Could not reach the host agent.';
-		} finally {
-			busy = null;
-		}
-	}
-
-	async function revoke(name: string) {
-		busy = name;
-		error = null;
-		try {
-			const res = await fetch(`/api/apps/${appName}/client-credentials/${name}/revoke`, {
-				method: 'POST'
-			});
-			if (!res.ok) {
-				const body = await res.json().catch(() => ({}));
-				error = body.error || `Could not revoke sessions (${res.status})`;
-				return;
-			}
-			await load();
-		} catch {
-			error = 'Could not reach the host agent.';
-		} finally {
-			busy = null;
-		}
+	function revoke(name: string) {
+		void access.revoke(appName, name);
 	}
 
 	async function copy(name: string) {
@@ -129,7 +54,7 @@
 			copied = name;
 			setTimeout(() => (copied = null), 2000);
 		} catch {
-			error = 'Could not copy to the clipboard.';
+			access.setError('Could not copy to the clipboard.');
 		}
 	}
 

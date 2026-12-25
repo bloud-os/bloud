@@ -8,18 +8,15 @@
  * now, and the redirect is one branch instead of a comment.
  */
 
-import { get } from '$lib/clients/httpClient';
+import { fetchSetupStatus, type SetupStatus } from '$lib/clients/setupClient';
+import { setupLoaded, setupReadFailed, setupReadStarted } from '../actions';
+import { messageOf } from '$lib/utils/error';
 import type { Role } from '$lib/types';
 import { runCommand } from '../runner';
 import { commandKey } from '../reducers/commands';
 import { bootstrapLoaded, bootstrapStarted, connectionEvent, signedOut } from '../actions';
 import { dispatch } from '../kernel';
 import { startTransport, stopTransport } from '../effects/connection';
-
-interface SetupStatus {
-	setupRequired: boolean;
-	authentikReady: boolean;
-}
 
 interface AuthMe {
 	id: number;
@@ -63,8 +60,16 @@ async function readSession(): Promise<void> {
 	dispatch(connectionEvent({ type: 'boot.done' }));
 }
 
-function readSetupStatus(): Promise<SetupStatus> {
-	return get<SetupStatus>('/api/setup/status');
+async function readSetupStatus(): Promise<SetupStatus> {
+	dispatch(setupReadStarted());
+	try {
+		const status = await fetchSetupStatus();
+		dispatch(setupLoaded({ status, at: Date.now() }));
+		return status;
+	} catch (err) {
+		dispatch(setupReadFailed({ error: messageOf(err, 'Could not load setup status') }));
+		throw err;
+	}
 }
 
 /** Null is an answer, not a failure: it means nobody is signed in. */

@@ -10,7 +10,16 @@
 
 import { vi } from 'vitest';
 import { dispatch, getState } from '../kernel';
-import { commandsAbandoned, homeSnapshot, settingsLoaded, toastDismissed } from '../actions';
+import {
+	catalogReset,
+	commandsAbandoned,
+	externalReset,
+	homeSnapshot,
+	settingsLoaded,
+	setupReset,
+	systemReset,
+	toastDismissed
+} from '../actions';
 import type { App, HomeApp } from '$lib/types';
 
 export interface Call {
@@ -119,6 +128,10 @@ export function snapshot(apps: HomeApp[]): void {
 export function resetStore(): void {
 	for (const toast of getState().toasts.items) dispatch(toastDismissed({ id: toast.id }));
 	dispatch(commandsAbandoned());
+	dispatch(catalogReset());
+	dispatch(externalReset());
+	dispatch(systemReset());
+	dispatch(setupReset());
 	dispatch(homeSnapshot({ apps: [], widgets: [] }));
 	dispatch(settingsLoaded({ field: 'publicUrl', value: '', at: 0 }));
 	dispatch(settingsLoaded({ field: 'timezone', value: '', at: 0 }));

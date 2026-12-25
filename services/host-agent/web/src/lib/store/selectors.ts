@@ -18,9 +18,12 @@
  * confirmed values only.
  */
 
-import { AppStatus, type App } from '$lib/types';
+import { AppStatus, type App, type CatalogApp } from '$lib/types';
 import type { AISettings } from '$lib/clients/settingsClient';
 import type { ManagedUser } from '$lib/clients/userClient';
+import type { ExternalApp } from '$lib/clients/settingsClient';
+import type { SetupStatus } from '$lib/clients/setupClient';
+import type { StorageStats, SystemStats } from '$lib/clients/systemClient';
 import type { RootState } from './reducers';
 import { isGridApp } from './reducers/apps';
 import type { AppsState } from './reducers/apps';
@@ -31,6 +34,9 @@ import { INSTANCE_KEY, pendingOverlay, pendingPatches, project } from './overlay
 import { memo, memoBy } from './memo';
 import { isStale } from './reducers/graph';
 import type { GraphState } from './reducers/graph';
+import type { Phase } from './reducers/phase';
+import type { CatalogPlan } from './reducers/catalog';
+import type { ReadState } from './reducers/readState';
 
 /**
  * The installed apps with every pending overlay applied.
@@ -276,4 +282,86 @@ export const graphView = memo<GraphView, RootState>(
 /** The admin gate, as state rather than as an `onMount` redirect. */
 export function isAdmin(state: RootState): boolean {
 	return state.session.user?.role === 'admin';
+}
+
+/** The catalog in display order, with its request phase. */
+export interface CatalogView {
+	phase: Phase;
+	apps: CatalogApp[];
+	byId: Record<string, CatalogApp>;
+	order: string[];
+	fetchedAt: number;
+	plans: Record<string, CatalogPlan>;
+	error: string;
+	loading: boolean;
+}
+
+export const catalogView = memo<CatalogView, RootState>(
+	(state) => [state.catalog],
+	(state) => {
+		const catalog = state.catalog;
+		return {
+			phase: catalog.phase,
+			apps: catalog.order.map((id) => catalog.byId[id]).filter((app): app is CatalogApp => !!app),
+			byId: catalog.byId,
+			order: catalog.order,
+			fetchedAt: catalog.fetchedAt,
+			plans: catalog.plans,
+			error: catalog.error,
+			loading: catalog.phase === 'idle' || (catalog.phase === 'loading' && catalog.order.length === 0)
+		};
+	}
+);
+
+/** Installed status by catalog id: the join a catalog card needs. */
+export const appStatuses = memo<Record<string, AppStatus>, RootState>(
+	(state) => [resolvedApps(state)],
+	(state) => {
+		const out: Record<string, AppStatus> = {};
+		const apps = resolvedApps(state);
+		for (const id of apps.order) {
+			const app = apps.byId[id];
+			if (app) out[id] = app.status;
+		}
+		return out;
+	}
+);
+
+/** External app records in server order, with their request phase. */
+export interface ExternalAppsView {
+	phase: Phase;
+	apps: ExternalApp[];
+	byId: Record<string, ExternalApp>;
+	order: string[];
+	error: string;
+	loading: boolean;
+}
+
+export const externalAppsView = memo<ExternalAppsView, RootState>(
+	(state) => [state.external],
+	(state) => {
+		const external = state.external;
+		return {
+			phase: external.phase,
+			apps: external.order
+				.map((id) => external.byId[id])
+				.filter((record): record is ExternalApp => !!record),
+			byId: external.byId,
+			order: external.order,
+			error: external.error,
+			loading: external.phase === 'idle' || (external.phase === 'loading' && external.order.length === 0)
+		};
+	}
+);
+
+export function systemStatsView(state: RootState): ReadState<SystemStats> {
+	return state.system.status;
+}
+
+export function storageView(state: RootState): ReadState<StorageStats> {
+	return state.system.storage;
+}
+
+export function setupStatusView(state: RootState): ReadState<SetupStatus> {
+	return state.setup;
 }

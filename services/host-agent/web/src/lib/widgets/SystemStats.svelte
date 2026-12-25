@@ -1,14 +1,9 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
+	import { onMount } from 'svelte';
+	import { select, startWidgetPoll, systemStatsView } from '$lib/store';
 	import { clampPercent, formatPercent } from '$lib/utils/format';
 
-	interface Stats {
-		cpu: number;
-		memory: number;
-		disk: number;
-	}
-
-	const REFRESH_MS = 10_000;
 	/** Backend reading is a 2s-cached percentage, so polling slower is free. */
 	const READINGS = ['cpu', 'memory', 'disk'] as const;
 	const LABELS: Record<(typeof READINGS)[number], string> = {
@@ -17,25 +12,11 @@
 		disk: 'Disk'
 	};
 
-	let stats = $state<Stats | null>(null);
-	let failed = $state(false);
+	const view = select(systemStatsView);
+	let current = $derived(view.current);
+	let stats = $derived(current.value);
 
-	async function refresh() {
-		try {
-			const response = await fetch('/api/system/status');
-			if (!response.ok) throw new Error('request failed');
-			stats = await response.json();
-			failed = false;
-		} catch {
-			failed = true;
-		}
-	}
-
-	$effect(() => {
-		refresh();
-		const interval = setInterval(refresh, REFRESH_MS);
-		return () => clearInterval(interval);
-	});
+	onMount(() => startWidgetPoll('status'));
 
 	/** Load color: green until it matters, amber then red near saturation. */
 	function tone(value: number): string {
@@ -46,7 +27,7 @@
 </script>
 
 <div class="system-stats">
-	{#if failed}
+	{#if current.phase === 'error' || current.phase === 'stale'}
 		<p class="notice error">Host metrics unavailable</p>
 	{:else if !stats}
 		<p class="notice">Reading…</p>

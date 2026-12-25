@@ -12,7 +12,7 @@
  */
 
 import type { GridElement, HomeData, HomeWidget, Launcher } from '$lib/types';
-import { getWidgetById } from '$lib/widgets/registry';
+import { widgetMetaById } from '$lib/widgets/definitions';
 import {
 	HOME_SNAPSHOT,
 	LAYOUT_ELEMENT_ADDED,
@@ -160,7 +160,7 @@ function appElements(data: HomeData): GridElement[] {
 function widgetElements(widgets: HomeWidget[]): GridElement[] {
 	const elements: GridElement[] = [];
 	for (const widget of widgets) {
-		const def = getWidgetById(widget.id);
+		const def = widgetMetaById(widget.id);
 		if (!def) continue;
 		elements.push({
 			type: 'widget',
@@ -202,7 +202,7 @@ export function appElement(appId: string): GridElement {
 
 /** Turn a widget on at its registry default size, or off. */
 export function widgetElement(widgetId: string): GridElement | null {
-	const def = getWidgetById(widgetId);
+	const def = widgetMetaById(widgetId);
 	if (!def) return null;
 	return { type: 'widget', id: widgetId, x: null, y: null, w: def.size.cols, h: def.size.rows };
 }

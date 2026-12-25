@@ -18,9 +18,10 @@ import type { AISettings } from '$lib/clients/settingsClient';
 import type { ManagedUser } from '$lib/clients/userClient';
 import { SETTINGS_LOADED, SETTINGS_READ_FAILED, SETTINGS_READ_STARTED } from '../actions';
 import type { Action } from '../actions';
+import type { Phase } from './phase';
 import { readPayload } from './readPayload';
 
-export type ResourcePhase = 'idle' | 'loading' | 'ready' | 'error';
+export type ResourcePhase = Exclude<Phase, 'stale'>;
 
 export interface Resource<T> {
 	phase: ResourcePhase;

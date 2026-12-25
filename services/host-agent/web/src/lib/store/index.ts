@@ -17,6 +17,12 @@ export { select } from './bindings.svelte';
 export {
 	aiView,
 	allApps,
+	appStatuses,
+	catalogView,
+	externalAppsView,
+	setupStatusView,
+	storageView,
+	systemStatsView,
 	appView,
 	enabledWidgetIds,
 	gridApps,
@@ -35,7 +41,11 @@ export {
 	useAppActions,
 	useDashboard,
 	useAIPool,
+	useCatalog,
+	useClientAccess,
 	useExternalAppActions,
+	useExternalApps,
+	useSetupWizard,
 	useGridActions,
 	usePublicUrl,
 	useTimezone,
@@ -44,15 +54,29 @@ export {
 export type {
 	AIPool,
 	AppActions,
+	CatalogList,
+	ClientAccess,
 	ExternalAppActions,
+	ExternalAppsList,
 	GridActions,
+	SetupWizardHandle,
 	LauncherInput,
 	ProviderInput,
 	TimezoneSetting,
 	UsersList
 } from './hooks';
 export { startGraphPoll, stopGraphPoll } from './effects/graphPoll';
+export { isWidgetPolling, startWidgetPoll, stopWidgetPoll } from './effects/widgetPoll';
+export type { SystemKind } from './reducers/system';
+export type { Phase } from './reducers/phase';
 export { PHASE_ORDER } from './wire';
 export type { AppProgress, ComponentProgress, PhaseHistoryEntry } from './reducers/progress';
-export type { AppView, GraphView, HomeSummary, ResourceView } from './selectors';
+export type {
+	AppView,
+	CatalogView,
+	ExternalAppsView,
+	GraphView,
+	HomeSummary,
+	ResourceView
+} from './selectors';
 export type { RootState } from './reducers';

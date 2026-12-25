@@ -22,6 +22,20 @@ export { useAppActions } from './apps.svelte';
 export type { AppActions } from './apps.svelte';
 export { useGridActions } from './grid.svelte';
 export type { GridActions } from './grid.svelte';
-export { useExternalAppActions } from './external.svelte';
-export type { ExternalAppActions, LauncherInput, ProviderInput } from './external.svelte';
+export {
+	useExternalAppActions,
+	useExternalApps
+} from './external.svelte';
+export type {
+	ExternalAppActions,
+	ExternalAppsList,
+	LauncherInput,
+	ProviderInput
+} from './external.svelte';
+export { useCatalog } from './catalog.svelte';
+export type { CatalogList } from './catalog.svelte';
+export { useSetupWizard } from './setup.svelte';
+export type { SetupWizardHandle } from './setup.svelte';
+export { useClientAccess } from './clientAccess.svelte';
+export type { ClientAccess } from './clientAccess.svelte';
 export { useDashboard } from './dashboard.svelte';
