@@ -6,6 +6,7 @@ import {
 	terminalAppQuery,
 	terminalAppsFromGraph,
 	terminalBufferText,
+	terminalTabReleasesFocus,
 	toolbarState,
 	type TerminalApp
 } from '../terminalView';
@@ -113,6 +114,27 @@ describe('toolbarState', () => {
 		expect(state.connected).toBe(false);
 		expect(state.chipLabel).toBe('Disconnected');
 		expect(state.showNotice).toBe(false);
+	});
+});
+
+describe('terminalTabReleasesFocus', () => {
+	const key = (overrides: Partial<Parameters<typeof terminalTabReleasesFocus>[0]> = {}) => ({
+		key: 'Tab',
+		ctrlKey: false,
+		altKey: false,
+		metaKey: false,
+		...overrides
+	});
+
+	it('lets plain Tab and Shift+Tab move browser focus', () => {
+		expect(terminalTabReleasesFocus(key())).toBe(true);
+	});
+
+	it('leaves modified keys and every other key to the terminal', () => {
+		expect(terminalTabReleasesFocus(key({ ctrlKey: true }))).toBe(false);
+		expect(terminalTabReleasesFocus(key({ altKey: true }))).toBe(false);
+		expect(terminalTabReleasesFocus(key({ metaKey: true }))).toBe(false);
+		expect(terminalTabReleasesFocus(key({ key: 'a' }))).toBe(false);
 	});
 });
 

@@ -169,4 +169,10 @@
 		border-color: var(--color-border-strong);
 		color: var(--color-text);
 	}
+
+	@media (max-width: 900px) {
+		.composer-box textarea {
+			min-height: 44px;
+		}
+	}
 </style>

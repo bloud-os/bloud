@@ -442,5 +442,20 @@
 		.banner-link {
 			margin-left: 0;
 		}
+
+		.addr-pill {
+			height: 44px;
+			padding: 0 0 0 14px;
+		}
+
+		.addr-pill .copy {
+			width: 44px;
+			height: 44px;
+		}
+
+		.btn-sm {
+			min-height: 44px;
+			padding: 0 15px;
+		}
 	}
 </style>

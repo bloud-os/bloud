@@ -64,6 +64,7 @@
 							<span class="gchip">
 								<StatusDot tone={container.status.tone} size={6} />
 								{container.label}
+								<span class="visually-hidden">: {container.status.label}</span>
 							</span>
 						{/each}
 					</div>

@@ -27,6 +27,7 @@
 		terminalAppQuery,
 		terminalAppsFromGraph,
 		terminalBufferText,
+		terminalTabReleasesFocus,
 		toolbarState,
 		type TerminalPhase
 	} from '$lib/next/terminalView';
@@ -167,6 +168,8 @@
 		terminal.loadAddon(fit);
 		terminal.open(surfaceEl);
 		term = terminal;
+		// Tab and Shift+Tab leave the terminal, so the keyboard can reach the page.
+		terminal.attachCustomKeyEventHandler((event) => !terminalTabReleasesFocus(event));
 		fitAddon = fit;
 		requestAnimationFrame(doFit);
 		const ws = new WebSocket(socketURL(appName));
