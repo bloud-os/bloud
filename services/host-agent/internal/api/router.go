@@ -273,9 +273,6 @@ type routerModules struct {
 	mcp *mcpModule
 
 	requestTimeout func(http.Handler) http.Handler
-	// chatTimeout bounds the chat route, which runs an agent loop that makes
-	// several model calls and so outlives the default request budget.
-	chatTimeout    func(http.Handler) http.Handler
 	authMiddleware func(http.Handler) http.Handler
 	realOrch       *orchestrator.Orchestrator
 }
@@ -390,10 +387,6 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		// No global request timeout on the router: SSE streams must outlive a
 		// single request. Non-streaming routes opt in explicitly via With().
 		requestTimeout: middleware.Timeout(60 * time.Second),
-		// The chat route is the one non-streaming route that can run long: the
-		// agent loop makes several model calls. Five minutes is a ceiling, not a
-		// target; a healthy reply lands in seconds.
-		chatTimeout: middleware.Timeout(5 * time.Minute),
 	}
 	// The MCP module is built last: it reads through the finished set.
 	mods.mcp = newMCPModule(deps, cfg, mods)

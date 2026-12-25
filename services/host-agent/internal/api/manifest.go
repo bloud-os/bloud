@@ -129,10 +129,10 @@ func appRoutes() []RouteSpec {
 func chatRoutes() []RouteSpec {
 	return []RouteSpec{
 		{Method: http.MethodPost, Path: "/api/chat", Auth: AuthSession, Request: (*chatRequest)(nil), SuccessStatus: http.StatusOK, ContentType: "text/event-stream", Timeout: 5 * time.Minute, ErrorStatuses: []int{http.StatusBadRequest, http.StatusInternalServerError}, Events: chatEvents()},
-		{Method: http.MethodGet, Path: "/api/chat/sessions", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*[]*store.ChatSession)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json"},
-		{Method: http.MethodPost, Path: "/api/chat/sessions", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*sessionResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json"},
-		{Method: http.MethodGet, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*sessionResponse)(nil), ErrorStatuses: []int{http.StatusNotFound, http.StatusInternalServerError}, ContentType: "application/json"},
-		{Method: http.MethodDelete, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*StatusResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json"},
+		{Method: http.MethodGet, Path: "/api/chat/sessions", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*[]*store.ChatSession)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodPost, Path: "/api/chat/sessions", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*sessionResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodGet, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*sessionResponse)(nil), ErrorStatuses: []int{http.StatusNotFound, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodDelete, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*StatusResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
 		{Method: http.MethodPost, Path: "/api/chat/sessions/{id}/regenerate", Auth: AuthSession, SuccessStatus: http.StatusOK, ContentType: "text/event-stream", Timeout: 5 * time.Minute, ErrorStatuses: []int{http.StatusNotFound, http.StatusConflict, http.StatusInternalServerError}, Events: chatEvents()},
 	}
 }
