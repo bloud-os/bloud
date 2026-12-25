@@ -8,12 +8,21 @@
 	import { resolve } from '$app/paths';
 	import HomeView from '$lib/components/HomeView.svelte';
 	import CatalogModal from '$lib/components/CatalogModal.svelte';
+	import NextCatalog from '$lib/components/NextCatalog.svelte';
+	import { screenUiMode } from '$lib/uiMode';
+	import { uiMode } from '$lib/uiMode.svelte';
+
+	let next = $derived(screenUiMode('catalog', uiMode.current) === 'next');
 </script>
 
 <svelte:head>
 	<title>Catalog · Bloud</title>
 </svelte:head>
 
-<HomeView />
+{#if next}
+	<NextCatalog />
+{:else}
+	<HomeView />
 
-<CatalogModal onclose={() => goto(resolve('/'))} />
+	<CatalogModal onclose={() => goto(resolve('/'))} />
+{/if}
