@@ -24,6 +24,7 @@ import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/type
 import type { ExternalApp } from '$lib/clients/settingsClient';
 import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
 import type {
+	appLogLine,
 	HealthResponse,
 	StorageStats,
 	systemStatusResponse as SystemStatus
@@ -281,6 +282,12 @@ export const graphView = memo<GraphView, RootState>(
 		stale: isStale(state.graph),
 		error: state.graph.error
 	})
+);
+
+/** The per-app log reads, keyed by catalog id. */
+export const logsView = memo<Record<string, ReadState<appLogLine[]>>, RootState>(
+	(state) => [state.logs],
+	(state) => state.logs.byApp
 );
 
 /** The admin gate, as state rather than as an `onMount` redirect. */
