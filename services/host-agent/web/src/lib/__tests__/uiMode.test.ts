@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
+	DEFAULT_UI_MODE,
 	UI_MODE_QUERY_PARAM,
 	UI_MODE_STORAGE_KEY,
 	extractUiModeFlag,
@@ -36,8 +37,8 @@ const throwingStorage = {
 };
 
 describe('resolveUiMode', () => {
-	it('defaults to classic when nothing was chosen', () => {
-		expect(resolveUiMode(null, null)).toBe('classic');
+	it('defaults to next when nothing was chosen', () => {
+		expect(resolveUiMode(null, null)).toBe('next');
 	});
 
 	it('uses a stored choice when the URL has no flag', () => {
@@ -147,18 +148,13 @@ describe('screenUiMode', () => {
 	});
 
 	it('lets the current screens opt into the next shell', () => {
-		for (const key of [
-			'home',
-			'catalog',
-			'chat',
-			'settings',
-			'developer',
-			'advanced',
-			'terminal',
-			'logs'
-		]) {
+		for (const key of ['home', 'catalog', 'chat', 'settings', 'advanced', 'terminal', 'logs']) {
 			expect(screenUiMode(key, 'next')).toBe('next');
 		}
+	});
+
+	it('keeps the classic developer graph classic-only', () => {
+		expect(screenUiMode('developer', 'next')).toBe('classic');
 	});
 });
 
@@ -172,9 +168,10 @@ describe('the pre-paint script in app.html', () => {
 		expect(script).toContain(`'${UI_MODE_QUERY_PARAM}'`);
 	});
 
-	it('accepts only the two modes it knows, defaulting to classic', () => {
+	it('accepts only the two modes it knows, defaulting to the module default', () => {
 		expect(script).toContain("'classic'");
 		expect(script).toContain("'next'");
+		expect(script).toContain(`if (mode === null) mode = '${DEFAULT_UI_MODE}';`);
 	});
 
 	it('removes the flag from the address bar and persists the choice', () => {
