@@ -57,6 +57,15 @@ superseded plans is a place where stale documents go unread.
 | [plans/matrix.md](plans/matrix.md) | in progress | A Matrix homeserver Bloud runs, and the bot it publishes. The homeserver is built. |
 | [plans/immich-config-ownership.md](plans/immich-config-ownership.md) | open | Who owns Immich's config, now that its file locks the admin UI. |
 
+### Integration graph and conformance
+
+| Plan | Status | What it decides |
+|---|---|---|
+| [plans/edge-revisions.md](plans/edge-revisions.md) | draft | Keep a desired and applied revision for each integration edge, and add the gate that skips a clean edge. |
+| [plans/edge-status.md](plans/edge-status.md) | draft | Give each integration edge a state and an age stamp on the developer graph. |
+| [plans/resync-verification.md](plans/resync-verification.md) | draft | Make the no-op resync a read, and report the read-backs the catalog already does. |
+| [plans/contract-conformance.md](plans/contract-conformance.md) | draft | Pin each configurator's output, gate conformance over the catalog, and defer contract versions. |
+
 ### Engineering health
 
 | Plan | Status | What it decides |
