@@ -5,6 +5,10 @@ on:
   workflow_dispatch:
   push:
 
+concurrency:
+  group: e2e-lifecycle-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   affected:
     uses: ./.github/workflows/e2e-affected.yml

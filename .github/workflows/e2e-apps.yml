@@ -5,6 +5,12 @@ on:
   workflow_dispatch:
   push:
 
+# Both E2E workflows have `name: E2E`, so the group is explicit here and in
+# e2e.yml. A shared group would make one cancel the other.
+concurrency:
+  group: e2e-apps-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 # One self-contained Bloud runtime per app, running in parallel.
 #
 # Each matrix leg provisions its own host on the runner (the native
