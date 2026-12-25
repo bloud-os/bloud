@@ -15,7 +15,7 @@
 	import Toasts from '$lib/components/Toasts.svelte';
 	import { applyTheme, theme, watchSystemTheme } from '$lib/theme.svelte';
 	import { applyUiMode, uiMode } from '$lib/uiMode.svelte';
-	import { extractUiModeFlag } from '$lib/uiMode';
+	import { extractUiModeFlag, screenUiMode } from '$lib/uiMode';
 	import { select, useDashboard } from '$lib/store';
 
 	let { children }: { children: Snippet } = $props();
@@ -68,6 +68,11 @@
 	// for.
 	const dashboardRoute = $derived(currentPath === '/' || currentPath === '/catalog');
 
+	// The screen key lets one screen migrate to the next look on its own. The
+	// shell and its loading shape both follow the resolved screen mode.
+	const screenKey = $derived(currentPath.split('/')[1] || 'home');
+	const screenMode = $derived(screenUiMode(screenKey, uiMode.current));
+
 	// The platform owns what starting the dashboard means. The page only says
 	// when it lives.
 	useDashboard();
@@ -110,11 +115,11 @@
 	     admin" and redirects Settings to Home, which is a worse bug than the
 	     spinner it replaces. -->
 	{#if dashboardRoute}
-		<LoadingShell />
+		<LoadingShell mode={screenMode} />
 	{/if}
 {:else if session.current.setupRequired}
 	<SetupWizard />
-{:else if uiMode.current === 'next'}
+{:else if screenMode === 'next'}
 	<NextShell>
 		{@render children()}
 	</NextShell>

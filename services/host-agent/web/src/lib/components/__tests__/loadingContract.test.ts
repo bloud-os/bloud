@@ -31,13 +31,20 @@ const shell = read('lib/components/LoadingShell.svelte');
 
 describe('the layout no longer has a bare spinner', () => {
 	it('draws the shell while the session is being read', () => {
-		expect(layout).toMatch(/session\.current\.status === 'bootstrapping'\}\s*<!--[\s\S]*?<LoadingShell \/>/);
+		expect(layout).toMatch(/session\.current\.status === 'bootstrapping'\}\s*<!--[\s\S]*?<LoadingShell mode=\{screenMode\} \/>/);
 	});
 
 	it('draws the dashboard shell only for a route that is the dashboard', () => {
 		// The shell is a rail, a header, and a grid. Settings and the developer graph
 		// are none of those, so they must not be shown one while they load.
-		expect(layout).toMatch(/\{#if dashboardRoute\}\s*<LoadingShell \/>/);
+		expect(layout).toMatch(/\{#if dashboardRoute\}\s*<LoadingShell mode=\{screenMode\} \/>/);
+	});
+
+	it('selects the loading shape from the screen mode', () => {
+		expect(layout).toContain('screenUiMode(screenKey, uiMode.current)');
+		expect(layout).toContain('<LoadingShell mode={screenMode} />');
+		expect(shell).toContain("mode === 'next'");
+		expect(shell).toContain('next-topbar');
 	});
 
 	it('keeps no spinner of its own', () => {

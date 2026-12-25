@@ -9,6 +9,7 @@ import {
 	parseStoredUiMode,
 	readStoredUiMode,
 	resolveUiMode,
+	screenUiMode,
 	toggleUiMode,
 	uiModeToggleLabel,
 	writeStoredUiMode
@@ -127,6 +128,28 @@ describe('extractUiModeFlag', () => {
 			flag: null,
 			url: '/?ui=future'
 		});
+	});
+});
+
+describe('screenUiMode', () => {
+	it('keeps every screen classic when the experience is classic', () => {
+		expect(screenUiMode('home', 'classic', new Set(['home']))).toBe('classic');
+	});
+
+	it('lets one migrated screen use next while the rest stay classic', () => {
+		const migrated = new Set(['home']);
+		expect(screenUiMode('home', 'next', migrated)).toBe('next');
+		expect(screenUiMode('settings', 'next', migrated)).toBe('classic');
+	});
+
+	it('defaults to classic until a screen migrates', () => {
+		expect(screenUiMode('unmigrated', 'next')).toBe('classic');
+	});
+
+	it('lets the current screens opt into the next shell', () => {
+		for (const key of ['home', 'catalog', 'chat', 'settings', 'developer']) {
+			expect(screenUiMode(key, 'next')).toBe('next');
+		}
 	});
 });
 

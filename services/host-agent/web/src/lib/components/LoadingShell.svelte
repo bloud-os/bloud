@@ -2,6 +2,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 	import LoadingGrid from './LoadingGrid.svelte';
 	import Skeleton from './Skeleton.svelte';
+	import type { UiMode } from '$lib/uiMode';
+
+	let { mode = 'classic' }: { mode?: UiMode } = $props();
 
 	// The whole page, drawn in blocks, for the window between the document
 	// arriving and the session read answering. Nothing here waits on data, because
@@ -9,71 +12,120 @@
 	// skeleton can be drawn at all.
 	//
 	// The shapes are the ones the real shell draws, at the same sizes: the rail and
-	// the top bar from `Sidebar.svelte` and `+layout.svelte`, and the page container
-	// and header from the global `.page` and `.page-header` in `base.css`. Those two
-	// classes are used unscoped on purpose. A copy of their rules here is a copy that
-	// drifts, and a skeleton that puts the header two centimetres off where the real
-	// header lands is worse than no skeleton.
+	// the top bar from `Sidebar.svelte` and `+layout.svelte`, or the top bar and
+	// bottom tabs from `NextShell.svelte`. Those two classes are used unscoped on
+	// purpose. A copy of their rules here is a copy that drifts, and a skeleton
+	// that puts the header two centimetres off where the real header lands is
+	// worse than no skeleton.
 </script>
 
-<div class="shell">
-	<!-- The rail, on wide screens only. Below the drawer breakpoint the real
-	     dashboard has no rail at all: it has a bar across the top and a hamburger
-	     that opens the rail as a drawer. A skeleton that drew a 64px icon rail there
-	     promised a navigation the page never shows, and spent 64px of a 320px screen
-	     doing it. -->
-	<nav class="rail" aria-hidden="true">
-		<div class="rail-header">
-			<Skeleton width="72px" height="24px" radius="var(--radius-md)" />
-			<Skeleton width="20px" height="20px" radius="var(--radius-sm)" />
+{#if mode === 'next'}
+	<div class="shell next-loading">
+		<header class="next-topbar" aria-hidden="true">
+			<Skeleton width="92px" height="26px" radius="var(--radius-md)" />
+			<div class="next-navpill">
+				{#each Array(4) as _, i (i)}
+					<Skeleton width="76px" height="30px" radius="999px" />
+				{/each}
+			</div>
+			<div class="next-actions">
+				<Skeleton width="200px" height="42px" radius="999px" />
+				<Skeleton width="42px" height="42px" radius="50%" />
+				<Skeleton width="42px" height="42px" radius="50%" />
+			</div>
+		</header>
+
+		<div class="content next-content" aria-hidden="true">
+			<div class="page">
+				<header class="page-header">
+					<div class="header-content">
+						<Skeleton width="150px" height="28px" radius="var(--radius-md)" />
+						<Skeleton width="220px" height="13px" />
+					</div>
+					<div class="header-actions">
+						<Skeleton width="140px" height="38px" radius="var(--radius-md)" />
+						<Skeleton width="66px" height="38px" radius="var(--radius-md)" />
+					</div>
+				</header>
+				<LoadingGrid />
+			</div>
 		</div>
-		<div class="rail-nav">
-			{#each Array(3) as _, i (i)}
-				<div class="rail-row">
-					<Skeleton width="20px" height="20px" radius="var(--radius-sm)" />
-					<Skeleton width="64px" height="12px" />
+
+		<nav class="next-tabbar" aria-hidden="true">
+			{#each Array(4) as _, i (i)}
+				<div class="next-tab">
+					<Skeleton width="22px" height="22px" radius="var(--radius-sm)" />
+					<Skeleton width="38px" height="10px" />
 				</div>
 			{/each}
-		</div>
-		<div class="rail-footer">
-			<div class="rail-user">
-				<Skeleton width="16px" height="16px" radius="var(--radius-sm)" />
-				<Skeleton width="56px" height="12px" />
-			</div>
-			<div class="rail-actions">
-				<Skeleton width="20px" height="20px" radius="var(--radius-sm)" />
-				<Skeleton width="20px" height="20px" radius="var(--radius-sm)" />
-			</div>
-		</div>
-	</nav>
+		</nav>
 
-	<header class="mobile-bar" aria-hidden="true">
-		<Skeleton width="22px" height="22px" radius="var(--radius-sm)" />
-		<Skeleton width="60px" height="18px" radius="var(--radius-md)" />
-	</header>
-
-	<div class="content" aria-hidden="true">
-		<div class="page">
-			<header class="page-header">
-				<div class="header-content">
-					<Skeleton width="150px" height="28px" radius="var(--radius-md)" />
-					<Skeleton width="220px" height="13px" />
-				</div>
-				<div class="header-actions">
-					<Skeleton width="140px" height="38px" radius="var(--radius-md)" />
-					<Skeleton width="66px" height="38px" radius="var(--radius-md)" />
-				</div>
-			</header>
-			<LoadingGrid />
-		</div>
+		<!-- The blocks are decoration, so they are hidden from a screen reader. This
+		     is the part that should be read: a skeleton that announces nothing leaves
+		     someone using a screen reader with no signal at all that anything is
+		     happening. -->
+		<p class="visually-hidden" role="status">Loading Bloud</p>
 	</div>
+{:else}
+	<div class="shell">
+		<!-- The rail, on wide screens only. Below the drawer breakpoint the real
+		     dashboard has no rail at all: it has a bar across the top and a hamburger
+		     that opens the rail as a drawer. A skeleton that drew a 64px icon rail there
+		     promised a navigation the page never shows, and spent 64px of a 320px screen
+		     doing it. -->
+		<nav class="rail" aria-hidden="true">
+			<div class="rail-header">
+				<Skeleton width="72px" height="24px" radius="var(--radius-md)" />
+				<Skeleton width="20px" height="20px" radius="var(--radius-sm)" />
+			</div>
+			<div class="rail-nav">
+				{#each Array(3) as _, i (i)}
+					<div class="rail-row">
+						<Skeleton width="20px" height="20px" radius="var(--radius-sm)" />
+						<Skeleton width="64px" height="12px" />
+					</div>
+				{/each}
+			</div>
+			<div class="rail-footer">
+				<div class="rail-user">
+					<Skeleton width="16px" height="16px" radius="var(--radius-sm)" />
+					<Skeleton width="56px" height="12px" />
+				</div>
+				<div class="rail-actions">
+					<Skeleton width="20px" height="20px" radius="var(--radius-sm)" />
+					<Skeleton width="20px" height="20px" radius="var(--radius-sm)" />
+				</div>
+			</div>
+		</nav>
 
-	<!-- The blocks are decoration, so they are hidden from a screen reader. This
-	     is the part that should be read: a skeleton that announces nothing leaves
-	     someone using a screen reader with no signal at all that anything is
-	     happening. -->
-	<p class="visually-hidden" role="status">Loading Bloud</p>
-</div>
+		<header class="mobile-bar" aria-hidden="true">
+			<Skeleton width="22px" height="22px" radius="var(--radius-sm)" />
+			<Skeleton width="60px" height="18px" radius="var(--radius-md)" />
+		</header>
+
+		<div class="content" aria-hidden="true">
+			<div class="page">
+				<header class="page-header">
+					<div class="header-content">
+						<Skeleton width="150px" height="28px" radius="var(--radius-md)" />
+						<Skeleton width="220px" height="13px" />
+					</div>
+					<div class="header-actions">
+						<Skeleton width="140px" height="38px" radius="var(--radius-md)" />
+						<Skeleton width="66px" height="38px" radius="var(--radius-md)" />
+					</div>
+				</header>
+				<LoadingGrid />
+			</div>
+		</div>
+
+		<!-- The blocks are decoration, so they are hidden from a screen reader. This
+		     is the part that should be read: a skeleton that announces nothing leaves
+		     someone using a screen reader with no signal at all that anything is
+		     happening. -->
+		<p class="visually-hidden" role="status">Loading Bloud</p>
+	</div>
+{/if}
 
 <style>
 	.shell {
@@ -191,6 +243,89 @@
 			margin-left: 0;
 			/* Clear the fixed bar, the same way `main` does. */
 			padding-top: 56px;
+		}
+	}
+
+	.next-loading {
+		display: block;
+	}
+
+	.next-topbar {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+		align-items: center;
+		gap: var(--space-sm);
+		height: 64px;
+		padding: 0 24px;
+		border-bottom: 1px solid var(--color-border-subtle);
+	}
+
+	.next-navpill {
+		display: flex;
+		gap: 2px;
+		padding: 4px;
+		border-radius: 999px;
+		background: var(--color-bg-subtle);
+	}
+
+	.next-actions {
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		gap: var(--space-xs);
+	}
+
+	.next-content {
+		margin-left: 0;
+	}
+
+	.next-tabbar {
+		display: none;
+	}
+
+	@media (max-width: 900px) {
+		.next-topbar {
+			display: flex;
+			height: 56px;
+			padding: 0 14px;
+		}
+
+		.next-navpill {
+			display: none;
+		}
+
+		.next-actions {
+			flex: 1;
+		}
+
+		.next-actions :global(:first-child) {
+			flex: 1;
+		}
+
+		.next-content {
+			padding-bottom: 84px;
+		}
+
+		.next-tabbar {
+			display: flex;
+			position: fixed;
+			left: 0;
+			right: 0;
+			bottom: 0;
+			z-index: 40;
+			padding: 6px 8px;
+			border-top: 1px solid var(--color-border);
+			background: var(--color-bg);
+		}
+
+		.next-tab {
+			flex: 1;
+			display: flex;
+			flex-direction: column;
+			align-items: center;
+			justify-content: center;
+			gap: 3px;
+			min-height: 56px;
 		}
 	}
 </style>

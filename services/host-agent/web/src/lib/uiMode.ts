@@ -80,3 +80,22 @@ export function extractUiModeFlag(location: UiModeLocation): UiModeUrlResult {
 	const query = params.toString();
 	return { flag, url: `${location.pathname}${query ? `?${query}` : ''}${hash}` };
 }
+
+// Screens that use the next look when the experience is next. A screen that is
+// not listed stays classic, so one screen can migrate without changing the rest.
+const NEXT_SCREENS: ReadonlySet<string> = new Set([
+	'home',
+	'catalog',
+	'chat',
+	'settings',
+	'developer'
+]);
+
+export function screenUiMode(
+	screenKey: string,
+	mode: UiMode,
+	nextScreens: ReadonlySet<string> = NEXT_SCREENS
+): UiMode {
+	if (mode !== 'next') return 'classic';
+	return nextScreens.has(screenKey) ? 'next' : 'classic';
+}
