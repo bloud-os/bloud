@@ -172,6 +172,15 @@ for (const { name, block } of THEMES) {
 		});
 	});
 
+	describe(`${name}: body text stays readable on every status fill`, () => {
+		it.each(['color-success-bg', 'color-error-bg', 'color-warning-bg', 'color-info-bg'])('--%s', (fill) => {
+			const hex = token(block, fill);
+			for (const text of ['color-text', 'color-text-secondary', 'color-text-muted']) {
+				expect(contrast(token(block, text), hex), `--${text} on --${fill}`).toBeGreaterThanOrEqual(4.5);
+			}
+		});
+	});
+
 	describe(`${name}: a skeleton block is perceptible on every surface it can sit on`, () => {
 		// Not a WCAG bar: a skeleton carries no meaning on its own. But a block
 		// that is the same colour as the surface behind it is an empty page, and
