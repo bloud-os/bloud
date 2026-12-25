@@ -21,22 +21,35 @@ const (
 	AuthAdmin   AuthTier = "admin"
 )
 
-// SSEEventSpec describes one named event on a server-sent-events stream.
+// SSEEventVariant is one payload shape of a default SSE message event. Its
+// Discriminator value is the JSON "type" field that selects this shape.
+type SSEEventVariant struct {
+	Discriminator string
+	Type          any
+}
+
+// SSEEventSpec describes one event on a server-sent-events stream. Variants
+// describes one default "message" event whose payload is a discriminated
+// oneOf over several shapes.
 type SSEEventSpec struct {
-	Name string
-	Type any
+	Name     string
+	Type     any
+	Variants []SSEEventVariant
 }
 
 // RouteSpec is one entry in the HTTP API manifest. Request, Response, and
 // ErrorResponses carry typed nil pointers to the Go payload types.
 type RouteSpec struct {
-	Method        string
-	Path          string
-	Auth          AuthTier
-	Request       any
-	SuccessStatus int
-	Response      any
-	ErrorStatuses []int
+	Method  string
+	Path    string
+	Auth    AuthTier
+	Request any
+	// OptionalRequest marks a route that accepts a request body but does not
+	// require one.
+	OptionalRequest bool
+	SuccessStatus   int
+	Response        any
+	ErrorStatuses   []int
 	// ErrorResponses overrides the shared ErrorResponse for the named statuses.
 	ErrorResponses map[int]any
 	// Events lists the named SSE events a stream route emits.
@@ -106,7 +119,7 @@ func appRoutes() []RouteSpec {
 		{Method: http.MethodGet, Path: "/api/apps/{name}/remove-plan", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*catalog.RemovePlan)(nil), ErrorStatuses: []int{http.StatusNotFound, http.StatusInternalServerError, http.StatusServiceUnavailable}, ContentType: "application/json"},
 		{Method: http.MethodGet, Path: "/api/apps/{name}/icon", Auth: AuthSession, SuccessStatus: http.StatusOK, ContentType: "image/png", ErrorStatuses: []int{http.StatusNotFound}, ErrorContentType: "text/plain"},
 		{Method: http.MethodPost, Path: "/api/apps/{name}/install", Auth: AuthSession, SuccessStatus: http.StatusAccepted, Response: (*InstallResponse)(nil), ErrorStatuses: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable}, ErrorResponses: map[int]any{http.StatusBadRequest: (*InsufficientSpaceResponse)(nil), http.StatusConflict: (*InstallBlockedResponse)(nil)}, ContentType: "application/json"},
-		{Method: http.MethodPost, Path: "/api/apps/{name}/uninstall", Auth: AuthSession, Request: (*UninstallRequest)(nil), SuccessStatus: http.StatusAccepted, Response: (*IntentAcceptedResponse)(nil), ErrorStatuses: []int{http.StatusBadRequest, http.StatusServiceUnavailable}, ContentType: "application/json"},
+		{Method: http.MethodPost, Path: "/api/apps/{name}/uninstall", Auth: AuthSession, Request: (*UninstallRequest)(nil), OptionalRequest: true, SuccessStatus: http.StatusAccepted, Response: (*IntentAcceptedResponse)(nil), ErrorStatuses: []int{http.StatusBadRequest, http.StatusServiceUnavailable}, ContentType: "application/json"},
 		{Method: http.MethodPatch, Path: "/api/apps/{name}/rename", Auth: AuthSession, Request: (*RenameAppRequest)(nil), SuccessStatus: http.StatusAccepted, Response: (*IntentAcceptedResponse)(nil), ErrorStatuses: []int{http.StatusBadRequest, http.StatusServiceUnavailable}, ContentType: "application/json"},
 		{Method: http.MethodGet, Path: "/api/user/home", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*homeResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json"},
 		{Method: http.MethodPut, Path: "/api/user/layout", Auth: AuthSession, Request: (*SetLayoutRequest)(nil), SuccessStatus: http.StatusOK, Response: (*SetLayoutResponse)(nil), ErrorStatuses: []int{http.StatusBadRequest, http.StatusConflict, http.StatusInternalServerError}, ErrorResponses: map[int]any{http.StatusConflict: (*LayoutConflictResponse)(nil)}, ContentType: "application/json"},
@@ -178,13 +191,16 @@ func externalAndCredentialRoutes() []RouteSpec {
 }
 
 func chatEvents() []SSEEventSpec {
-	return []SSEEventSpec{
-		{Name: "session", Type: (*chatSessionEvent)(nil)},
-		{Name: "tool", Type: (*chatToolEvent)(nil)},
-		{Name: "delta", Type: (*chatDeltaEvent)(nil)},
-		{Name: "done", Type: (*chatDoneEvent)(nil)},
-		{Name: "error", Type: (*chatErrorEvent)(nil)},
-	}
+	return []SSEEventSpec{{
+		Name: "message",
+		Variants: []SSEEventVariant{
+			{Discriminator: "session", Type: (*chatSessionEvent)(nil)},
+			{Discriminator: "tool", Type: (*chatToolEvent)(nil)},
+			{Discriminator: "delta", Type: (*chatDeltaEvent)(nil)},
+			{Discriminator: "done", Type: (*chatDoneEvent)(nil)},
+			{Discriminator: "error", Type: (*chatErrorEvent)(nil)},
+		},
+	}}
 }
 
 // routeKey identifies one manifest entry by method and full path.

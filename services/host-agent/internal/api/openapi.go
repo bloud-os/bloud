@@ -104,10 +104,7 @@ type schemaGenerator struct {
 }
 
 func (g *schemaGenerator) operation(spec RouteSpec) (map[string]any, error) {
-	op := map[string]any{
-		"x-auth-tier": string(spec.Auth),
-		"responses":   map[string]any{},
-	}
+	op := map[string]any{"x-auth-tier": string(spec.Auth), "responses": map[string]any{}}
 	if params := pathParameters(spec.Path); len(params) > 0 {
 		op["parameters"] = params
 	}
@@ -117,7 +114,7 @@ func (g *schemaGenerator) operation(spec RouteSpec) (map[string]any, error) {
 			return nil, err
 		}
 		op["requestBody"] = map[string]any{
-			"required": true,
+			"required": !spec.OptionalRequest,
 			"content":  map[string]any{"application/json": map[string]any{"schema": schema}},
 		}
 	}
@@ -127,36 +124,63 @@ func (g *schemaGenerator) operation(spec RouteSpec) (map[string]any, error) {
 		return nil, err
 	}
 	responses[strconv.Itoa(spec.SuccessStatus)] = success
-	if spec.ContentType == "text/event-stream" && len(spec.Events) > 0 {
-		events := make([]any, 0, len(spec.Events))
-		for _, ev := range spec.Events {
-			schema, err := g.schemaForType(reflect.TypeOf(ev.Type))
-			if err != nil {
-				return nil, err
-			}
-			events = append(events, map[string]any{"event": ev.Name, "schema": schema})
-		}
+	events, err := g.sseEvents(spec)
+	if err != nil {
+		return nil, err
+	}
+	if len(events) > 0 {
 		op["x-sse-events"] = events
 	}
-	errStatuses := append([]int{}, spec.ErrorStatuses...)
-	if spec.Auth == AuthSession || spec.Auth == AuthAdmin {
-		errStatuses = append(errStatuses, http.StatusUnauthorized)
-	}
-	if spec.Auth == AuthAdmin {
-		errStatuses = append(errStatuses, http.StatusForbidden)
-	}
-	for _, status := range errStatuses {
-		key := strconv.Itoa(status)
-		if _, exists := responses[key]; exists {
-			continue
+	for _, status := range spec.ErrorStatuses {
+		if err := g.addHandlerError(responses, spec, status); err != nil {
+			return nil, err
 		}
-		response, err := g.errorResponse(spec, status)
+	}
+	if err := g.addMiddlewareErrors(responses, spec); err != nil {
+		return nil, err
+	}
+	if err := g.addBootstrapStartingError(responses, spec.Path); err != nil {
+		return nil, err
+	}
+	return op, nil
+}
+
+func (g *schemaGenerator) sseEvents(spec RouteSpec) ([]any, error) {
+	if spec.ContentType != "text/event-stream" || len(spec.Events) == 0 {
+		return nil, nil
+	}
+	events := make([]any, 0, len(spec.Events))
+	for _, ev := range spec.Events {
+		schema, err := g.sseEventSchema(ev)
 		if err != nil {
 			return nil, err
 		}
-		responses[key] = response
+		events = append(events, map[string]any{"event": ev.Name, "schema": schema})
 	}
-	return op, nil
+	return events, nil
+}
+
+func (g *schemaGenerator) sseEventSchema(ev SSEEventSpec) (any, error) {
+	if len(ev.Variants) == 0 {
+		return g.schemaForType(reflect.TypeOf(ev.Type))
+	}
+	oneOf := make([]any, 0, len(ev.Variants))
+	mapping := map[string]any{}
+	for _, variant := range ev.Variants {
+		schema, err := g.schemaForType(reflect.TypeOf(variant.Type))
+		if err != nil {
+			return nil, err
+		}
+		oneOf = append(oneOf, schema)
+		if ref, ok := schema.(map[string]any)["$ref"].(string); variant.Discriminator != "" && ok {
+			mapping[variant.Discriminator] = ref
+		}
+	}
+	schema := map[string]any{"oneOf": oneOf}
+	if len(mapping) > 0 {
+		schema["discriminator"] = map[string]any{"propertyName": "type", "mapping": mapping}
+	}
+	return schema, nil
 }
 
 func (g *schemaGenerator) successResponse(spec RouteSpec) (map[string]any, error) {
@@ -180,26 +204,101 @@ func (g *schemaGenerator) successResponse(spec RouteSpec) (map[string]any, error
 	return resp, nil
 }
 
-func (g *schemaGenerator) errorResponse(spec RouteSpec, status int) (map[string]any, error) {
-	resp := map[string]any{"description": descriptionForStatus(status)}
+func (g *schemaGenerator) addHandlerError(responses map[string]any, spec RouteSpec, status int) error {
 	contentType := spec.ErrorContentType
 	if contentType == "" {
 		contentType = "application/json"
 	}
 	payload := routeErrorResponse(spec, status)
 	if contentType == "text/plain" && payload == nil {
-		resp["content"] = map[string]any{"text/plain": map[string]any{"schema": map[string]any{"type": "string"}}}
-		return resp, nil
+		g.addResponseContent(responses, status, "text/plain", map[string]any{"type": "string"})
+		return nil
 	}
 	if payload == nil {
-		return resp, nil
+		ensureResponse(responses, status)
+		return nil
 	}
 	schema, err := g.schemaForType(reflect.TypeOf(payload))
 	if err != nil {
-		return nil, err
+		return err
 	}
-	resp["content"] = map[string]any{contentType: map[string]any{"schema": schema}}
-	return resp, nil
+	g.addResponseContent(responses, status, contentType, schema)
+	return nil
+}
+
+// addMiddlewareErrors models authMiddlewareFn and adminMiddlewareFn separately
+// from handler errors: they always answer with a JSON ErrorResponse.
+func (g *schemaGenerator) addMiddlewareErrors(responses map[string]any, spec RouteSpec) error {
+	if spec.Auth != AuthSession && spec.Auth != AuthAdmin {
+		return nil
+	}
+	schema, err := g.schemaForType(reflect.TypeOf(errResp))
+	if err != nil {
+		return err
+	}
+	g.addResponseContent(responses, http.StatusUnauthorized, "application/json", schema)
+	g.addResponseContent(responses, http.StatusInternalServerError, "application/json", schema)
+	if spec.Auth == AuthAdmin {
+		g.addResponseContent(responses, http.StatusForbidden, "application/json", schema)
+	}
+	return nil
+}
+
+// addBootstrapStartingError adds the bootstrap gate's 503 {"error":"starting"}
+// answer to every route it gates while the system converges.
+func (g *schemaGenerator) addBootstrapStartingError(responses map[string]any, path string) error {
+	if !answersStarting(path) {
+		return nil
+	}
+	schema, err := g.schemaForType(reflect.TypeOf(errResp))
+	if err != nil {
+		return err
+	}
+	g.addResponseContent(responses, http.StatusServiceUnavailable, "application/json", schema)
+	return nil
+}
+
+func ensureResponse(responses map[string]any, status int) map[string]any {
+	key := strconv.Itoa(status)
+	if resp, ok := responses[key].(map[string]any); ok {
+		return resp
+	}
+	resp := map[string]any{"description": descriptionForStatus(status)}
+	responses[key] = resp
+	return resp
+}
+
+func (g *schemaGenerator) addResponseContent(responses map[string]any, status int, contentType string, schema any) {
+	resp := ensureResponse(responses, status)
+	content, ok := resp["content"].(map[string]any)
+	if !ok {
+		content = map[string]any{}
+		resp["content"] = content
+	}
+	media, ok := content[contentType].(map[string]any)
+	if !ok {
+		content[contentType] = map[string]any{"schema": schema}
+		return
+	}
+	media["schema"] = mergeSchema(media["schema"], schema)
+}
+
+func mergeSchema(existing, added any) any {
+	if reflect.DeepEqual(existing, added) {
+		return existing
+	}
+	if m, ok := existing.(map[string]any); ok {
+		if oneOf, ok := m["oneOf"].([]any); ok {
+			for _, item := range oneOf {
+				if reflect.DeepEqual(item, added) {
+					return existing
+				}
+			}
+			m["oneOf"] = append(oneOf, added)
+			return m
+		}
+	}
+	return map[string]any{"oneOf": []any{existing, added}}
 }
 
 func descriptionForStatus(status int) string {
@@ -214,22 +313,14 @@ func pathParameters(pattern string) []any {
 	for _, part := range strings.Split(pattern, "/") {
 		if strings.HasPrefix(part, "{") && strings.HasSuffix(part, "}") {
 			name := strings.TrimSuffix(strings.TrimPrefix(part, "{"), "}")
-			out = append(out, map[string]any{
-				"name":     name,
-				"in":       "path",
-				"required": true,
-				"schema":   map[string]any{"type": "string"},
-			})
+			out = append(out, map[string]any{"name": name, "in": "path", "required": true, "schema": map[string]any{"type": "string"}})
 		}
 	}
 	return out
 }
 
 func (g *schemaGenerator) addEventBusType() {
-	g.schemas["EventBusEventType"] = map[string]any{
-		"type": "string",
-		"enum": eventBusEventTypes(),
-	}
+	g.schemas["EventBusEventType"] = map[string]any{"type": "string", "enum": eventBusEventTypes()}
 }
 
 var enumValues = map[reflect.Type][]string{
