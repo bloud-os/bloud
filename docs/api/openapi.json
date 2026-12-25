@@ -2546,6 +2546,29 @@
         ],
         "type": "object"
       },
+      "systemStatusResponse": {
+        "properties": {
+          "cpu": {
+            "type": "integer"
+          },
+          "disk": {
+            "type": "integer"
+          },
+          "memory": {
+            "type": "integer"
+          },
+          "uptime": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cpu",
+          "disk",
+          "memory",
+          "uptime"
+        ],
+        "type": "object"
+      },
       "timezoneResponse": {
         "properties": {
           "zone": {
@@ -6208,7 +6231,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Stats"
+                  "$ref": "#/components/schemas/systemStatusResponse"
                 }
               }
             },

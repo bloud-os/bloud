@@ -726,6 +726,13 @@ export interface setUserRoleRequest {
 	role: Role;
 }
 
+export interface systemStatusResponse {
+	cpu: number;
+	disk: number;
+	memory: number;
+	uptime: number;
+}
+
 export interface timezoneResponse {
 	zone: string;
 }

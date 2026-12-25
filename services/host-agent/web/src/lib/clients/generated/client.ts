@@ -192,8 +192,8 @@ export function getSystemDiagnostics(): Promise<T.DNSDiagnostic> {
 	return get<T.DNSDiagnostic>('/api/system/diagnostics');
 }
 
-export function getSystemStatus(): Promise<T.Stats> {
-	return get<T.Stats>('/api/system/status');
+export function getSystemStatus(): Promise<T.systemStatusResponse> {
+	return get<T.systemStatusResponse>('/api/system/status');
 }
 
 export function getSystemStorage(): Promise<T.StorageStats> {

@@ -2,7 +2,10 @@
 
 package api
 
-import "github.com/bloud-os/bloud/services/host-agent/internal/store"
+import (
+	"github.com/bloud-os/bloud/services/host-agent/internal/store"
+	"github.com/bloud-os/bloud/services/host-agent/internal/system"
+)
 
 // ErrorResponse is the shared error body every respondError answer carries.
 type ErrorResponse struct {
@@ -31,4 +34,12 @@ type CurrentUserResponse struct {
 	ID       string     `json:"id"`
 	Role     store.Role `json:"role"`
 	Username string     `json:"username"`
+}
+
+// systemStatusResponse is the host status payload: the cached resource readings
+// plus host uptime in seconds, so the Home Server card shows a value the host
+// reports rather than a constant.
+type systemStatusResponse struct {
+	system.Stats
+	Uptime uint64 `json:"uptime"`
 }
