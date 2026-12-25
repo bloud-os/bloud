@@ -1,0 +1,459 @@
+/* SPDX-License-Identifier: AGPL-3.0-only */
+/* Next-look app sheet styles. */
+
+.app-sheet-body {
+	font-family: var(--font-sans);
+	color: var(--color-text);
+}
+
+.app-sheet-body .hero {
+	display: flex;
+	flex-direction: column;
+	align-items: flex-start;
+}
+
+.app-sheet-body .hero-icon {
+	width: 84px;
+	height: 84px;
+	border-radius: 24px;
+	overflow: hidden;
+	display: grid;
+	place-items: center;
+	margin: 6px 0 16px;
+	box-shadow: var(--shadow-md);
+	background: var(--color-bg-subtle);
+}
+
+.app-sheet-body .hero-icon .app-icon {
+	width: 100%;
+	height: 100%;
+	border-radius: 0;
+}
+
+.app-sheet-body .hero-icon .app-icon img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.app-sheet-body .hero-icon .app-icon .app-letter {
+	font-size: 40px;
+}
+
+.app-sheet-body .hero h2 {
+	margin: 0;
+	font-family: var(--font-serif);
+	font-size: 30px;
+	font-weight: 500;
+	line-height: 1.1;
+	letter-spacing: -0.02em;
+}
+
+.app-sheet-body .hero h2:focus,
+.app-sheet-body .hero h2:focus-visible {
+	outline: none;
+}
+
+.app-sheet-body .meta {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-wrap: wrap;
+	font-size: 12.5px;
+	color: var(--color-text-muted);
+	margin-top: 7px;
+}
+
+.app-sheet-body .desc {
+	font-size: 14px;
+	color: var(--color-text-secondary);
+	line-height: 1.5;
+	margin: 12px 0 0;
+}
+
+.app-sheet-body .state-card {
+	display: flex;
+	align-items: center;
+	gap: 11px;
+	padding: 11px 13px;
+	border-radius: 16px;
+	margin-top: 14px;
+	font-size: 13px;
+	background: var(--color-bg-subtle);
+	color: var(--color-text-secondary);
+	width: 100%;
+}
+
+.app-sheet-body .state-card.ok {
+	background: var(--color-success-bg);
+	color: var(--color-success);
+}
+
+.app-sheet-body .state-card.warn {
+	background: var(--color-warning-bg);
+	color: var(--color-warning);
+}
+
+.app-sheet-body .state-card svg {
+	width: 18px;
+	height: 18px;
+	flex: none;
+}
+
+.app-sheet-body .state-card b {
+	display: block;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.app-sheet-body .state-card span {
+	font-size: 12px;
+	opacity: 0.9;
+}
+
+.app-sheet-body .spinner {
+	width: 16px;
+	height: 16px;
+	border-radius: 50%;
+	border: 2px solid var(--color-border-strong);
+	border-top-color: var(--color-accent-solid);
+	flex: none;
+	animation: sheet-spin 1s linear infinite;
+}
+
+@keyframes sheet-spin {
+	to {
+		transform: rotate(360deg);
+	}
+}
+
+.app-sheet-body .sec-title {
+	font-size: 12.5px;
+	font-weight: 600;
+	color: var(--color-text-muted);
+	margin: 20px 0 8px;
+}
+
+.app-sheet-body .setup-list {
+	border-radius: 20px;
+	border: 1px solid var(--color-border);
+	background: var(--color-bg);
+	overflow: hidden;
+}
+
+.app-sheet-body .setup {
+	display: flex;
+	gap: 11px;
+	align-items: flex-start;
+	padding: 11px 13px;
+}
+
+.app-sheet-body .setup + .setup {
+	border-top: 1px solid var(--color-border);
+}
+
+.app-sheet-body .sicon {
+	width: 32px;
+	height: 32px;
+	border-radius: 10px;
+	background: var(--color-accent-softer);
+	color: var(--color-accent-solid);
+	display: grid;
+	place-items: center;
+	flex: none;
+}
+
+.app-sheet-body .sicon svg {
+	width: 16px;
+	height: 16px;
+}
+
+.app-sheet-body .setup b {
+	display: block;
+	font-size: 13px;
+	font-weight: 600;
+}
+
+.app-sheet-body .setup span {
+	display: block;
+	font-size: 12px;
+	color: var(--color-text-secondary);
+	margin-top: 1px;
+	word-break: break-word;
+}
+
+.app-sheet-body .note-box {
+	margin-top: 12px;
+	padding: 11px 13px;
+	border-radius: 14px;
+	background: var(--color-accent-softer);
+	border: 1px solid var(--color-border);
+	font-size: 12px;
+	color: var(--color-text-secondary);
+	line-height: 1.5;
+}
+
+.app-sheet-body .blockers b {
+	display: block;
+	color: var(--color-error);
+	margin-bottom: 4px;
+}
+
+.app-sheet-body .blockers ul {
+	margin: 0;
+	padding-left: 18px;
+}
+
+.app-sheet-body .int-lead {
+	font-size: 12.5px;
+	color: var(--color-text-secondary);
+	line-height: 1.5;
+	margin: -2px 0 10px;
+}
+
+.app-sheet-body .int-groups {
+	display: flex;
+	flex-direction: column;
+	gap: 12px;
+}
+
+.app-sheet-body .int-label {
+	font-size: 11.5px;
+	font-weight: 600;
+	color: var(--color-text-muted);
+	letter-spacing: 0.04em;
+	text-transform: uppercase;
+	margin-bottom: 6px;
+}
+
+.app-sheet-body .int-chips {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+}
+
+.app-sheet-body .int-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 7px;
+	min-height: 44px;
+	max-width: 100%;
+	padding: 4px 11px 4px 5px;
+	border-radius: 999px;
+	background: var(--color-bg);
+	border: 1px solid var(--color-border);
+	color: var(--color-text);
+	font-family: var(--font-sans);
+	font-size: 12.5px;
+	font-weight: 600;
+	text-align: left;
+	cursor: pointer;
+	transition:
+		background 0.18s,
+		border-color 0.18s,
+		transform 0.12s;
+}
+
+.app-sheet-body .int-chip:hover {
+	background: var(--color-bg-subtle);
+	border-color: var(--color-border-strong);
+}
+
+.app-sheet-body .int-chip:active {
+	transform: scale(0.985);
+}
+
+.app-sheet-body .int-ic {
+	width: 30px;
+	height: 30px;
+	border-radius: 50%;
+	overflow: hidden;
+	flex: none;
+	background: var(--color-bg-subtle);
+	display: grid;
+	place-items: center;
+}
+
+.app-sheet-body .int-ic .app-icon {
+	width: 100%;
+	height: 100%;
+	border-radius: 0;
+}
+
+.app-sheet-body .int-ic .app-icon img {
+	width: 100%;
+	height: 100%;
+	object-fit: cover;
+}
+
+.app-sheet-body .int-ic .app-icon .app-letter {
+	font-family: var(--font-serif);
+	font-size: 14px;
+	font-weight: 600;
+}
+
+.app-sheet-body .int-name {
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
+.app-sheet-body .int-hint {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	font-size: 10.5px;
+	font-weight: 500;
+	color: var(--color-text-muted);
+	white-space: nowrap;
+	flex: none;
+}
+
+.app-sheet-body .int-empty {
+	font-size: 12.5px;
+	color: var(--color-text-secondary);
+	line-height: 1.5;
+	padding: 11px 13px;
+	border-radius: 14px;
+	background: var(--color-bg-subtle);
+	border: 1px solid var(--color-border);
+}
+
+.app-sheet-body .sheet-tools {
+	display: flex;
+	gap: 8px;
+	flex-wrap: wrap;
+}
+
+.app-sheet-body .tool-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 6px;
+	min-height: 36px;
+	padding: 0 13px;
+	border-radius: 999px;
+	border: 1px solid var(--color-border-strong);
+	background: var(--color-bg-elevated);
+	color: var(--color-text);
+	font-size: 12.5px;
+	font-weight: 600;
+	text-decoration: none;
+	transition:
+		background 0.18s,
+		border-color 0.18s;
+}
+
+.app-sheet-body .tool-btn:hover {
+	background: var(--color-bg-subtle);
+}
+
+.sheet-foot .foot-row {
+	display: flex;
+	gap: 9px;
+	align-items: center;
+}
+
+.sheet-foot .foot-row .btn,
+.sheet-foot .foot-row .action-primary {
+	flex: 1;
+}
+
+.sheet-foot .foot-row .linkbtn {
+	margin-left: auto;
+}
+
+.sheet-foot .action-primary {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 7px;
+	min-height: 44px;
+	padding: 0 16px;
+	border-radius: 999px;
+	border: 1px solid transparent;
+	background: var(--color-accent);
+	color: var(--color-on-accent);
+	font-family: var(--font-sans);
+	font-size: 13.5px;
+	font-weight: 600;
+	white-space: nowrap;
+	text-decoration: none;
+	transition:
+		background 0.18s,
+		transform 0.12s;
+}
+
+.sheet-foot .action-primary:hover {
+	background: var(--color-accent-hover);
+}
+
+.sheet-foot .action-primary:active {
+	transform: scale(0.985);
+}
+
+.sheet-foot .linkbtn {
+	background: none;
+	border: 0;
+	color: var(--color-text-secondary);
+	font-family: var(--font-sans);
+	font-size: 13px;
+	font-weight: 500;
+	min-height: 44px;
+	padding: 0 10px;
+	border-radius: 999px;
+	cursor: pointer;
+	transition:
+		color 0.18s,
+		background 0.18s;
+}
+
+.sheet-foot .linkbtn:hover {
+	color: var(--color-text);
+	background: var(--color-bg-subtle);
+}
+
+.sheet-foot .confirm-box:focus {
+	outline: none;
+}
+
+.sheet-foot .confirm-box {
+	padding: 13px;
+	border-radius: 16px;
+	background: var(--color-error-bg);
+	border: 1px solid color-mix(in srgb, var(--color-error) 25%, transparent);
+}
+
+.sheet-foot .confirm-box b {
+	font-size: 13.5px;
+	display: block;
+	margin-bottom: 3px;
+}
+
+.sheet-foot .confirm-box p {
+	font-size: 12.5px;
+	color: var(--color-text-secondary);
+	line-height: 1.45;
+	margin: 0 0 10px;
+}
+
+.sheet-foot .confirm-buttons {
+	display: flex;
+	flex-direction: column;
+	gap: 8px;
+}
+
+.sheet-foot .foot-helper {
+	text-align: center;
+	margin: 0;
+	font-size: 12px;
+	color: var(--color-text-secondary);
+	line-height: 1.5;
+}
+
+@media (max-width: 900px) {
+	.app-sheet-body .tool-btn {
+		min-height: 44px;
+		padding: 0 15px;
+	}
+}

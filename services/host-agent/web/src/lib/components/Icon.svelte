@@ -18,7 +18,8 @@
 		clock: 'M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3 2',
 		'user-plus':
 			'M12.5 8a3.5 3.5 0 1 1-7 0a3.5 3.5 0 1 1 7 0M2.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6',
-		code: 'm8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14'
+		code: 'm8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14',
+		download: 'M12 4v12M6 12l6 6 6-6M5 21h14'
 	};
 
 	const inlinePath = $derived(INLINE_PATHS[name]);

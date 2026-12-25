@@ -22,6 +22,7 @@ const PRIMITIVES = [
 	'Sheet.svelte',
 	'Segmented.svelte',
 	'EmptyState.svelte',
+	'NextAppSheet.svelte',
 	'NextSearch.svelte'
 ].sort();
 
@@ -29,7 +30,7 @@ const PRIMITIVES = [
 describe('shared primitives', () => {
 	it('adds the icon names the next-look screens need', () => {
 		const source = readFileSync(join(SRC, 'lib/components/Icon.svelte'), 'utf8');
-		for (const name of ['logs', 'chevron-right', 'chevron-down', 'chevron-up']) {
+		for (const name of ['logs', 'chevron-right', 'chevron-down', 'chevron-up', 'download']) {
 			expect(source).toContain(name);
 		}
 	});
