@@ -87,6 +87,22 @@ export function toolbarState(status: TerminalSessionStatus): TerminalToolbarStat
 	};
 }
 
+/**
+ * True when Tab must move browser focus instead of reaching the shell.
+ *
+ * xterm sends Tab and Shift+Tab to the shell and cancels the event, which
+ * leaves the keyboard unable to reach the rest of the page (WCAG 2.1.2).
+ * Plain Tab and Shift+Tab leave; Ctrl+I still sends a tab to the shell.
+ */
+export function terminalTabReleasesFocus(event: {
+	key: string;
+	ctrlKey: boolean;
+	altKey: boolean;
+	metaKey: boolean;
+}): boolean {
+	return event.key === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey;
+}
+
 /** All visible lines of an xterm buffer, without trailing blank rows. */
 export function terminalBufferText(buffer: TerminalBufferLike): string {
 	const lines: string[] = [];

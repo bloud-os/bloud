@@ -103,6 +103,11 @@
 	border-color: var(--color-border-strong);
 }
 
+/* --color-danger is the fill colour; as text on the dark card it is 3.2:1. */
+.next-shell .btn.danger:not(:disabled) {
+	color: var(--color-error);
+}
+
 .next-shell .usermenu-wrap {
 	position: relative;
 }
@@ -257,5 +262,9 @@
 
 	.next-shell .tabbar a.active {
 		color: var(--color-text);
+	}
+
+	.next-shell .um-item {
+		min-height: 44px;
 	}
 }
