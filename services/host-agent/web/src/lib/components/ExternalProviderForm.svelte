@@ -18,8 +18,7 @@
 
 	interface Props {
 		/**
-		 * Notified after a successful add. The modal closes on it and the dashboard
-		 * re-reads its external-app records off that.
+		 * Notified after a successful add. The modal closes on it.
 		 *
 		 * It used to be an optional hook with no caller, because the only reason a
 		 * caller existed was a list this modal no longer renders. Dropping it also

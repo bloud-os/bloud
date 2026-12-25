@@ -56,20 +56,18 @@ Not landed, and named so the next reader does not assume otherwise:
   editable value, so no form copies store state into local state with an effect.
   `check:no-component-writes` fails a mutating client call outside
   `store/commands/`.
-- **The rest of phase 4.** The setup wizard still waits for Authentik on its own,
-  the route-level reads still run `onMount`, and the catalog and external app
-  reads are still component-local. The write-path check covers writes only,
-  because the wider rule needs those reads migrated first.
-- **Phase 5.** The widgets still own their timers (a row each in the `EXCEPTIONS`
-  table of `scripts/no-component-timers.mjs`). The layout write now carries a
+- **The rest of phase 4.** The setup wizard, catalog, external app records,
+  client access, and system status and storage reads now go through the store.
+  The route-level reads still run `onMount`, and `load()` for route data is not
+  landed.
+- **Phase 5.** The widgets no longer own timers and are gone from the
+  `EXCEPTIONS` table of `scripts/no-component-timers.mjs`. The layout write now carries a
   revision and rejects a stale save.
 - **`check:no-legacy-store`** is in, with an empty exception table: nothing in the
   tree imports `svelte/store`, and the check is what keeps it that way.
-- **`check:no-component-fetch` and `check:bundle-budget`.** The fetch check needs
-  a five-entry exception table before it can start (`SetupWizard`,
-  `AppDetailModal`, `ClientAccessPanel`, and the `Storage` and `SystemStats`
-  widgets still call `fetch` directly), so it lands with phase 4, when those
-  entries have a destination.
+- **`check:no-component-fetch` and `check:bundle-budget`.** The fetch check is
+  in, with one exception in `scripts/no-component-fetch.mjs`: the chat streaming
+  turn. The bundle budget is not landed.
 
 ## Goal
 
@@ -800,8 +798,8 @@ writes. The target above is not a stretch goal to reach if time allows.
 | 1 | `session`, `connection`, `apps`, `layout`, `launchers`; `commands.bootstrap`; generated API types | `appEvents.ts`, `poller.ts`, `shouldEnableFallback`, `appFacade.initialized`, and every legacy `$store` import in a migrated component | L |
 | 2 | The mirror as reducers over the node/pull events; toasts; correction fixtures | `mergeSnapshot`'s settled heuristic, `lastStatuses` module memory | S |
 | 3 | Catalog (plus plans), graph as a store-owned poll, external providers, widget polls | The developer page's interval and `inflight`, the widget timers, `developer/+page.svelte`'s six `$state` | M |
-| 4 | **Partly landed.** Settings and users are resources with declared settle kinds, the command module is the only write path, and the address, time zone, AI and endpoint loops are gone. Remaining: setup wizard, `load()` for route data, and the component-local reads | The address convergence loop and the AI save's fake success are deleted. The `saving` booleans and inline save errors went with them | M |
-| 5 | Layout as a versioned document (schema migration 17), optimistic overlay for grid edits, component test harness, bundle budget, docs | `gridElements`' direct-mutation API (`addApp`, `toggleWidget`), the last `fetch` allowlist entries | M |
+| 4 | **Partly landed.** Settings and users are resources with declared settle kinds, the command module is the only write path, and the address, time zone, AI and endpoint loops are gone. Setup status, catalog, external app records, client access, and system status and storage reads go through the store. Remaining: `load()` for route data | The address convergence loop and the AI save's fake success are deleted. The `saving` booleans and inline save errors went with them | M |
+| 5 | Layout as a versioned document (schema migration 17), optimistic overlay for grid edits, component test harness, bundle budget, docs | `gridElements`' direct-mutation API (`addApp`, `toggleWidget`) | M |
 
 Three ordering notes, because these are the calls that look arbitrary:
 

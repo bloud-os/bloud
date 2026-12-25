@@ -67,9 +67,8 @@ describe('ExternalAppModal: the tab contract', () => {
  *
  * Both tabs used to reset their own fields and stay open, so the only evidence a
  * save had landed was a form that quietly emptied under a heading still asking
- * for the next app. And closing alone is not enough: nothing else re-reads the
- * external-app records, so a modal that closed without telling the page left the
- * tile it had just created invisible until some unrelated refresh.
+ * for the next app. The write command owns the reread of the external-app
+ * records, so the page does not refresh them again from the modal callback.
  */
 describe('ExternalAppModal: what happens when something is added', () => {
 	it('reports an add once, through one path both tabs share', () => {
@@ -92,7 +91,7 @@ describe('ExternalAppModal: what happens when something is added', () => {
 		expect(catchBlock).not.toMatch(/handleAdded|onclose/);
 	});
 
-	it('the page re-reads the records it just added to', () => {
-		expect(page).toMatch(/<ExternalAppModal[\s\S]*?onsaved=\{\(\) => void refreshExternalApps\(\)\}/);
+	it('does not ask the page to re-read the records again', () => {
+		expect(page).not.toMatch(/onsaved=\{\(\) => void refreshExternalApps\(\)\}/);
 	});
 });

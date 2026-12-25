@@ -214,6 +214,14 @@ const CHECKS = [
     run: () => ({ script: 'check:no-component-timers', args: [] }),
   },
   {
+    // Whole-tree on purpose, and cheap: it greps the .svelte set and validates
+    // its own exception table, which goes stale when a component is cleaned up
+    // rather than when a new one misbehaves.
+    id: 'check:no-component-fetch',
+    tiers: ['commit', 'push'],
+    run: () => ({ script: 'check:no-component-fetch', args: [] }),
+  },
+  {
     // Whole-tree on purpose: every write in the dashboard goes through
     // store/commands/, and this fails the first component that calls a mutating
     // client function itself. It reads untracked files too, so a new component

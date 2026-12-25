@@ -104,6 +104,27 @@ describe('widget poll', () => {
 		expect(getState().system.storage.value?.percentage).toBe(50);
 	});
 
+	it('keeps one poll chain when the tab returns mid-interval', async () => {
+		const stop = startWidgetPoll('status');
+		await vi.advanceTimersByTimeAsync(0);
+		expect(fetched).toBe(1);
+
+		await vi.advanceTimersByTimeAsync(4_000);
+		visibility = 'hidden';
+		document.dispatchEvent(new Event('visibilitychange'));
+		await vi.advanceTimersByTimeAsync(1_000);
+		visibility = 'visible';
+		document.dispatchEvent(new Event('visibilitychange'));
+		expect(fetched).toBe(2);
+		await vi.advanceTimersByTimeAsync(0);
+
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(fetched).toBe(2);
+		await vi.advanceTimersByTimeAsync(5_000);
+		expect(fetched).toBe(3);
+		stop();
+	});
+
 	it('stops when every subscriber unmounts', async () => {
 		const first = startWidgetPoll('status');
 		const second = startWidgetPoll('status');

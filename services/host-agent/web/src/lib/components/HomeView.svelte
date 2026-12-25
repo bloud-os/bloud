@@ -238,8 +238,8 @@
 
 	function doRemoveExternalApp() {
 		if (!externalRemoveId) return;
-		// The store owns the request and the toast. The tile leaves when the
-		// external list is re-read, which `onsaved` drives.
+		// The store owns the request, the toast, and the reread. The tile leaves
+		// when the external list is re-read.
 		void externalActions.remove(externalRemoveId);
 	}
 
@@ -396,7 +396,6 @@
 	<ExternalAppConfigModal
 		app={externalConfigApp}
 		onclose={() => (externalConfigApp = null)}
-		onsaved={() => void refreshExternalApps()}
 	/>
 {/key}
 
@@ -409,7 +408,6 @@
 <ExternalAppModal
 	open={showExternalAppModal}
 	onclose={() => (showExternalAppModal = false)}
-	onsaved={() => void refreshExternalApps()}
 />
 
 <style>

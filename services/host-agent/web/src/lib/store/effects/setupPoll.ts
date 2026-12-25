@@ -18,11 +18,21 @@ let running = false;
 let inflight = false;
 let onVisibility: (() => void) | null = null;
 
+function clearTimer(): void {
+	if (timer !== null) {
+		clearTimeout(timer);
+		timer = null;
+	}
+}
+
 export function startSetupPoll(): void {
 	if (running) return;
 	running = true;
 	onVisibility = () => {
-		if (document.visibilityState === 'visible') void tick();
+		if (document.visibilityState === 'visible') {
+			clearTimer();
+			void tick();
+		}
 	};
 	document.addEventListener('visibilitychange', onVisibility);
 	void tick();
@@ -30,10 +40,7 @@ export function startSetupPoll(): void {
 
 export function stopSetupPoll(): void {
 	running = false;
-	if (timer !== null) {
-		clearTimeout(timer);
-		timer = null;
-	}
+	clearTimer();
 	if (onVisibility) {
 		document.removeEventListener('visibilitychange', onVisibility);
 		onVisibility = null;
@@ -65,5 +72,9 @@ async function tick(): Promise<void> {
 
 function schedule(): void {
 	if (!running) return;
-	timer = setTimeout(() => void tick(), SETUP_POLL_MS);
+	clearTimer();
+	timer = setTimeout(() => {
+		timer = null;
+		void tick();
+	}, SETUP_POLL_MS);
 }

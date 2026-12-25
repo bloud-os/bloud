@@ -77,7 +77,6 @@ export interface CatalogApp {
 	installBlockers?: string[];
 }
 
-/** One `integrations:` entry of an app's metadata. */
 /** One unit of work a plan reports: an app, a source, and the contract between them. */
 export interface ConfigTask {
 	target: string;
@@ -101,6 +100,7 @@ export interface RemovePlan {
 	willUnconfigure: string[];
 }
 
+/** One `integrations:` entry of an app's metadata. */
 export interface IntegrationDecl {
 	required: boolean;
 	multi: boolean;

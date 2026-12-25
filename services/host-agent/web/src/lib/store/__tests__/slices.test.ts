@@ -19,7 +19,7 @@ import { initialCatalog, catalog } from '../reducers/catalog';
 import { initialExternal, external } from '../reducers/external';
 import { initialSystem, system } from '../reducers/system';
 import { initialSetup, setup } from '../reducers/setup';
-import { FakeServer, resetStore } from './harness';
+import { FakeServer, resetStore, toastMessages } from './harness';
 import type { CatalogApp } from '$lib/types';
 
 const app: CatalogApp = {
@@ -122,6 +122,23 @@ describe('the external slice', () => {
 		expect(getState().external.phase).toBe('ready');
 		expect(getState().external.order).toEqual(['ext-1']);
 		expect(server.count('GET /api/external-apps')).toBe(1);
+	});
+
+	it('keeps a successful write when the reread fails, and records the read failure', async () => {
+		new FakeServer()
+			.json('POST /api/external-apps', { intentId: '1' })
+			.fail('GET /api/external-apps', 503, 'starting')
+			.install();
+
+		const result = await commands.addLauncher({
+			name: 'NAS',
+			url: 'https://nas.example',
+			icon: ''
+		});
+		expect(result.ok).toBe(true);
+		expect(getState().external.phase).toBe('error');
+		expect(getState().external.error).toBe('starting');
+		expect(toastMessages()).toEqual([]);
 	});
 
 	it('reads the list and reports a failure', async () => {

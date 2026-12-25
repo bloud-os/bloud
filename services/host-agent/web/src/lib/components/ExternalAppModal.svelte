@@ -14,9 +14,8 @@
 		/**
 		 * Notified after something was actually added, not on close.
 		 *
-		 * The dashboard needs it. This modal adds a tile and nothing else re-reads
-		 * the external-app records, so a modal that closed without saying so left
-		 * the new tile invisible until the next unrelated refresh.
+		 * The store's write command re-reads the external-app records, so the
+		 * caller does not need this to refresh the list.
 		 */
 		onsaved?: () => void;
 	}

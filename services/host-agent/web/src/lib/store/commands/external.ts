@@ -44,7 +44,13 @@ export function fetchExternalApps(): Promise<CommandResult<ExternalApp[]>> {
 	});
 }
 
-const refreshExternalApps = (): Promise<void> => readRecords().then(() => undefined);
+async function refreshExternalApps(): Promise<void> {
+	try {
+		await readRecords();
+	} catch {
+		// readRecords recorded the failed read. The write already succeeded.
+	}
+}
 
 export function addLauncher(input: {
 	name: string;

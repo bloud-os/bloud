@@ -25,18 +25,30 @@ interface Poller {
 
 const pollers = new Map<SystemKind, Poller>();
 
+function cancelTimeout(timer: ReturnType<typeof setTimeout> | null): null {
+	if (timer !== null) clearTimeout(timer);
+	return null;
+}
+
 function createPoller(kind: SystemKind): Poller {
 	let running = true;
 	let timer: ReturnType<typeof setTimeout> | null = null;
 	let inflight = false;
 
 	const onVisibility = () => {
-		if (document.visibilityState === 'visible') void tick();
+		if (document.visibilityState === 'visible') {
+			timer = cancelTimeout(timer);
+			void tick();
+		}
 	};
 
 	const schedule = () => {
 		if (!running) return;
-		timer = setTimeout(() => void tick(), WIDGET_POLL_MS[kind]);
+		timer = cancelTimeout(timer);
+		timer = setTimeout(() => {
+			timer = null;
+			void tick();
+		}, WIDGET_POLL_MS[kind]);
 	};
 
 	const tick = async (): Promise<void> => {
@@ -67,10 +79,7 @@ function createPoller(kind: SystemKind): Poller {
 		subscribers: 0,
 		stop: () => {
 			running = false;
-			if (timer !== null) {
-				clearTimeout(timer);
-				timer = null;
-			}
+			timer = cancelTimeout(timer);
 			document.removeEventListener('visibilitychange', onVisibility);
 		}
 	};
