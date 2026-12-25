@@ -39,13 +39,13 @@
 /* The dashboard's own palette, from lib/styles/variables.css. The sign-in page
    and the page it signs you into must not disagree. */
 :root {
-  --bloud-canvas: #FAF9F6;
-  --bloud-surface: #FFFFFF;
-  --bloud-well: #F5F4F1;
-  --bloud-ink: #1C1917;
-  --bloud-ink-soft: #57534E;
-  --bloud-hairline: #E7E5E4;
-  --bloud-hairline-soft: #F0EFED;
+  --bloud-canvas: #F4EEE2;
+  --bloud-surface: #FFFCF6;
+  --bloud-well: #EFE7D8;
+  --bloud-ink: #241B14;
+  --bloud-ink-soft: #5C4A3A;
+  --bloud-hairline: #E6DCCB;
+  --bloud-hairline-soft: #EFE7D8;
   --bloud-fill: #1C1917;
   --bloud-fill-hover: #292524;
   --bloud-on-fill: #FFFFFF;
@@ -53,8 +53,8 @@
   --bloud-danger: #991B1B;
   --bloud-warning: #92400E;
   --bloud-info: #0C4A6E;
-  --bloud-shadow-card: 0 4px 24px rgba(0, 0, 0, 0.07);
-  --bloud-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.04);
+  --bloud-shadow-card: 0 10px 26px -16px rgba(80, 55, 30, 0.24);
+  --bloud-shadow-sm: 0 1px 2px rgba(80, 55, 30, 0.06);
 }
 
 :root[data-theme='dark'] {
