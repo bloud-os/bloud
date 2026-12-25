@@ -18,6 +18,10 @@ on:
   workflow_dispatch:
   push:
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   validate:
     # Pinned rather than `ubuntu-latest`: the label migrates to Ubuntu 26 in

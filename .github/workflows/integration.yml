@@ -43,6 +43,10 @@ on:
       - "validation.yaml"
       - ".github/workflows/integration.yml"
 
+concurrency:
+  group: integration-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
 jobs:
   integration:
     # Pinned rather than `ubuntu-latest`, for the same reason as ci.yml: the
