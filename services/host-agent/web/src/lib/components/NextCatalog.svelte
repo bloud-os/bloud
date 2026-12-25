@@ -31,6 +31,10 @@
 		return statuses.current[catalogId];
 	}
 
+	function categoryLabel(category: string): string {
+		return category.charAt(0).toUpperCase() + category.slice(1);
+	}
+
 	function progressOf(catalogId: string) {
 		return progress.current[catalogId] ?? null;
 	}
@@ -69,7 +73,7 @@
 					active={selectedCategory === category}
 					onclick={() => (selectedCategory = category)}
 				>
-					{category}
+					{categoryLabel(category)}
 				</Chip>
 			{/each}
 		</div>

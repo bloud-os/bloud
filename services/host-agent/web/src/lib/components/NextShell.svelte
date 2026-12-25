@@ -63,6 +63,7 @@
 
 	const initial = $derived(user.current?.username?.trim().charAt(0).toUpperCase() || '?');
 	const themeTarget = $derived(theme.resolved === 'dark' ? 'light' : 'dark');
+	const themeIcon = $derived(theme.resolved === 'dark' ? 'moon' : 'sun');
 	const themeAria = $derived(themeLabel(themeTarget));
 
 	let menuOpen = $state(false);
@@ -134,7 +135,7 @@
 				aria-label={themeAria}
 				onclick={() => theme.toggle()}
 			>
-				<Icon name={themeTarget === 'dark' ? 'moon' : 'sun'} size={18} />
+				<Icon name={themeIcon} size={18} />
 			</button>
 
 			<div class="usermenu-wrap">

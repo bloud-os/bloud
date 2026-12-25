@@ -66,11 +66,10 @@
 				</button>
 			</div>
 		{/each}
+		{#if sessions.length === 0}
+			<p class="sess-none">No conversations yet. Your chats stay on this server.</p>
+		{/if}
 	</div>
-
-	{#if sessions.length === 0}
-		<p class="sess-none">No conversations yet. Your chats stay on this server.</p>
-	{/if}
 </aside>
 
 <Modal

@@ -40,6 +40,9 @@
 	}
 
 	const admin = select(isAdmin);
+	// Derived so the session effect reads a boolean, not the store version: every
+	// store event would otherwise tear down and reopen the shell socket.
+	const adminReady = $derived(admin.current);
 	const view = select(graphView);
 	const payload = $derived(view.current.graph.payload);
 	const loaded = $derived(view.current.loaded);
@@ -237,7 +240,7 @@
 		const appName = selected;
 		const surfaceEl = surface;
 		const attempt = restartCount;
-		if (!appName || !surfaceEl || !admin.current) return;
+		if (!appName || !surfaceEl || !adminReady) return;
 		let cancelled = false;
 		let teardown: (() => void) | null = null;
 		openSession(appName, surfaceEl).then((stop) => {
@@ -284,7 +287,7 @@
 		<div class="term-crumb">
 			<h1>Terminal</h1>
 		</div>
-		{#if admin.current && apps.length > 0}
+		{#if adminReady && apps.length > 0}
 			<div class="term-head-actions">
 				<select
 					class="term-select"
@@ -307,7 +310,7 @@
 		{/if}
 	</div>
 
-	{#if !admin.current}
+	{#if !adminReady}
 		<EmptyState
 			title="Administrator access required"
 			description="Only an administrator can open an app terminal."
