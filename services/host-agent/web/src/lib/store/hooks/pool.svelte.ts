@@ -83,13 +83,21 @@ class Pool implements AIPool {
 	}
 }
 
-/** The pool, loaded on mount and its model lists re-read once. */
-export function useAIPool(): AIPool {
+export interface AIPoolOptions {
+	/**
+	 * Re-read every endpoint's model list on mount. The settings tab needs the
+	 * discovery; a screen that only needs the configured endpoint reads the pool.
+	 */
+	refreshModels?: boolean;
+}
+
+/** The pool, loaded on mount and its model lists re-read once when asked. */
+export function useAIPool(options: AIPoolOptions = {}): AIPool {
 	const view = select(aiView);
 	const pool = new Pool(view);
 	onMount(() => {
 		commands.loadAISettings();
-		commands.refreshAIModels();
+		if (options.refreshModels !== false) commands.refreshAIModels();
 	});
 	return pool;
 }
