@@ -14,7 +14,7 @@ import { launchers, initialLaunchers } from '../reducers/launchers';
 import { homeSnapshot, layoutElementRemoved } from '../actions';
 import type { App, AppStatus, HomeData } from '$lib/types';
 
-function app(overrides: Partial<App> & { catalog_id: string }): App {
+function app(overrides: Partial<App> & Pick<App, 'catalog_id'>): App {
 	return {
 		id: 1,
 		display_name: overrides.catalog_id,
@@ -31,7 +31,7 @@ function home(apps: HomeData['apps'], launchers: HomeData['launchers'] = []): Ho
 	return { apps, widgets: [], launchers };
 }
 
-function homeApp(overrides: Partial<App> & { catalog_id: string }): HomeData['apps'][number] {
+function homeApp(overrides: Partial<App> & Pick<App, 'catalog_id'>): HomeData['apps'][number] {
 	return { ...app(overrides), x: null, y: null, w: 1, h: 1 };
 }
 

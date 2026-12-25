@@ -53,13 +53,13 @@ import { runCommand } from '../runner';
 import { loadInto, readInto } from './read';
 import type { CommandResult } from '../runner';
 
-const publicUrlLoaded = (res: { url: string }): SettingsLoadedPayload => ({
+const publicUrlLoaded = (res: PublicURLSettings): SettingsLoadedPayload => ({
 	field: 'publicUrl',
 	value: res.url,
 	at: Date.now()
 });
 
-const timezoneLoaded = (res: { zone: string }): SettingsLoadedPayload => ({
+const timezoneLoaded = (res: TimezoneSettings): SettingsLoadedPayload => ({
 	field: 'timezone',
 	value: res.zone,
 	at: Date.now()

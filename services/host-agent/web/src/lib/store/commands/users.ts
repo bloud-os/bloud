@@ -13,21 +13,27 @@
  */
 
 import {
-	createUser as apiCreate,
-	deleteUser as apiDelete,
-	fetchUsers,
-	setUserRole as apiSetRole
-} from '$lib/clients/userClient';
-import type { ManagedUser } from '$lib/clients/userClient';
+	delAdminUsersUsername,
+	getAdminUsers,
+	postAdminUsers,
+	putAdminUsersUsernameRole
+} from '$lib/clients/generated/client';
+import type { ManagedUserInfo as ManagedUser, createUserRequest } from '$lib/clients/generated/types';
 import type { Role } from '$lib/types';
 import { getState } from '../kernel';
 import { INSTANCE_KEY } from '../overlay';
+import type { UsersClaim } from '../overlay';
 import { commandKey } from '../reducers/commands';
 import { runCommand } from '../runner';
 import { loadInto, readInto } from './read';
 import type { CommandResult } from '../runner';
 
 const READ_KEY = commandKey('read', 'settings:users');
+
+async function fetchUsers(): Promise<ManagedUser[]> {
+	const res = await getAdminUsers();
+	return res.users ?? [];
+}
 
 const usersLoaded = (users: ManagedUser[]) => ({
 	field: 'users' as const,
@@ -52,16 +58,17 @@ function confirmedUsers(): ManagedUser[] {
 	return getState().settings.users.value ?? [];
 }
 
-function claim(users: ManagedUser[]): { users: ManagedUser[] } {
+function claim(users: ManagedUser[]): UsersClaim {
 	return { users };
 }
 
-export function createUser(input: { username: string; password: string; role: Role }): Promise<CommandResult<void>> {
+export function createUser(input: createUserRequest): Promise<CommandResult<void>> {
 	const username = input.username.trim();
 	const pending: ManagedUser = {
 		id: 0,
 		username,
 		name: username,
+		email: '',
 		is_admin: input.role === 'admin',
 		is_active: true
 	};
@@ -71,7 +78,9 @@ export function createUser(input: { username: string; password: string; role: Ro
 		optimistic: { kind: 'settings.users', key: INSTANCE_KEY, value: claim(next) },
 		failure: (reason) => `Could not create ${username}: ${reason}`,
 		unconfirmed: `${username} was created but is not in the list yet`,
-		run: () => apiCreate({ username, password: input.password, role: input.role }),
+		run: async () => {
+			await postAdminUsers({ username, password: input.password, role: input.role });
+		},
 		read: refreshUsers,
 	});
 }
@@ -83,7 +92,9 @@ export function deleteUser(username: string): Promise<CommandResult<void>> {
 		optimistic: { kind: 'settings.users', key: INSTANCE_KEY, value: claim(next) },
 		failure: (reason) => `Could not delete ${username}: ${reason}`,
 		unconfirmed: `${username} is still in the list`,
-		run: () => apiDelete(username),
+		run: async () => {
+			await delAdminUsersUsername(username);
+		},
 		read: refreshUsers,
 	});
 }
@@ -97,7 +108,9 @@ export function setUserRole(username: string, role: Role): Promise<CommandResult
 		optimistic: { kind: 'settings.users', key: INSTANCE_KEY, value: claim(next) },
 		failure: (reason) => `Could not change the role for ${username}: ${reason}`,
 		unconfirmed: `The role for ${username} is not live yet`,
-		run: () => apiSetRole(username, role),
+		run: async () => {
+			await putAdminUsersUsernameRole(username, { role });
+		},
 		read: refreshUsers,
 	});
 }

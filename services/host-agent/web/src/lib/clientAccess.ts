@@ -1,28 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
+import type { credentialDescriptor } from '$lib/clients/generated/types';
 
-/**
- * The visibility rules for a published client credential, kept out of the
- * component so they can be asserted without a browser.
- *
- * The backend sends the policy and the facts; the panel decides what a person can
- * still do. That split is the whole file.
- */
-
-export interface Descriptor {
-	secret: string;
-	label: string;
-	reveal: string; // never | once | always
-	rotate: string; // bloud | provider | none
-	reaches: string;
-	snippet: string;
-	revealed: boolean;
-	published: boolean;
-	// True only where the app can end its own sessions through the host.
-	// An app that keeps sessions where Bloud cannot clear them still has a
-	// rotatable credential, but a rotate logs nobody out, so the panel must
-	// not offer a revoke or promise a lockout.
-	revokesSessions: boolean;
-}
+export type Descriptor = credentialDescriptor;
 
 /** A credential the operator can ever see again: unpublished or `never` cannot. */
 export function revealable(cred: Descriptor): boolean {

@@ -15,9 +15,27 @@ export interface RequestOptions extends Omit<RequestInit, 'body'> {
 	body?: unknown;
 }
 
+export function isHttpError(err: unknown): err is HttpError {
+	return typeof err === 'object' && err !== null && 'status' in err && 'message' in err;
+}
+
+/** Send a JSON request and return the raw response for a streaming consumer. */
+export function postStream(url: string, body: unknown, signal?: AbortSignal): Promise<Response> {
+	return fetch(url, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(body),
+		signal
+	});
+}
+
+interface ErrorCodeCarrier {
+	code: unknown;
+}
+
 function errorCodeOf(data: unknown): string | undefined {
 	if (typeof data === 'object' && data !== null && 'code' in data) {
-		const code = (data as { code: unknown }).code;
+		const code = (data as ErrorCodeCarrier).code;
 		if (typeof code === 'string') return code;
 	}
 	return undefined;

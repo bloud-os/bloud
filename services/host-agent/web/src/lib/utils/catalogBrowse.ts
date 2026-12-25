@@ -14,10 +14,12 @@ export function catalogCategories(apps: CatalogApp[]): string[] {
 }
 
 /** Filter the catalog by category and query, then sort by display name. */
-export function filterCatalogApps(
-	apps: CatalogApp[],
-	filter: { query: string; category: string | null }
-): CatalogApp[] {
+export interface CatalogFilter {
+	query: string;
+	category: string | null;
+}
+
+export function filterCatalogApps(apps: CatalogApp[], filter: CatalogFilter): CatalogApp[] {
 	let result = apps;
 	if (filter.category) {
 		result = result.filter((app) => app.category === filter.category);

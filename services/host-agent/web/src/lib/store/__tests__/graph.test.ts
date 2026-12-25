@@ -12,7 +12,7 @@
 import { describe, it, expect } from 'vitest';
 import { graph, initialGraph, isStale } from '../reducers/graph';
 import { graphFailed, graphLoaded, graphReset } from '../actions';
-import type { DeveloperGraph } from '$lib/clients/developerClient';
+import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/types';
 
 function graphWith(ids: string[]): DeveloperGraph {
 	return {

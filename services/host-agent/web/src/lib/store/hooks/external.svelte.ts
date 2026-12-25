@@ -4,33 +4,28 @@
  */
 
 import { onMount } from 'svelte';
-import type { ExternalApp, ExternalAppUpdate } from '$lib/clients/settingsClient';
-import type { IntentResponse } from '$lib/types';
+import type {
+	ExternalApp,
+	ExternalAppUpdate,
+	LauncherInput,
+	ProviderInput
+} from '$lib/clients/settingsClient';
+import type {
+	ExternalAppAcceptedResponse,
+	ExternalAppIntentAcceptedResponse
+} from '$lib/clients/generated/types';
 import { select } from '../bindings.svelte';
 import { commands } from '../commands';
 import { externalAppsView } from '../selectors';
 import type { CommandResult } from '../runner';
 
-export interface LauncherInput {
-	name: string;
-	url: string;
-	icon: string;
-}
-
-export interface ProviderInput {
-	app: string;
-	name: string;
-	url: string;
-	icon?: string;
-	values: Record<string, Record<string, string>>;
-	secrets: Record<string, string>;
-}
+export type { LauncherInput, ProviderInput };
 
 export interface ExternalAppActions {
-	addLauncher(input: LauncherInput): Promise<CommandResult<IntentResponse>>;
-	addProvider(input: ProviderInput): Promise<CommandResult<IntentResponse>>;
-	update(id: string, patch: ExternalAppUpdate): Promise<CommandResult<IntentResponse>>;
-	remove(id: string): Promise<CommandResult<IntentResponse>>;
+	addLauncher(input: LauncherInput): Promise<CommandResult<ExternalAppAcceptedResponse>>;
+	addProvider(input: ProviderInput): Promise<CommandResult<ExternalAppAcceptedResponse>>;
+	update(id: string, patch: ExternalAppUpdate): Promise<CommandResult<ExternalAppIntentAcceptedResponse>>;
+	remove(id: string): Promise<CommandResult<ExternalAppIntentAcceptedResponse>>;
 }
 
 const ACTIONS: ExternalAppActions = {

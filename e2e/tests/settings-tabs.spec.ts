@@ -15,13 +15,15 @@ import { SettingsPage, type SettingsTab } from '@bloud/browser-harness';
  * page says which one you are on, and each shows its own blocks and none of
  * another tab's.
  */
-const TABS: {
+interface SettingsTabExpectation {
   label: string;
   tab: SettingsTab;
   url: RegExp;
   own: string;
   absent: string[];
-}[] = [
+}
+
+const TABS: SettingsTabExpectation[] = [
   { label: 'General', tab: 'general', url: /\/settings$/, own: 'address', absent: ['users', 'ai'] },
   { label: 'Users', tab: 'users', url: /\/settings\/users$/, own: 'users', absent: ['address', 'ai'] },
   { label: 'AI', tab: 'ai', url: /\/settings\/ai$/, own: 'ai', absent: ['address', 'users'] },

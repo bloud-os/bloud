@@ -7,7 +7,7 @@
  */
 
 import type { Edge, Node } from '@xyflow/svelte';
-import type { DeveloperGraph, GraphNode } from '$lib/clients/developerClient';
+import type { developerGraph as DeveloperGraph, graphNode as GraphNode } from '$lib/clients/generated/types';
 import { EDGE_STYLE, edgeKind, showsLabel } from '$lib/graph/edgeKinds';
 
 export const NODE_WIDTH = 170;

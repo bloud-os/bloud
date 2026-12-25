@@ -18,10 +18,15 @@
  */
 
 import dagre from '@dagrejs/dagre';
-import type { Edge, Node } from '@xyflow/svelte';
-import type { DeveloperGraph, GraphEdge, GraphNode } from '$lib/clients/developerClient';
+import type { Node, XYPosition } from '@xyflow/svelte';
+import type {
+	developerGraph as DeveloperGraph,
+	graphEdge as GraphEdge,
+	graphNode as GraphNode
+} from '$lib/clients/generated/types';
 import { frameStatus } from '$lib/graph/reconcilerView';
 import { buildEdges, nodeRow, NODE_HEIGHT, NODE_WIDTH, rowStartX } from './graphRows';
+import type { GraphSnapshot } from './graphSync';
 
 // The row sizes live next to the row helpers that consume them; they are
 // re-exported here because the graph's geometry is one public surface.
@@ -41,11 +46,26 @@ const REASON_LINE = 16;
 
 const APPS_GROUP_ID = '__apps_group';
 
+export interface NodeSize {
+	width: number;
+	height: number;
+}
+
+export interface NodePlacement {
+	node(id: string): XYPosition;
+}
+
+export interface PlacedContainer {
+	node: GraphNode;
+	position: XYPosition;
+	parentId: string;
+}
+
 interface BoxLayout {
 	width: number;
 	height: number;
 	/** Box-relative top-left position of each container node. */
-	positions: Map<string, { x: number; y: number }>;
+	positions: Map<string, XYPosition>;
 }
 
 /**
@@ -78,7 +98,7 @@ function layoutBox(containers: GraphNode[], edges: GraphEdge[]): BoxLayout {
 		maxY = Math.max(maxY, pos.y + CONTAINER_HEIGHT / 2);
 	}
 
-	const positions = new Map<string, { x: number; y: number }>();
+	const positions = new Map<string, XYPosition>();
 	for (const c of containers) {
 		const pos = g.node(c.id);
 		positions.set(c.id, {
@@ -119,7 +139,7 @@ function measureTopLevel(
 	edges: GraphEdge[]
 ) {
 	const boxes = new Map<string, BoxLayout>();
-	const sizes = new Map<string, { width: number; height: number }>();
+	const sizes = new Map<string, NodeSize>();
 	for (const n of appNodes) {
 		const containers = byApp.get(n.id);
 		if (!containers) {
@@ -148,11 +168,7 @@ function measureTopLevel(
  * behind a box. The width the canvas wants comes from the boxes instead, by
  * laying each box's containers side by side.
  */
-function layoutTopLevel(
-	ids: string[],
-	sizes: Map<string, { width: number; height: number }>,
-	edges: GraphEdge[]
-) {
+function layoutTopLevel(ids: string[], sizes: Map<string, NodeSize>, edges: GraphEdge[]) {
 	const idSet = new Set(ids);
 	const g = new dagre.graphlib.Graph();
 	g.setGraph({ rankdir: 'TB', nodesep: 72, ranksep: 76 });
@@ -185,13 +201,13 @@ interface LayoutContext {
 	boxes: Map<string, BoxLayout>;
 	byApp: Map<string, GraphNode[]>;
 	/** Group-relative top-left for containers whose app is not in the graph. */
-	loosePositions: Map<string, { x: number; y: number }>;
+	loosePositions: Map<string, XYPosition>;
 	dataFor: DataFor;
 }
 
 /** Every container node, positioned inside the box it belongs to (or the group). */
 function containerNodes(appNodes: GraphNode[], loose: GraphNode[], ctx: LayoutContext): Node[] {
-	const placed: Array<{ node: GraphNode; position: { x: number; y: number }; parentId: string }> = [];
+	const placed: PlacedContainer[] = [];
 	for (const app of appNodes) {
 		const box = ctx.boxes.get(app.id);
 		if (!box) continue;
@@ -215,10 +231,10 @@ function containerNodes(appNodes: GraphNode[], loose: GraphNode[], ctx: LayoutCo
 /** Group-relative top-left for containers whose owning app is not in the graph. */
 function looseContainerPositions(
 	loose: GraphNode[],
-	placement: { node(id: string): { x: number; y: number } },
-	group: { x: number; y: number }
-): Map<string, { x: number; y: number }> {
-	const positions = new Map<string, { x: number; y: number }>();
+	placement: NodePlacement,
+	group: XYPosition
+): Map<string, XYPosition> {
+	const positions = new Map<string, XYPosition>();
 	for (const c of loose) {
 		const pos = placement.node(c.id);
 		positions.set(c.id, {
@@ -265,7 +281,7 @@ function layoutWithoutApps(
 	connectionNodes: GraphNode[],
 	serviceNodes: GraphNode[],
 	dataFor: DataFor
-): { nodes: Node[]; edges: Edge[] } {
+): GraphSnapshot {
 	const nodes = nodeRow(connectionNodes, 0, 0, dataFor);
 	const serviceY = connectionNodes.length > 0 ? NODE_HEIGHT + CONNECTION_GAP : 0;
 	nodes.push(...nodeRow(serviceNodes, 0, serviceY, dataFor));
@@ -279,10 +295,10 @@ function layoutWithoutApps(
  */
 function appTiles(
 	appNodes: GraphNode[],
-	placement: { node(id: string): { x: number; y: number } },
-	sizes: Map<string, { width: number; height: number }>,
+	placement: NodePlacement,
+	sizes: Map<string, NodeSize>,
 	boxes: Map<string, BoxLayout>,
-	group: { x: number; y: number },
+	group: XYPosition,
 	dataFor: DataFor
 ): Node[] {
 	const nodes: Node[] = [];
@@ -307,7 +323,7 @@ function appTiles(
 }
 
 /** Lay the whole developer graph out to xyflow nodes + edges. */
-export function layoutGraph(graph: DeveloperGraph): { nodes: Node[]; edges: Edge[] } {
+export function layoutGraph(graph: DeveloperGraph): GraphSnapshot {
 	const appNodes = graph.nodes.filter((n) => n.nodeType === 'app');
 	const connectionNodes = graph.nodes.filter((n) => n.nodeType === 'connection');
 	// A service is a provider the instance supplies itself rather than an app it

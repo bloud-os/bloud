@@ -12,8 +12,16 @@ import {
 	removeExternalApp as apiRemove,
 	updateExternalApp as apiUpdate
 } from '$lib/clients/settingsClient';
-import type { ExternalApp, ExternalAppUpdate } from '$lib/clients/settingsClient';
-import type { IntentResponse } from '$lib/types';
+import type {
+	ExternalApp,
+	ExternalAppUpdate,
+	LauncherInput,
+	ProviderInput
+} from '$lib/clients/settingsClient';
+import type {
+	ExternalAppAcceptedResponse,
+	ExternalAppIntentAcceptedResponse
+} from '$lib/clients/generated/types';
 import { messageOf } from '$lib/utils/error';
 import { externalLoaded, externalReadFailed, externalReadStarted } from '../actions';
 import { dispatch } from '../kernel';
@@ -52,11 +60,7 @@ async function refreshExternalApps(): Promise<void> {
 	}
 }
 
-export function addLauncher(input: {
-	name: string;
-	url: string;
-	icon: string;
-}): Promise<CommandResult<IntentResponse>> {
+export function addLauncher(input: LauncherInput): Promise<CommandResult<ExternalAppAcceptedResponse>> {
 	return runCommand({
 		key: commandKey('external', 'add:launcher'),
 		failure: 'Could not add the shortcut',
@@ -65,14 +69,7 @@ export function addLauncher(input: {
 	});
 }
 
-export function addProvider(input: {
-	app: string;
-	name: string;
-	url: string;
-	icon?: string;
-	values: Record<string, Record<string, string>>;
-	secrets: Record<string, string>;
-}): Promise<CommandResult<IntentResponse>> {
+export function addProvider(input: ProviderInput): Promise<CommandResult<ExternalAppAcceptedResponse>> {
 	return runCommand({
 		key: commandKey('external', `add:provider:${input.app}`),
 		failure: `Could not add ${input.name}`,
@@ -81,7 +78,10 @@ export function addProvider(input: {
 	});
 }
 
-export function updateExternalApp(id: string, patch: ExternalAppUpdate): Promise<CommandResult<IntentResponse>> {
+export function updateExternalApp(
+	id: string,
+	patch: ExternalAppUpdate
+): Promise<CommandResult<ExternalAppIntentAcceptedResponse>> {
 	return runCommand({
 		key: commandKey('external', `update:${id}`),
 		failure: 'Could not save the change',
@@ -90,7 +90,7 @@ export function updateExternalApp(id: string, patch: ExternalAppUpdate): Promise
 	});
 }
 
-export function removeExternalApp(id: string): Promise<CommandResult<IntentResponse>> {
+export function removeExternalApp(id: string): Promise<CommandResult<ExternalAppIntentAcceptedResponse>> {
 	return runCommand({
 		key: commandKey('external', `remove:${id}`),
 		failure: 'Could not remove it',

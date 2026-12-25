@@ -9,7 +9,7 @@ import type { InstalledApp, StatusSnapshot } from '../src/api';
  * and what the orchestrator said about it.
  */
 
-function app(overrides: Partial<InstalledApp> & { catalog_id: string }): InstalledApp {
+function app(overrides: Partial<InstalledApp> & Pick<InstalledApp, 'catalog_id'>): InstalledApp {
   return {
     display_name: overrides.catalog_id,
     status: 'running',

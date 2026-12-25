@@ -171,7 +171,7 @@ describe('the system slice', () => {
 describe('the setup slice', () => {
 	it('tracks status, invalidation, and failure', () => {
 		let state = setup(initialSetup, setupLoaded({
-			status: { setupRequired: true, authentikReady: true },
+			status: { setupRequired: true, authentikReady: true, authReady: true, systemReady: true },
 			at: 1
 		}));
 		expect(state.phase).toBe('ready');
@@ -189,7 +189,7 @@ describe('the setup slice', () => {
 			.json('POST /api/setup/create-user', { success: true, adoptedUrl: 'http://bloud.example' })
 			.install();
 		dispatch(setupLoaded({
-			status: { setupRequired: true, authentikReady: true },
+			status: { setupRequired: true, authentikReady: true, authReady: true, systemReady: true },
 			at: 1
 		}));
 

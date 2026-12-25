@@ -51,11 +51,16 @@ export function memo<T, S>(read: (state: S) => unknown[], build: (state: S) => T
  * is cached against its own app and progress record, so one app changing does
  * not rebuild the other nine.
  */
+interface MemoEntry<T> {
+	deps: readonly unknown[];
+	value: T;
+}
+
 export function memoBy<A, T, S>(
 	read: (state: S, arg: A) => unknown[],
 	build: (state: S, arg: A) => T
 ): (state: S, arg: A) => T {
-	const cache = new Map<A, { deps: readonly unknown[]; value: T }>();
+	const cache = new Map<A, MemoEntry<T>>();
 	return (state, arg) => {
 		const deps = read(state, arg);
 		const hit = cache.get(arg);

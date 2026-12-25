@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Setup commands - create the first admin account. */
-import { createFirstUser as apiCreateFirstUser } from '$lib/clients/setupClient';
-import type { CreateUserRequest, CreateUserResponse } from '$lib/clients/setupClient';
+import { postSetupCreateUser } from '$lib/clients/generated/client';
+import type { CreateUserRequest, CreateUserResponse } from '$lib/clients/generated/types';
+import { isHttpError } from '$lib/clients/httpClient';
 import { setupInvalidated } from '../actions';
 import { dispatch } from '../kernel';
 import { commandKey } from '../reducers/commands';
@@ -9,9 +10,8 @@ import { runCommand } from '../runner';
 import type { CommandResult } from '../runner';
 
 function setupError(err: unknown): Error {
-	if (typeof err === 'object' && err !== null && 'status' in err) {
-		const http = err as { status: number; message?: string };
-		if (http.message && !http.message.startsWith('Request failed:')) return new Error(http.message);
+	if (isHttpError(err) && err.message && !err.message.startsWith('Request failed:')) {
+		return new Error(err.message);
 	}
 	return new Error('Failed to connect to server');
 }
@@ -22,7 +22,7 @@ export function createFirstUser(input: CreateUserRequest): Promise<CommandResult
 		run: async () => {
 			let data: CreateUserResponse;
 			try {
-				data = await apiCreateFirstUser(input);
+				data = await postSetupCreateUser(input);
 			} catch (err) {
 				throw setupError(err);
 			}

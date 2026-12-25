@@ -16,40 +16,61 @@
 
 export type ConnectionPhase = 'bootstrapping' | 'connecting' | 'streaming' | 'polling' | 'offline';
 
+/** Session is usable: open the stream. */
+export interface BootDoneEvent {
+	type: 'boot.done';
+}
+
+/** EventSource fired `onopen`. */
+export interface StreamOpenEvent {
+	type: 'stream.open';
+}
+
+/** Any message arrived: proof the transport is alive. */
+export interface StreamEvent {
+	type: 'stream.event';
+}
+
+/** EventSource fired `onerror`, or the fetch behind a poll failed. */
+export interface StreamErrorEvent {
+	type: 'stream.error';
+}
+
+/** The watchdog saw no event of any kind for FALLBACK_DELAY_MS. */
+export interface StreamQuietEvent {
+	type: 'stream.quiet';
+}
+
+/** A fallback poll succeeded. */
+export interface PollOkEvent {
+	type: 'poll.ok';
+}
+
+/** `navigator.onLine` went false. */
+export interface NavigatorOfflineEvent {
+	type: 'navigator.offline';
+}
+
+/** `navigator.onLine` came back. */
+export interface NavigatorOnlineEvent {
+	type: 'navigator.online';
+}
+
+/** The tab was hidden and is now visible again. */
+export interface TabVisibleEvent {
+	type: 'tab.visible';
+}
+
 export type ConnectionEvent =
-	/** Session is usable: open the stream. */
-	| { type: 'boot.done' }
-	/** EventSource fired `onopen`. */
-	| { type: 'stream.open' }
-	/** Any message arrived: proof the transport is alive. */
-	| { type: 'stream.event' }
-	/** EventSource fired `onerror`, or the fetch behind a poll failed. */
-	| { type: 'stream.error' }
-	/** The watchdog saw no event of any kind for FALLBACK_DELAY_MS. */
-	| { type: 'stream.quiet' }
-	/**
-	 * A fallback poll succeeded. This is the only poll outcome the machine has a
-	 * use for: it proves the transport is carrying something, so it counts as
-	 * liveness and clears the retry backoff.
-	 *
-	 * A failed poll is deliberately absent. The poller owns its own retry, and a
-	 * failed read does not change which source is authoritative, so there was no
-	 * phase it could mean. An event nothing can interpret is not a signal, it is
-	 * noise that looks like one; "even the poll is failing" is its own phase when
-	 * there is a real requirement for it, not a placeholder now.
-	 */
-	| { type: 'poll.ok' }
-	/** `navigator.onLine` went false. */
-	| { type: 'navigator.offline' }
-	/** `navigator.onLine` came back. */
-	| { type: 'navigator.online' }
-	/**
-	 * The tab was hidden and is now visible again. A backgrounded tab gets its
-	 * timers throttled and its connections left alone by the browser, so on
-	 * return the stream is a coin flip. Revalidating it costs one reconnect and
-	 * saves a tab sitting on a dead stream until the watchdog notices.
-	 */
-	| { type: 'tab.visible' };
+	| BootDoneEvent
+	| StreamOpenEvent
+	| StreamEvent
+	| StreamErrorEvent
+	| StreamQuietEvent
+	| PollOkEvent
+	| NavigatorOfflineEvent
+	| NavigatorOnlineEvent
+	| TabVisibleEvent;
 
 /**
  * The transition table, as data. A phase with no entry for an event keeps its

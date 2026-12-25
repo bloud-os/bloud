@@ -43,8 +43,12 @@ export const FALLBACK_ZONES = [
  * The zones the browser knows. A browser that has no list, or throws when asked,
  * gets the fallback rather than an empty picker.
  */
+interface IntlWithSupportedValues {
+	supportedValuesOf?: (key: string) => string[];
+}
+
 export function supportedZones(): string[] {
-	const withList = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+	const withList = Intl as unknown as IntlWithSupportedValues;
 	if (typeof withList.supportedValuesOf === 'function') {
 		try {
 			const list = withList.supportedValuesOf('timeZone');

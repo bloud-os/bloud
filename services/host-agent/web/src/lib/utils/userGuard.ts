@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { ManagedUser } from '$lib/clients/userClient';
+import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 
 /**
  * Why the destructive controls on one user row are locked.

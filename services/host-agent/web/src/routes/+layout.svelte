@@ -18,7 +18,11 @@
 	import { extractUiModeFlag, screenUiMode } from '$lib/uiMode';
 	import { select, useDashboard } from '$lib/store';
 
-	let { children }: { children: Snippet } = $props();
+	interface Props {
+		children: Snippet;
+	}
+
+	let { children }: Props = $props();
 
 	let sidebarCollapsed = $state(false);
 	const currentPath = $derived(page.url.pathname);

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-import type { CatalogApp } from '$lib/types';
+import type { CatalogApp, CompatibleProvider } from '$lib/types';
 import { formatSizeMB } from '$lib/utils/format';
 
 /**
@@ -97,7 +97,7 @@ function signInSection(app: CatalogApp, displayName: string): BriefSection {
  * providers are dropped by the caller: nobody chose the reverse proxy, so a
  * line about it describes nothing the person decided.
  */
-function providersFor(compatible: { app?: string; default?: boolean }[]): string[] {
+function providersFor(compatible: CompatibleProvider[]): string[] {
 	const named = compatible.map((c) => c.app).filter((n): n is string => Boolean(n));
 	return [...named].sort((a, b) => {
 		const rank = (name: string) => (compatible.find((c) => c.app === name)?.default ? 0 : 1);

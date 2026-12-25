@@ -28,6 +28,15 @@ describeApp(
       ).toBe(true);
     });
 
+    interface MatrixLoginFlow {
+      type: string;
+      identity_providers?: MatrixIdentityProvider[];
+    }
+
+    interface MatrixIdentityProvider {
+      name: string;
+    }
+
     test('offers Bloud as a way to sign in', async () => {
       test.setTimeout(60_000);
       // The flow list is what a client reads before it shows anything. An SSO
@@ -38,12 +47,12 @@ describeApp(
         failOnStatusCode: false,
       });
       expect(res.status(), 'the login flow list must answer').toBe(200);
-      const flows = (await res.json()).flows ?? [];
-      const sso = flows.find((flow: { type: string }) => flow.type === 'm.login.sso');
+      const flows = ((await res.json()).flows ?? []) as MatrixLoginFlow[];
+      const sso = flows.find((flow) => flow.type === 'm.login.sso');
       expect(sso, 'the server must offer single sign-on').toBeTruthy();
       const providers = sso.identity_providers ?? [];
       expect(
-        providers.some((provider: { name: string }) => provider.name === 'Bloud'),
+        providers.some((provider: MatrixIdentityProvider) => provider.name === 'Bloud'),
         `Bloud must be one of the offered providers, saw ${JSON.stringify(providers)}`,
       ).toBe(true);
     });

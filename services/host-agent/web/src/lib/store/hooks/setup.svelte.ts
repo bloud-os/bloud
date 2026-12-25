@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** The setup wizard hook: first-run status, its poll, and account creation. */
 import { onMount } from 'svelte';
-import type { CreateUserRequest, CreateUserResponse } from '$lib/clients/setupClient';
+import type { CreateUserRequest, CreateUserResponse } from '$lib/clients/generated/types';
 import { select } from '../bindings.svelte';
 import { commands } from '../commands';
 import { startSetupPoll, stopSetupPoll } from '../effects/setupPoll';

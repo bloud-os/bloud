@@ -1,28 +1,20 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Catalog API - Raw HTTP calls for app catalog
+ * Catalog adapter: calls the generated client and folds the per-app blocker map
+ * onto each catalog entry so every consumer sees the same install answer.
  */
+import type { CatalogAppWithRelations, InstallPlan, RemovePlan } from '$lib/types';
+import {
+	getApps,
+	getAppsNameInstallPlan,
+	getAppsNameMetadata,
+	getAppsNameRemovePlan
+} from './generated/client';
 
-import type { CatalogApp, InstallPlan, RemovePlan } from '$lib/types';
-import { get } from '$lib/clients/httpClient';
-
-/**
- * Fetch all apps from the catalog
- *
- * The response carries a per-app blocker map beside the list, because whether an
- * app can be installed depends on instance state the catalog metadata does not
- * hold. It is folded onto each app here so every consumer of a CatalogApp sees
- * the same answer the install endpoint will give.
- */
-export async function fetchCatalog(): Promise<
-	(CatalogApp & { usedBy: string[]; worksWith: string[] })[]
-> {
-	const data = await get<{
-		apps: (CatalogApp & { usedBy: string[]; worksWith: string[] })[];
-		installBlockers?: Record<string, string[]>;
-	}>('/api/apps');
-	const blockers = data?.installBlockers ?? {};
-	return (data?.apps ?? [])
+export async function fetchCatalog(): Promise<CatalogAppWithRelations[]> {
+	const data = await getApps();
+	const blockers = data.installBlockers ?? {};
+	return (data.apps ?? [])
 		.filter((app) => !app.isSystem)
 		.map((app) => {
 			const reasons = blockers[app.catalogId];
@@ -37,24 +29,15 @@ export async function fetchCatalog(): Promise<
 		});
 }
 
-/**
- * Fetch metadata for a specific app
- */
-export async function fetchAppMetadata(
-	appName: string
-): Promise<CatalogApp & { usedBy: string[]; worksWith: string[] }> {
-	const app = await get<CatalogApp & { usedBy?: string[]; worksWith?: string[] }>(
-		`/api/apps/${appName}/metadata`
-	);
+export async function fetchAppMetadata(appName: string): Promise<CatalogAppWithRelations> {
+	const app = await getAppsNameMetadata(appName);
 	return { ...app, usedBy: app.usedBy ?? [], worksWith: app.worksWith ?? [] };
 }
 
-/** Fetch what installing an app would do, before the operator commits. */
 export function fetchInstallPlan(appName: string): Promise<InstallPlan> {
-	return get<InstallPlan>(`/api/apps/${encodeURIComponent(appName)}/install-plan`);
+	return getAppsNameInstallPlan(appName);
 }
 
-/** Fetch what removing an app would do, before the operator commits. */
 export function fetchRemovePlan(appName: string): Promise<RemovePlan> {
-	return get<RemovePlan>(`/api/apps/${encodeURIComponent(appName)}/remove-plan`);
+	return getAppsNameRemovePlan(appName);
 }

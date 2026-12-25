@@ -14,7 +14,7 @@ import { dispatch, getState, store } from '../kernel';
 import { aiView, gridApps, publicUrlView, usersView } from '../selectors';
 import { settingsLoaded } from '../actions';
 import type { AISettings } from '$lib/clients/settingsClient';
-import type { ManagedUser } from '$lib/clients/userClient';
+import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import { FakeServer, app, resetStore, snapshot, toastMessages } from './harness';
 
 let server: FakeServer;
@@ -243,8 +243,22 @@ describe('the AI pool claims', () => {
 });
 
 describe('the user list', () => {
-	const ada: ManagedUser = { id: 1, username: 'ada', name: 'Ada', is_admin: true, is_active: true };
-	const bob: ManagedUser = { id: 2, username: 'bob', name: 'Bob', is_admin: false, is_active: true };
+	const ada: ManagedUser = {
+		id: 1,
+		username: 'ada',
+		name: 'Ada',
+		email: 'ada@example.com',
+		is_admin: true,
+		is_active: true
+	};
+	const bob: ManagedUser = {
+		id: 2,
+		username: 'bob',
+		name: 'Bob',
+		email: 'bob@example.com',
+		is_admin: false,
+		is_active: true
+	};
 
 	it('keeps the previous list and records the error when a read fails', async () => {
 		dispatch(settingsLoaded({ field: 'users', value: [ada], at: 1 }));

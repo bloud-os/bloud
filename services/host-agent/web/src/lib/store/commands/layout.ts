@@ -10,8 +10,10 @@
  * merging or retrying.
  */
 
-import { get, put } from '$lib/clients/httpClient';
-import type { GridElement, HomeData } from '$lib/types';
+import { getUserHome, putUserLayout } from '$lib/clients/generated/client';
+import type { SetLayoutResponse } from '$lib/clients/generated/types';
+import type { GridElement } from '$lib/types';
+import { homeDataFromWire } from '$lib/utils/homeMapping';
 import { runCommand } from '../runner';
 import type { CommandResult } from '../runner';
 import { commandKey } from '../reducers/commands';
@@ -29,18 +31,17 @@ import { widgetElement } from '../reducers/layout';
 const LAYOUT_KEY = commandKey('layout', 'home');
 const CONFLICT = 'layout conflict';
 
-interface LayoutSaveResponse {
-	status: string;
-	revision: number;
+interface StatusCarrier {
+	status: unknown;
 }
 
 function isConflict(err: unknown): boolean {
-	return typeof err === 'object' && err !== null && 'status' in err && (err as { status: unknown }).status === 409;
+	return typeof err === 'object' && err !== null && 'status' in err && (err as StatusCarrier).status === 409;
 }
 
 async function refetchLayout(): Promise<void> {
 	try {
-		const data = await get<HomeData>('/api/user/home');
+		const data = homeDataFromWire(await getUserHome());
 		dispatch(homeSnapshot(data));
 		dispatch(layoutReplaced(data));
 	} catch {
@@ -103,12 +104,20 @@ async function drainLayoutSaves(): Promise<void> {
 
 async function writeLayout(elements: GridElement[]): Promise<CommandResult<null>> {
 	const revision = getState().layout.revision;
-	const result = await runCommand<LayoutSaveResponse>({
+	const result = await runCommand<SetLayoutResponse>({
 		key: LAYOUT_KEY,
 		repeat: 'replace',
 		run: async () => {
 			try {
-				return await put<LayoutSaveResponse>('/api/user/layout', { revision, positions: elements });
+				const positions = elements.map(({ type, id, x, y, w, h }) => ({
+					type,
+					id,
+					w,
+					h,
+					...(x !== null ? { x } : {}),
+					...(y !== null ? { y } : {})
+				}));
+				return await putUserLayout({ revision, positions });
 			} catch (err) {
 				if (isConflict(err)) {
 					await refetchLayout();

@@ -7,7 +7,7 @@
  * has one shared loop while at least one widget of that kind is mounted.
  */
 
-import { fetchStorageStats, fetchSystemStats } from '$lib/clients/systemClient';
+import { getSystemStatus, getSystemStorage } from '$lib/clients/generated/client';
 import { messageOf } from '$lib/utils/error';
 import { systemLoaded, systemReadFailed, systemReadStarted } from '../actions';
 import { dispatch } from '../kernel';
@@ -60,7 +60,7 @@ function createPoller(kind: SystemKind): Poller {
 		inflight = true;
 		dispatch(systemReadStarted({ kind }));
 		try {
-			const value = kind === 'status' ? await fetchSystemStats() : await fetchStorageStats();
+			const value = kind === 'status' ? await getSystemStatus() : await getSystemStorage();
 			dispatch(systemLoaded({ kind, value, at: Date.now() }));
 		} catch (err) {
 			const fallback =

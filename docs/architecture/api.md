@@ -6,6 +6,10 @@ The machine-readable contract is [`../api/openapi.json`](../api/openapi.json). T
 manifest and the Go payload types generate it. Run `./bloud openapi --write` to refresh the
 document, and `./bloud openapi --check` to find drift. The document excludes `/mcp`.
 
+The web typed client under `services/host-agent/web/src/lib/clients/generated/` is generated
+from that document. Run `npm run clients:write` to refresh it, and `npm run check:api-clients`
+to find drift.
+
 
 - Public: `GET /health`, `GET /auth/login`, `GET /auth/callback`,
   `POST /auth/logout`, `GET /api/health`, `GET /api/setup/status`,

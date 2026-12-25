@@ -1,7 +1,26 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 // API Response Types
+import type { Docs as ApiDocs } from '$lib/clients/generated/types';
 
 export type AppStatus = 'running' | 'starting' | 'installing' | 'uninstalling' | 'stopped' | 'error' | 'failed';
+
+export interface Point {
+	x: number;
+	y: number;
+}
+
+export interface Identified {
+	id: string;
+}
+
+export interface ApiErrorBody {
+	error?: string;
+}
+
+export interface ExternalRemoveTarget {
+	name: string;
+	isProvider: boolean;
+}
 
 export const AppStatus = {
 	Running: 'running',
@@ -64,7 +83,7 @@ export interface CatalogApp {
 	integrations?: Record<string, IntegrationDecl>;
 	// One entry per container this app runs, so the modal can state the size of
 	// what gets created. The graph treats each entry as one node.
-	containers?: { name: string }[];
+	containers?: ContainerDecl[];
 	/**
 	 * Why this app cannot be installed yet, one sentence each. Absent means the
 	 * app can be installed.
@@ -104,7 +123,16 @@ export interface RemovePlan {
 export interface IntegrationDecl {
 	required: boolean;
 	multi: boolean;
-	compatible: { app?: string; default?: boolean }[];
+	compatible: CompatibleProvider[];
+}
+
+export interface ContainerDecl {
+	name: string;
+}
+
+export interface CompatibleProvider {
+	app?: string;
+	default?: boolean;
 }
 
 export interface Resources {
@@ -126,15 +154,22 @@ export interface HealthCheck {
 	interval?: number;
 }
 
-export interface Docs {
-	url?: string;
-	setup?: string;
+export type Docs = ApiDocs;
+
+export interface CatalogAppWithRelations extends CatalogApp {
+	usedBy: string[];
+	worksWith: string[];
 }
 
 // Intent response (returned by install/uninstall endpoints).
 // Install 202s additionally carry the current app record (the orchestrator
 // records the installing row at submit time) so the UI can render the tile
 // immediately.
+export interface ChatMessage {
+	role: 'user' | 'assistant';
+	content: string;
+}
+
 export interface IntentResponse {
 	intentId: string;
 	app?: App;
@@ -144,6 +179,11 @@ export interface IntentResponse {
 export type Role = 'admin' | 'member';
 
 // Grid element: null x/y means autoPosition (GridStack picks the cell)
+export interface GridElementRef {
+	type: GridElement['type'];
+	id: string;
+}
+
 export interface GridElement {
 	type: 'app' | 'widget' | 'launcher';
 	id: string;

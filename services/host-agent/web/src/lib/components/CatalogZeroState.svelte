@@ -12,6 +12,11 @@
 	 * The parent decides what the action is: only it knows which of the two
 	 * filters is the one hiding the apps. This component renders that decision.
 	 */
+	interface ZeroStateAction {
+		label: string;
+		run: () => void;
+	}
+
 	interface Props {
 		/** The query the grid actually filtered on, not the raw field text. */
 		query: string;
@@ -19,7 +24,7 @@
 		/** How many apps exist before any filter, so the text can say it. */
 		total: number;
 		categories: string[];
-		action: { label: string; run: () => void };
+		action: ZeroStateAction;
 		onpick: (category: string) => void;
 	}
 

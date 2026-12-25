@@ -18,8 +18,8 @@
  */
 
 import { GRAPH_FAILED, GRAPH_LOADED, GRAPH_RESET } from '../actions';
-import type { Action } from '../actions';
-import type { DeveloperGraph } from '$lib/clients/developerClient';
+import type { Action, GraphFailedPayload, GraphLoadedPayload } from '../actions';
+import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/types';
 import { readPayload } from './readPayload';
 
 export interface GraphState {
@@ -43,13 +43,13 @@ export const initialGraph: GraphState = {
 export function graph(state = initialGraph, action: Action): GraphState {
 	switch (action.type) {
 		case GRAPH_LOADED: {
-			const { payload, at } = readPayload<{ payload: DeveloperGraph; at: number }>(action);
+			const { payload, at } = readPayload<GraphLoadedPayload>(action);
 			// A successful read clears the error: the way this slice says "back to
 			// normal" is by reading successfully, not by a separate reset.
 			return { payload, error: '', loaded: true, lastAt: at };
 		}
 		case GRAPH_FAILED: {
-			const { error } = readPayload<{ error: string }>(action);
+			const { error } = readPayload<GraphFailedPayload>(action);
 			// The payload survives on purpose. A poll that fails once should not
 			// blank a canvas that is showing real state; it should say it is stale.
 			return { ...state, error };

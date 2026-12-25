@@ -1,10 +1,17 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import type { ManagedUser } from '$lib/clients/userClient';
+import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import { deleteBlocked, demoteBlocked, guardUserRow } from '../userGuard';
 
 function user(username: string, isAdmin: boolean): ManagedUser {
-	return { id: username.length, username, name: username, is_admin: isAdmin, is_active: true };
+	return {
+		id: username.length,
+		username,
+		name: username,
+		email: `${username}@example.com`,
+		is_admin: isAdmin,
+		is_active: true
+	};
 }
 
 const admin = user('daniel', true);
@@ -15,6 +22,7 @@ const pendingMember: ManagedUser = {
 	id: 0,
 	username: 'kim',
 	name: 'kim',
+	email: 'kim@example.com',
 	is_admin: false,
 	is_active: true
 };

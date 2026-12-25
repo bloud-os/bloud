@@ -44,8 +44,12 @@ const rememberSnapshot: Middleware = asMiddleware(() => (next) => (action) => {
 
 export const MIDDLEWARE = [unknownActionGuard, toastTransitions, toastTtl, rememberSnapshot];
 
+interface DevtoolsConfig {
+	name: string;
+}
+
 interface DevtoolsCompose {
-	__REDUX_DEVTOOLS_EXTENSION_COMPOSE__?: (config: { name: string }) => (...m: Middleware[]) => StoreEnhancer;
+	__REDUX_DEVTOOLS_EXTENSION_COMPOSE__?: (config: DevtoolsConfig) => (...m: Middleware[]) => StoreEnhancer;
 }
 
 /** The middleware, wrapped in devtools when the browser has the extension. */

@@ -15,7 +15,12 @@ import {
 	CATALOG_READ_STARTED,
 	CATALOG_RESET
 } from '../actions';
-import type { Action } from '../actions';
+import type {
+	Action,
+	CatalogLoadedPayload,
+	CatalogPlanLoadedPayload,
+	CatalogReadFailedPayload
+} from '../actions';
 import type { Phase } from './phase';
 import { readPayload } from './readPayload';
 
@@ -49,19 +54,15 @@ export function catalog(state = initialCatalog, action: Action): CatalogState {
 		case CATALOG_READ_STARTED:
 			return { ...state, phase: 'loading', error: '' };
 		case CATALOG_LOADED: {
-			const { apps, at } = readPayload<{ apps: CatalogApp[]; at: number }>(action);
+			const { apps, at } = readPayload<CatalogLoadedPayload>(action);
 			return fromCatalog(state, apps, at);
 		}
 		case CATALOG_READ_FAILED: {
-			const { error } = readPayload<{ error: string }>(action);
+			const { error } = readPayload<CatalogReadFailedPayload>(action);
 			return failedCatalog(state, error);
 		}
 		case CATALOG_PLAN_LOADED: {
-			const payload = readPayload<{
-				catalogId: string;
-				kind: CatalogPlanKind;
-				plan: InstallPlan | RemovePlan;
-			}>(action);
+			const payload = readPayload<CatalogPlanLoadedPayload>(action);
 			return withPlan(state, payload.catalogId, payload.kind, payload.plan);
 		}
 		case CATALOG_RESET:

@@ -23,7 +23,11 @@
 		tone?: 'error' | 'info' | 'warn' | 'idle';
 	}
 
-	let { data }: { data: NodeData } = $props();
+	interface Props {
+		data: NodeData;
+	}
+
+	let { data }: Props = $props();
 
 	const tone = $derived(data.tone ?? 'idle');
 </script>

@@ -6,7 +6,7 @@
  * server read like any other, so it lives here with the same read-state shape.
  */
 
-import type { SetupStatus } from '$lib/clients/setupClient';
+import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
 import {
 	SETUP_INVALIDATED,
 	SETUP_LOADED,
@@ -14,7 +14,7 @@ import {
 	SETUP_READ_STARTED,
 	SETUP_RESET
 } from '../actions';
-import type { Action } from '../actions';
+import type { Action, SetupLoadedPayload, SetupReadFailedPayload } from '../actions';
 import { idleRead, readFailed, readLoaded, readStarted } from './readState';
 import type { ReadState } from './readState';
 import { readPayload } from './readPayload';
@@ -28,11 +28,11 @@ export function setup(state = initialSetup, action: Action): SetupState {
 		case SETUP_READ_STARTED:
 			return readStarted(state);
 		case SETUP_LOADED: {
-			const { status, at } = readPayload<{ status: SetupStatus; at: number }>(action);
+			const { status, at } = readPayload<SetupLoadedPayload>(action);
 			return readLoaded(status, at);
 		}
 		case SETUP_READ_FAILED: {
-			const { error } = readPayload<{ error: string }>(action);
+			const { error } = readPayload<SetupReadFailedPayload>(action);
 			return readFailed(state, error);
 		}
 		case SETUP_INVALIDATED:

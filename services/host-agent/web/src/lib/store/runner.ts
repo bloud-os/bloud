@@ -43,9 +43,18 @@ import type { CommandKey, SettleKind } from './reducers/commands';
 
 export type { CommandKey, SettleKind };
 
-export type CommandResult<T> =
-	| { ok: true; value: T }
-	| { ok: false; error: string; superseded?: true };
+export interface CommandOk<T> {
+	ok: true;
+	value: T;
+}
+
+export interface CommandFailure {
+	ok: false;
+	error: string;
+	superseded?: true;
+}
+
+export type CommandResult<T> = CommandOk<T> | CommandFailure;
 
 /** How a convergence wait spends its time. */
 export interface PollWindow {
@@ -167,7 +176,7 @@ export function runCommand<T>(spec: CommandSpec<T>): Promise<CommandResult<T>> {
 	return execution.promise as Promise<CommandResult<T>>;
 }
 
-const SUPERSEDED: { ok: false; error: string; superseded: true } = {
+const SUPERSEDED: CommandFailure = {
 	ok: false,
 	error: 'superseded',
 	superseded: true

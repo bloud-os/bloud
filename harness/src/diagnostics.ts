@@ -29,6 +29,20 @@ export interface PageActivity {
   problems: Problem[];
 }
 
+/** One WebSocket the page opened, and whether its upgrade succeeded. */
+export interface SocketRecord {
+  url: string;
+  ok: boolean;
+  detail: string;
+}
+
+/** The answer from a raw WebSocket upgrade probe. */
+export interface ProbeResult {
+  ok: boolean;
+  status?: number;
+  detail: string;
+}
+
 /**
  * Records what a page did over its lifetime.
  *
@@ -40,7 +54,7 @@ export class Diagnostics {
   private readonly problems: Problem[] = [];
   private readonly started = new Map<string, number>();
   private readonly settled = new Set<string>();
-  private readonly sockets: { url: string; ok: boolean; detail: string }[] = [];
+  private readonly sockets: SocketRecord[] = [];
 
   constructor(private readonly page: Page) {
     page.on('request', (req) => {
@@ -103,7 +117,7 @@ export class Diagnostics {
    * produced by the upstream app, not the proxy, so it reads as an app fault
    * unless you look at the socket.
    */
-  get webSockets(): { url: string; ok: boolean; detail: string }[] {
+  get webSockets(): SocketRecord[] {
     return [...this.sockets];
   }
 
@@ -162,7 +176,7 @@ export class Diagnostics {
 export function probeWebSocketUpgrade(
   url: string,
   timeoutMs = 15_000,
-): Promise<{ ok: boolean; status?: number; detail: string }> {
+): Promise<ProbeResult> {
   return new Promise((resolve) => {
     const target = new URL(url);
     const lib = target.protocol === 'https:' ? https : http;

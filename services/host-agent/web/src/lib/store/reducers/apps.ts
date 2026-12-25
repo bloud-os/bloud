@@ -9,7 +9,7 @@
  * when nothing moved.
  */
 
-import type { App, GridElement, HomeData } from '$lib/types';
+import type { App, GridElementRef, HomeData } from '$lib/types';
 import {
 	APPS_READ_FAILED,
 	APPS_STATUS_PATCHED,
@@ -17,7 +17,7 @@ import {
 	HOME_SNAPSHOT,
 	LAYOUT_ELEMENT_REMOVED
 } from '../actions';
-import type { Action } from '../actions';
+import type { Action, AppStatusPatchedPayload, AppsReadFailedPayload } from '../actions';
 import { readPayload } from './readPayload';
 
 export interface AppsState {
@@ -46,18 +46,18 @@ export function apps(state = initialApps, action: Action): AppsState {
 		case APPS_UPSERTED:
 			return upsert(state, readPayload<App>(action));
 		case APPS_STATUS_PATCHED: {
-			const { catalogId, status } = readPayload<{ catalogId: string; status: App['status'] }>(action);
+			const { catalogId, status } = readPayload<AppStatusPatchedPayload>(action);
 			const existing = state.byId[catalogId];
 			if (!existing) return state;
 			return { ...state, byId: { ...state.byId, [catalogId]: { ...existing, status } } };
 		}
 		case APPS_READ_FAILED:
-			return { ...state, loading: false, error: readPayload<{ message: string }>(action).message };
+			return { ...state, loading: false, error: readPayload<AppsReadFailedPayload>(action).message };
 		case LAYOUT_ELEMENT_REMOVED: {
 			// The grid lost a tile: the record goes with it, so an uninstall
 			// claim settles on the confirmed slice instead of waiting for the
 			// next snapshot. Other element types do not live in this slice.
-			const { type, id } = readPayload<{ type: GridElement['type']; id: string }>(action);
+			const { type, id } = readPayload<GridElementRef>(action);
 			if (type !== 'app' || state.byId[id] === undefined) return state;
 			const byId = { ...state.byId };
 			delete byId[id];

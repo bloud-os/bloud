@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { EDGE_STYLE, edgeKind, showsLabel } from '../edgeKinds';
 import { layoutGraph } from '../../timeline/graphLayout';
-import type { DeveloperGraph } from '$lib/clients/developerClient';
+import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/types';
 
 /**
  * The graph paints on the page canvas, so every color it draws names a palette

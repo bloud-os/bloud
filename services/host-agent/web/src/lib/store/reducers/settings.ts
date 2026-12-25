@@ -15,9 +15,9 @@
  */
 
 import type { AISettings } from '$lib/clients/settingsClient';
-import type { ManagedUser } from '$lib/clients/userClient';
+import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import { SETTINGS_LOADED, SETTINGS_READ_FAILED, SETTINGS_READ_STARTED } from '../actions';
-import type { Action } from '../actions';
+import type { Action, SettingsReadFailedPayload, SettingsReadStartedPayload } from '../actions';
 import type { Phase } from './phase';
 import { readPayload } from './readPayload';
 
@@ -39,11 +39,35 @@ export function idleResource<T>(): Resource<T> {
 /** Which resource a read or a load result belongs to. */
 export type SettingsField = 'publicUrl' | 'timezone' | 'ai' | 'users';
 
+export interface PublicUrlLoadedPayload {
+	field: 'publicUrl';
+	value: string;
+	at: number;
+}
+
+export interface TimezoneLoadedPayload {
+	field: 'timezone';
+	value: string;
+	at: number;
+}
+
+export interface AILoadedPayload {
+	field: 'ai';
+	value: AISettings;
+	at: number;
+}
+
+export interface UsersLoadedPayload {
+	field: 'users';
+	value: ManagedUser[];
+	at: number;
+}
+
 export type SettingsLoadedPayload =
-	| { field: 'publicUrl'; value: string; at: number }
-	| { field: 'timezone'; value: string; at: number }
-	| { field: 'ai'; value: AISettings; at: number }
-	| { field: 'users'; value: ManagedUser[]; at: number };
+	| PublicUrlLoadedPayload
+	| TimezoneLoadedPayload
+	| AILoadedPayload
+	| UsersLoadedPayload;
 
 export interface SettingsState {
 	publicUrl: Resource<string>;
@@ -95,7 +119,7 @@ function withResource(
 export function settings(state = initialSettings, action: Action): SettingsState {
 	switch (action.type) {
 		case SETTINGS_READ_STARTED: {
-			const { field } = readPayload<{ field: SettingsField }>(action);
+			const { field } = readPayload<SettingsReadStartedPayload>(action);
 			// A read keeps the last good value while it runs: a settings page that
 			// empties its fields on every refresh is a page that cannot be typed into.
 			return withResource(state, field, { ...resourceOf(state, field), phase: 'loading', error: '' });
@@ -110,7 +134,7 @@ export function settings(state = initialSettings, action: Action): SettingsState
 			});
 		}
 		case SETTINGS_READ_FAILED: {
-			const { field, error } = readPayload<{ field: SettingsField; error: string }>(action);
+			const { field, error } = readPayload<SettingsReadFailedPayload>(action);
 			const previous = resourceOf(state, field);
 			return withResource(state, field, { ...previous, phase: 'error', error });
 		}

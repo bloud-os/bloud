@@ -20,7 +20,6 @@ import { HOME_SNAPSHOT, TOAST_PUSHED, isKnownAction, toastDismissed, toastPushed
 import type { Action } from './actions';
 import { statusMap } from './reducers/apps';
 import { TOAST_TTL_MS, detectToasts } from './reducers/toasts';
-import type { ToastsState } from './reducers/toasts';
 import type { RootState } from './reducers';
 
 /**
@@ -80,7 +79,7 @@ export const toastTtl: Middleware = asMiddleware((store) => (next) => (action) =
 	const result = next(action);
 	if (action.type !== TOAST_PUSHED) return result;
 
-	const items = (store.getState() as { toasts: ToastsState }).toasts.items;
+	const items = (store.getState() as RootState).toasts.items;
 	const newest = items[items.length - 1];
 	if (newest) {
 		setTimeout(() => store.dispatch(toastDismissed({ id: newest.id })), TOAST_TTL_MS);

@@ -2,12 +2,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { onMount } from 'svelte';
 	import {
-		deleteSession,
-		getSession,
-		listSessions,
-		type ChatMessage,
-		type ChatSession
-	} from '$lib/clients/chatClient';
+		delChatSessionsId,
+		getChatSessions,
+		getChatSessionsId,
+		postChat,
+		postChatSessionsIdRegenerate
+	} from '$lib/clients/generated/client';
+	import type { ChatSession, ErrorResponse } from '$lib/clients/generated/types';
+	import type { ChatMessage } from '$lib/types';
 	import ChatComposer from '$lib/components/ChatComposer.svelte';
 	import ChatSessions from '$lib/components/ChatSessions.svelte';
 	import ChatTranscript from '$lib/components/ChatTranscript.svelte';
@@ -73,10 +75,27 @@
 	// The in-flight answer and the tool calls of the current turn. Each call
 	// carries the app identity an MCP-sourced tool reports, so the transcript
 	// can name the app instead of a raw function name.
+	interface ToolCall {
+		id: number;
+		name: string;
+		app?: string;
+		display?: string;
+		tool?: string;
+	}
+
+	interface ChatEvent {
+		type?: string;
+		id?: string;
+		text?: string;
+		name?: string;
+		app?: string;
+		display?: string;
+		tool?: string;
+		message?: string;
+	}
+
 	let streamText = $state('');
-	let toolCalls = $state<
-		{ id: number; name: string; app?: string; display?: string; tool?: string }[]
-	>([]);
+	let toolCalls = $state<ToolCall[]>([]);
 	let toolSeq = 0;
 
 	// The live request, so the stop control can abort it. Plain state, not
@@ -96,7 +115,7 @@
 
 	async function refreshSessions() {
 		try {
-			sessions = await listSessions();
+			sessions = await getChatSessions();
 		} catch {
 			sessions = [];
 		}
@@ -111,8 +130,11 @@
 			return;
 		}
 		try {
-			const res = await getSession(id);
-			messages = res.messages.map((m) => ({ role: m.role, content: m.content }));
+			const res = await getChatSessionsId(id);
+			messages = res.messages.map((m) => ({
+				role: m.role as ChatMessage['role'],
+				content: m.content
+			}));
 		} catch (e) {
 			error = errorMessage(e);
 		}
@@ -125,7 +147,7 @@
 
 	async function removeSession(id: string) {
 		try {
-			await deleteSession(id);
+			await delChatSessionsId(id);
 		} catch (e) {
 			error = errorMessage(e);
 			return;
@@ -151,16 +173,7 @@
 	}
 
 	// One SSE event from the stream.
-	function handleEvent(evt: {
-		type?: string;
-		id?: string;
-		text?: string;
-		name?: string;
-		app?: string;
-		display?: string;
-		tool?: string;
-		message?: string;
-	}) {
+	function handleEvent(evt: ChatEvent) {
 		switch (evt.type) {
 			case 'session':
 				if (evt.id) adoptSession(evt.id);
@@ -186,7 +199,7 @@
 
 	async function errorFrom(res: Response): Promise<string> {
 		try {
-			const j = (await res.json()) as { error?: string };
+			const j = (await res.json()) as Partial<ErrorResponse>;
 			if (j.error) return j.error;
 		} catch {
 			/* non-JSON error body */
@@ -224,7 +237,7 @@
 	// stream closes, the stop control can abort it, and an abort keeps whatever
 	// already arrived as the answer. Both the send and the regenerate paths
 	// run through here, so they stream the same events.
-	async function streamTurn(url: string, body: unknown) {
+	async function streamTurn(request: (signal: AbortSignal) => Promise<Response>) {
 		error = null;
 		streamText = '';
 		toolCalls = [];
@@ -232,12 +245,7 @@
 		pending = true;
 		controller = new AbortController();
 		try {
-			const res = await fetch(url, {
-				method: 'POST',
-				headers: { 'Content-Type': 'application/json' },
-				body: JSON.stringify(body),
-				signal: controller.signal
-			});
+			const res = await request(controller.signal);
 			if (!res.ok || !res.body) {
 				error = await errorFrom(res);
 				return;
@@ -263,7 +271,9 @@
 
 	async function send(text: string) {
 		messages = [...messages, { role: 'user', content: text }];
-		await streamTurn('/api/chat', { session_id: currentId, message: text });
+		await streamTurn((signal) =>
+			postChat({ session_id: currentId, message: text }, signal)
+		);
 	}
 
 	async function regenerate() {
@@ -273,7 +283,7 @@
 		// The server deletes the trailing answer and re-streams it, so the
 		// transcript drops it here and the new answer takes its place.
 		messages = messages.slice(0, -1);
-		await streamTurn(`/api/chat/sessions/${encodeURIComponent(currentId)}/regenerate`, {});
+		await streamTurn((signal) => postChatSessionsIdRegenerate(currentId, signal));
 	}
 
 	function stop() {

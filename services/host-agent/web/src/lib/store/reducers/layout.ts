@@ -11,7 +11,7 @@
  * snap a tile back to a stale place.
  */
 
-import type { GridElement, HomeData, HomeWidget, Launcher } from '$lib/types';
+import type { GridElement, GridElementRef, HomeData, HomeWidget, Launcher } from '$lib/types';
 import { widgetMetaById } from '$lib/widgets/definitions';
 import {
 	HOME_SNAPSHOT,
@@ -45,7 +45,7 @@ export function layout(state = initialLayout, action: Action): LayoutState {
 		case LAYOUT_ELEMENT_ADDED:
 			return addElement(state, readPayload<GridElement>(action));
 		case LAYOUT_ELEMENT_REMOVED:
-			return removeElement(state, readPayload<{ type: GridElement['type']; id: string }>(action));
+			return removeElement(state, readPayload<GridElementRef>(action));
 		case LAYOUT_POSITIONS_SET:
 			return mergePositions(state, readPayload<GridElement[]>(action));
 		case LAYOUT_REVISION_SET:
@@ -72,7 +72,7 @@ function addElement(state: LayoutState, el: GridElement): LayoutState {
 	return { ...state, elements: [...state.elements, el] };
 }
 
-function removeElement(state: LayoutState, removed: { type: GridElement['type']; id: string }): LayoutState {
+function removeElement(state: LayoutState, removed: GridElementRef): LayoutState {
 	const { type, id } = removed;
 	return { ...state, elements: state.elements.filter((e) => !(e.type === type && e.id === id)) };
 }
@@ -90,7 +90,7 @@ function replaceFromHome(state: LayoutState, data: HomeData): LayoutState {
 }
 
 /** Stable identity for a grid element. Grid ids are unique per type. */
-function elementKey(el: { type: GridElement['type']; id: string }): string {
+function elementKey(el: GridElementRef): string {
 	return `${el.type}:${el.id}`;
 }
 
