@@ -6,6 +6,7 @@
 	import type { RouteId } from '$app/types';
 	import Icon from './Icon.svelte';
 	import Toasts from './Toasts.svelte';
+	import NextSearch from '$lib/next/NextSearch.svelte';
 	import { isAdmin, select } from '$lib/store';
 	import { theme } from '$lib/theme.svelte';
 	import { themeLabel } from '$lib/theme';
@@ -112,15 +113,7 @@
 		</nav>
 
 		<div class="top-actions">
-			<div class="search" role="search">
-				<Icon name="search" size={17} />
-				<input
-					type="search"
-					placeholder="Search apps or ask Bloud…"
-					aria-label="Search apps or ask Bloud"
-					autocomplete="off"
-				/>
-			</div>
+			<NextSearch />
 
 			<button
 				type="button"

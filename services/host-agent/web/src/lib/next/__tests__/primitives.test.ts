@@ -21,7 +21,8 @@ const PRIMITIVES = [
 	'StatusDot.svelte',
 	'Sheet.svelte',
 	'Segmented.svelte',
-	'EmptyState.svelte'
+	'EmptyState.svelte',
+	'NextSearch.svelte'
 ].sort();
 
 
