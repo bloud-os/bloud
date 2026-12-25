@@ -241,7 +241,7 @@ func Migrate(db *sql.DB) error {
 		return fmt.Errorf("read schema version: %w", err)
 	}
 	if latest := LatestVersion(); applied > latest {
-		return fmt.Errorf("database schema version %d is newer than supported version %d: refusing to start", applied, latest)
+		return fmt.Errorf("database schema version %d is newer than supported version %d: refusing to start; use the newer Bloud binary or restore a backup from this version", applied, latest)
 	}
 
 	for _, m := range Migrations {

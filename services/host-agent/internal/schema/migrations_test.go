@@ -261,9 +261,9 @@ func TestMigrate_RefusesNewerSchema(t *testing.T) {
 	if err == nil {
 		t.Fatal("expected error for a database newer than LatestVersion()")
 	}
-	for _, want := range []string{strconv.Itoa(newer), strconv.Itoa(LatestVersion())} {
+	for _, want := range []string{strconv.Itoa(newer), strconv.Itoa(LatestVersion()), "newer Bloud binary", "restore a backup"} {
 		if !strings.Contains(err.Error(), want) {
-			t.Errorf("error %q should name version %s", err, want)
+			t.Errorf("error %q should contain %q", err, want)
 		}
 	}
 	if got := ledgerRowCount(t, db); got != 1 {
