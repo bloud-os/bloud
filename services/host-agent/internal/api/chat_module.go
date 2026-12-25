@@ -147,7 +147,7 @@ func (m *chatModule) ChatHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "streaming unsupported")
 			return
 		}
-		writeSSEEvent(w, map[string]string{"type": "session", "id": sess.ID})
+		writeSSEEvent(w, chatSessionEvent{ID: sess.ID, Type: "session"})
 		m.streamTurn(w, r, sess, history)
 	}
 }
@@ -198,7 +198,7 @@ func (m *chatModule) RegenerateHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "streaming unsupported")
 			return
 		}
-		writeSSEEvent(w, map[string]string{"type": "session", "id": sess.ID})
+		writeSSEEvent(w, chatSessionEvent{ID: sess.ID, Type: "session"})
 		m.streamTurn(w, r, sess, history)
 	}
 }
@@ -223,26 +223,26 @@ func lastAssistantMessage(messages []*store.ChatMessage) *store.ChatMessage {
 func (m *chatModule) streamTurn(w http.ResponseWriter, r *http.Request, sess *store.ChatSession, history []*store.ChatMessage) {
 	ep, sel, ok := m.ai.Resolve(endpoints.ContractInference)
 	if !ok {
-		writeSSEEvent(w, map[string]string{"type": "error", "message": "no AI provider is configured for inference; add an endpoint and point the inference capability at it under Settings, then AI"})
+		writeSSEEvent(w, chatErrorEvent{Message: "no AI provider is configured for inference; add an endpoint and point the inference capability at it under Settings, then AI", Type: "error"})
 		return
 	}
 
 	tools, mcpMeta := m.toolSet(r.Context())
 	client := agent.NewClient(chatBaseURL(ep.BaseURL), m.ai.APIKey(ep.ID), chatModel(ep, sel), tools)
 	reply, err := client.RunStream(r.Context(), chatSystemPrompt, toAgentMessages(history),
-		func(text string) { writeSSEEvent(w, map[string]string{"type": "delta", "text": text}) },
+		func(text string) { writeSSEEvent(w, chatDeltaEvent{Text: text, Type: "delta"}) },
 		func(name string) { writeSSEEvent(w, toolEvent(name, mcpMeta)) },
 	)
 	if err != nil {
 		m.logger.Warn("chat: agent run failed", "error", err)
-		writeSSEEvent(w, map[string]string{"type": "error", "message": "the model endpoint failed: " + err.Error()})
+		writeSSEEvent(w, chatErrorEvent{Message: "the model endpoint failed: " + err.Error(), Type: "error"})
 		return
 	}
 	if _, err := m.chat.AddMessage(sess.ID, "assistant", reply); err != nil {
 		m.logger.Warn("chat: could not save the reply", "error", err)
 	}
 	_ = m.chat.Touch(sess.ID)
-	writeSSEEvent(w, map[string]string{"type": "done"})
+	writeSSEEvent(w, chatDoneEvent{Type: "done"})
 }
 
 // saveUserTurn saves the user message to the session and titles a session
@@ -348,7 +348,7 @@ func (m *chatModule) DeleteSessionHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "could not delete session")
 			return
 		}
-		respondJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
+		respondJSON(w, http.StatusOK, StatusResponse{Status: "deleted"})
 	}
 }
 
@@ -416,12 +416,12 @@ func (m *chatModule) toolSet(ctx context.Context) ([]agent.Tool, map[string]mcpT
 // toolEvent is one SSE tool event. A built-in tool carries its name alone; an
 // MCP-sourced tool also carries the app it belongs to, so the transcript can
 // render the app's identity instead of a raw function name.
-func toolEvent(name string, mcpMeta map[string]mcpToolMeta) map[string]any {
-	evt := map[string]any{"type": "tool", "name": name}
+func toolEvent(name string, mcpMeta map[string]mcpToolMeta) chatToolEvent {
+	evt := chatToolEvent{Name: name, Type: "tool"}
 	if meta, ok := mcpMeta[name]; ok {
-		evt["app"] = meta.App
-		evt["display"] = meta.Display
-		evt["tool"] = meta.Tool
+		evt.App = &meta.App
+		evt.Display = &meta.Display
+		evt.Tool = &meta.Tool
 	}
 	return evt
 }

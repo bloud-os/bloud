@@ -70,7 +70,7 @@ func (m *settingsModule) SetTimezoneHandler() http.HandlerFunc {
 		// The accepted zone comes back so the caller sees the canonical form
 		// rather than what it typed: surrounding space is gone, and an empty
 		// request stays empty rather than turning into a zone nobody chose.
-		respondJSON(w, http.StatusOK, map[string]string{"zone": zone})
+		respondJSON(w, http.StatusOK, timezoneResponse{Zone: zone})
 	}
 }
 

@@ -50,6 +50,12 @@ Other:       depgraph             Full dependency graph from app metadata
             ports --check        Exit 1 when one of those is not what the
                                  catalog produces (the fast-tier gate)
             ports --target F     Narrow the run to one of those files
+            openapi              OpenAPI 3.1 document generated from the route
+                                 manifest and the Go payload types
+            openapi --write      Write docs/api/openapi.json
+            openapi --check      Exit 1 when docs/api/openapi.json is stale
+                                 (the fast-tier gate)
+            openapi --out F      File to write or check
 Release:     package             Build the .deb (see docs/operations/packaging.md)
             release check [v]   Exit 1 when a publish would fail, and name every reason
             release publish [v] Cut the version, build, checksum, and upload one release in

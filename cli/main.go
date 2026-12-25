@@ -98,6 +98,7 @@ func dispatch(cmd string, args []string) int {
 		"depgraph":   cmdDepGraph,
 		"catalogdoc": cmdCatalogDoc,
 		"ports":      cmdPorts,
+		"openapi":    cmdOpenAPI,
 		"token":      func([]string) int { return cmdToken() },
 	}
 	if h, ok := handlers[cmd]; ok {
@@ -189,6 +190,10 @@ var usageLines = []string{
 	"    --write          Replace the generated block in dev/*.yaml and AGENTS.md",
 	"    --check          Exit 1 when one of those blocks is stale",
 	"    --target FILE    Narrow the run to one of those files",
+	"  openapi         Generate the OpenAPI 3.1 document from the Go API types",
+	"    --write          Write docs/api/openapi.json",
+	"    --check          Exit 1 when docs/api/openapi.json is stale",
+	"    --out FILE       File to write or check",
 	"  token           Print the host-agent API token (for ad-hoc curl / e2e)",
 }
 

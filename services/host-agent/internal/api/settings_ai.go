@@ -225,7 +225,7 @@ func (m *aiSettingsModule) DeleteEndpointHandler() http.HandlerFunc {
 			return
 		}
 		requestConvergence(m.orch)
-		respondJSON(w, http.StatusOK, map[string]any{"removed": id})
+		respondJSON(w, http.StatusOK, RemovedResponse{Removed: id})
 	}
 }
 
@@ -289,7 +289,7 @@ func (m *aiSettingsModule) SetCapabilityHandler() http.HandlerFunc {
 			m.ai.ProbeSelections(probeCtx, previous.EndpointID)
 		}
 		requestConvergence(m.orch)
-		respondJSON(w, http.StatusOK, map[string]any{"endpointId": sel.EndpointID, "model": sel.Model})
+		respondJSON(w, http.StatusOK, AICapabilityWriteResponse{EndpointID: sel.EndpointID, Model: sel.Model})
 	}
 }
 

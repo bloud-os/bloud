@@ -109,18 +109,18 @@ func (m *systemModule) SetHostSet(state *hostset.Resolver) {
 func (m *systemModule) HealthHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if m.healthCheck == nil {
-			respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+			respondJSON(w, http.StatusOK, HealthResponse{Status: "ok"})
 			return
 		}
 		if err := m.healthCheck(); err != nil {
 			m.logger.Warn("health check failed", "error", err)
-			respondJSON(w, http.StatusServiceUnavailable, map[string]string{
-				"status": "unhealthy",
-				"code":   errorCodeForStatus(http.StatusServiceUnavailable),
+			respondJSON(w, http.StatusServiceUnavailable, HealthResponse{
+				Status: "unhealthy",
+				Code:   errorCodeForStatus(http.StatusServiceUnavailable),
 			})
 			return
 		}
-		respondJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+		respondJSON(w, http.StatusOK, HealthResponse{Status: "ok"})
 	}
 }
 

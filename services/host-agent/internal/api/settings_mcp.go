@@ -48,9 +48,7 @@ func (m *settingsModule) mcpWriteEnabled() bool {
 // container or app reads the row. The MCP tools read it at call time.
 func (m *settingsModule) SetMCPWriteEnabledHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Enabled bool `json:"enabled"`
-		}
+		var req MCPWriteEnabledRequest
 		if !decodeJSONBody(w, r, &req) {
 			return
 		}
