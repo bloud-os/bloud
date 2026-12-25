@@ -3,7 +3,7 @@
  * Catalog API - Raw HTTP calls for app catalog
  */
 
-import type { CatalogApp } from '$lib/types';
+import type { CatalogApp, InstallPlan, RemovePlan } from '$lib/types';
 import { get } from '$lib/clients/httpClient';
 
 /**
@@ -47,4 +47,14 @@ export async function fetchAppMetadata(
 		`/api/apps/${appName}/metadata`
 	);
 	return { ...app, usedBy: app.usedBy ?? [], worksWith: app.worksWith ?? [] };
+}
+
+/** Fetch what installing an app would do, before the operator commits. */
+export function fetchInstallPlan(appName: string): Promise<InstallPlan> {
+	return get<InstallPlan>(`/api/apps/${encodeURIComponent(appName)}/install-plan`);
+}
+
+/** Fetch what removing an app would do, before the operator commits. */
+export function fetchRemovePlan(appName: string): Promise<RemovePlan> {
+	return get<RemovePlan>(`/api/apps/${encodeURIComponent(appName)}/remove-plan`);
 }

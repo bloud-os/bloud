@@ -1,15 +1,14 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * External app actions: launchers and remote providers.
- *
- * These write only. The list they belong to is read by the page that shows it,
- * so there is no resource hook for it yet, and these four methods are the whole
- * write surface a modal may reach.
+ * External apps: the records read, and the launcher/provider write actions.
  */
 
-import type { ExternalAppUpdate } from '$lib/clients/settingsClient';
+import { onMount } from 'svelte';
+import type { ExternalApp, ExternalAppUpdate } from '$lib/clients/settingsClient';
 import type { IntentResponse } from '$lib/types';
+import { select } from '../bindings.svelte';
 import { commands } from '../commands';
+import { externalAppsView } from '../selectors';
 import type { CommandResult } from '../runner';
 
 export interface LauncherInput {
@@ -43,4 +42,33 @@ const ACTIONS: ExternalAppActions = {
 
 export function useExternalAppActions(): ExternalAppActions {
 	return ACTIONS;
+}
+
+export interface ExternalAppsList {
+	readonly apps: ExternalApp[];
+	readonly loading: boolean;
+	readonly error: string;
+	refresh(): Promise<CommandResult<ExternalApp[]>>;
+}
+
+export function useExternalApps(): ExternalAppsList {
+	const view = select(externalAppsView);
+	onMount(() => {
+		void commands.fetchExternalApps();
+	});
+
+	return {
+		get apps(): ExternalApp[] {
+			return view.current.apps;
+		},
+		get loading(): boolean {
+			return view.current.loading;
+		},
+		get error(): string {
+			return view.current.error;
+		},
+		refresh(): Promise<CommandResult<ExternalApp[]>> {
+			return commands.fetchExternalApps();
+		}
+	};
 }

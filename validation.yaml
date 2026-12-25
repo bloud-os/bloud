@@ -133,6 +133,12 @@ tiers:
       - id: no-component-timers
         cwd: .
         run: npm run check:no-component-timers
+      # A component that calls fetch directly bypasses the store and its error
+      # contract. The chat streaming turn is the one declared exception, and an
+      # entry that no longer matches a call fails the check.
+      - id: no-component-fetch
+        cwd: .
+        run: npm run check:no-component-fetch
       # Every write goes through src/lib/store/commands/, which owns the overlay,
       # the settle rule and the toast. This fails a component that calls a
       # mutating client function itself. The table of write functions prints on
@@ -284,7 +290,7 @@ inference:
       # These ride the catch-all: any change can invalidate a doc, a link, an
       # image pin, or a file-length ceiling, and the matcher has no recursive
       # `**/*.md` form (see pathMatches in cli).
-      triggers: [license-headers, prose-lint, no-emdash, docs-links, image-pins, file-length, comment-length, no-component-timers, no-component-writes, no-bare-chmod, no-component-commands, no-legacy-store, no-harness-attribution, depgraph-check, catalogdoc-check, ports-check, openapi-check, changelog-check, backup-keep]
+      triggers: [license-headers, prose-lint, no-emdash, docs-links, image-pins, file-length, comment-length, no-component-timers, no-component-fetch, no-component-writes, no-bare-chmod, no-component-commands, no-legacy-store, no-harness-attribution, depgraph-check, catalogdoc-check, ports-check, openapi-check, changelog-check, backup-keep]
 
 # E2E projects that belong to the framework rather than to one app.
 #

@@ -27,13 +27,41 @@ import {
 	selectAICapability
 } from './settings';
 import { createUser, deleteUser, loadUsers, setUserRole } from './users';
-import { addLauncher, addProvider, removeExternalApp, updateExternalApp } from './external';
+import {
+	addLauncher,
+	addProvider,
+	fetchExternalApps,
+	removeExternalApp,
+	updateExternalApp
+} from './external';
+import { fetchCatalog, fetchInstallPlan, fetchRemovePlan } from './catalog';
+import { createFirstUser } from './setup';
+import {
+	fetchClientCredentials,
+	revealClientCredential,
+	revokeClientSessions,
+	rotateClientCredential
+} from './clientAccess';
 
 export const commands = {
 	// Session
 	bootstrapSession,
 	signOut,
 	startDashboard,
+
+	// Catalog
+	fetchCatalog,
+	fetchInstallPlan,
+	fetchRemovePlan,
+
+	// Setup
+	createFirstUser,
+
+	// Client access
+	fetchClientCredentials,
+	revealClientCredential,
+	rotateClientCredential,
+	revokeClientSessions,
 
 	// Apps
 	installApp,
@@ -64,6 +92,7 @@ export const commands = {
 	setUserRole,
 
 	// External apps
+	fetchExternalApps,
 	addLauncher,
 	addProvider,
 	updateExternalApp,

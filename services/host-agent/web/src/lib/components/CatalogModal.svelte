@@ -1,6 +1,5 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
-	import { onMount } from 'svelte';
 	import Modal from './Modal.svelte';
 	import CloseButton from './CloseButton.svelte';
 	import CatalogAppCard from './CatalogAppCard.svelte';
@@ -14,8 +13,7 @@
 	import { type CatalogApp, AppStatus } from '$lib/types';
 	import { installBrief, type BriefContext } from '$lib/utils/installBrief';
 	import { catalogCategories, filterCatalogApps } from '$lib/utils/catalogBrowse';
-	import { allApps, select, useAppActions } from '$lib/store';
-	import { fetchCatalog } from '$lib/clients/catalog';
+	import { appStatuses, select, useAppActions, useCatalog } from '$lib/store';
 
 	/**
 	 * The catalog as a modal with two views.
@@ -35,13 +33,14 @@
 
 	let { open = true, onclose }: Props = $props();
 
-	const installedApps = select(allApps);
+	const statuses = select(appStatuses);
+	const catalog = useCatalog();
 
 	const appActions = useAppActions();
 
-	let catalogApps = $state<CatalogApp[]>([]);
-	let catalogLoading = $state(true);
-	let catalogError = $state('');
+	let catalogApps = $derived(catalog.apps);
+	let catalogLoading = $derived(catalog.loading);
+	let catalogError = $derived(catalog.error);
 
 	let selectedApp = $state<CatalogApp | null>(null);
 
@@ -80,7 +79,7 @@
 	});
 
 	function getAppStatus(name: string): AppStatus | undefined {
-		return installedApps.current.find((a) => a.catalog_id === name)?.status;
+		return statuses.current[name];
 	}
 
 	// The catalog read is the answer to "is this a real app a person can install",
@@ -123,16 +122,6 @@
 	// Announced, not printed next to the grid: the count is the only feedback a
 	// filter gives to someone who cannot see the grid redraw.
 	let resultCount = $derived(filteredApps.length);
-
-	onMount(async () => {
-		try {
-			catalogApps = await fetchCatalog();
-		} catch (err) {
-			catalogError = err instanceof Error ? err.message : 'Failed to load apps';
-		} finally {
-			catalogLoading = false;
-		}
-	});
 
 	async function handleInstall(appName: string) {
 		// The command never throws: the outcome is the return value, and the store

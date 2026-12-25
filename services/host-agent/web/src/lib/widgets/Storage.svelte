@@ -1,37 +1,14 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
+	import { onMount } from 'svelte';
+	import { select, startWidgetPoll, storageView } from '$lib/store';
 	import { clampPercent, formatBytes, formatPercent } from '$lib/utils/format';
 
-	interface StorageStats {
-		used: number;
-		total: number;
-		free: number;
-		percentage: number;
-		path: string;
-		stores?: { name: string; path: string; used: number }[];
-	}
+	const view = select(storageView);
+	let current = $derived(view.current);
+	let storage = $derived(current.value);
 
-	const REFRESH_MS = 30_000;
-
-	let storage = $state<StorageStats | null>(null);
-	let failed = $state(false);
-
-	async function refresh() {
-		try {
-			const response = await fetch('/api/system/storage');
-			if (!response.ok) throw new Error('request failed');
-			storage = await response.json();
-			failed = false;
-		} catch {
-			failed = true;
-		}
-	}
-
-	$effect(() => {
-		refresh();
-		const interval = setInterval(refresh, REFRESH_MS);
-		return () => clearInterval(interval);
-	});
+	onMount(() => startWidgetPoll('storage'));
 
 	/** Capacity is usually fine; only high usage is worth color. */
 	function tone(value: number): string {
@@ -42,7 +19,7 @@
 </script>
 
 <div class="storage">
-	{#if failed}
+	{#if current.phase === 'error' || current.phase === 'stale'}
 		<p class="notice error">Storage metrics unavailable</p>
 	{:else if !storage}
 		<p class="notice">Reading…</p>

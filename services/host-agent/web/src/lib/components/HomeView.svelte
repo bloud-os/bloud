@@ -30,14 +30,16 @@
 		opensProgressInsteadOfLaunching,
 		select,
 		useAppActions,
-		useExternalAppActions
+		useExternalAppActions,
+		useExternalApps
 	} from '$lib/store';
-	import { fetchExternalApps, type ExternalApp } from '$lib/clients/settingsClient';
+	import type { ExternalApp } from '$lib/clients/settingsClient';
 
 	const installed = select(gridApps);
 
 	const appActions = useAppActions();
 	const externalActions = useExternalAppActions();
+	const external = useExternalApps();
 	const summary = select(homeSummary);
 	const loading = select(homeLoading);
 	const readError = select((s) => s.apps.error);
@@ -136,9 +138,6 @@
 	let externalRemoveId = $state<string | null>(null);
 	let showExternalAppModal = $state(false);
 
-	let externalRecords = $state<ExternalApp[]>([]);
-	let externalRecordsInFlight: Promise<ExternalApp[]> | null = null;
-
 	let externalMenuLauncher = $derived(launchers.current.find((l) => l.id === externalMenuId));
 
 	// Live reference: the modal reads the app through the store rather than
@@ -195,28 +194,15 @@
 	}
 
 	/**
-	 * Read the external records, coalescing concurrent calls onto one request.
-	 *
-	 * The list is fetched rather than widened into the home snapshot because the
-	 * config form needs fields the tile never uses: the stored contract values
-	 * and which contracts hold a credential. A second source of truth on the
-	 * same screen is the thing to avoid here, not a second request.
+	 * Read the external records through the store. The config form needs fields
+	 * the tile never uses, so the list stays its own read rather than widening the
+	 * home snapshot.
 	 */
-	function refreshExternalApps(): Promise<ExternalApp[]> {
-		if (externalRecordsInFlight) return externalRecordsInFlight;
-		externalRecordsInFlight = fetchExternalApps()
-			.then((records) => {
-				externalRecords = records;
-				return records;
-			})
-			.catch((err) => {
-				console.error('Could not load external apps:', err);
-				return externalRecords;
-			})
-			.finally(() => {
-				externalRecordsInFlight = null;
-			});
-		return externalRecordsInFlight;
+	async function refreshExternalApps(): Promise<ExternalApp[]> {
+		const result = await external.refresh();
+		if (result.ok) return result.value;
+		console.error('Could not load external apps:', result.error);
+		return external.apps;
 	}
 
 	function handleLauncherContextMenu(e: MouseEvent, itemId: string) {

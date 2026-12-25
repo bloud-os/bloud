@@ -1,25 +1,50 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * External app commands - launchers and remote providers.
- *
- * These write only. The list they belong to is read by the page that shows it,
- * and this pass does not move that read into the store, so there is no confirmed
- * value to project an overlay onto. The command layer still earns its place here:
- * a double submit is one request, a failure is one toast with the right words,
- * and the call site does not talk to the client module itself.
+ * External app commands - read the records, and write launchers and remote
+ * providers. Every write rereads the list because the server assigns record ids
+ * and never echoes secrets back.
  */
 
 import {
 	addExternalApp as apiAddLauncher,
 	addExternalProvider as apiAddProvider,
+	fetchExternalApps as apiFetchExternalApps,
 	removeExternalApp as apiRemove,
 	updateExternalApp as apiUpdate
 } from '$lib/clients/settingsClient';
-import type { ExternalAppUpdate } from '$lib/clients/settingsClient';
+import type { ExternalApp, ExternalAppUpdate } from '$lib/clients/settingsClient';
 import type { IntentResponse } from '$lib/types';
+import { messageOf } from '$lib/utils/error';
+import { externalLoaded, externalReadFailed, externalReadStarted } from '../actions';
+import { dispatch } from '../kernel';
 import { runCommand } from '../runner';
 import type { CommandResult } from '../runner';
 import { commandKey } from '../reducers/commands';
+
+async function readRecords(): Promise<ExternalApp[]> {
+	try {
+		const records = await apiFetchExternalApps();
+		dispatch(externalLoaded({ records, at: Date.now() }));
+		return records;
+	} catch (err) {
+		const error = messageOf(err, 'Could not load external apps');
+		dispatch(externalReadFailed({ error }));
+		throw new Error(error);
+	}
+}
+
+/** Read every external app record into the store. */
+export function fetchExternalApps(): Promise<CommandResult<ExternalApp[]>> {
+	return runCommand({
+		key: commandKey('read', 'external-apps'),
+		run: async () => {
+			dispatch(externalReadStarted());
+			return readRecords();
+		}
+	});
+}
+
+const refreshExternalApps = (): Promise<void> => readRecords().then(() => undefined);
 
 export function addLauncher(input: {
 	name: string;
@@ -29,7 +54,8 @@ export function addLauncher(input: {
 	return runCommand({
 		key: commandKey('external', 'add:launcher'),
 		failure: 'Could not add the shortcut',
-		run: () => apiAddLauncher(input)
+		run: () => apiAddLauncher(input),
+		read: refreshExternalApps
 	});
 }
 
@@ -44,7 +70,8 @@ export function addProvider(input: {
 	return runCommand({
 		key: commandKey('external', `add:provider:${input.app}`),
 		failure: `Could not add ${input.name}`,
-		run: () => apiAddProvider(input)
+		run: () => apiAddProvider(input),
+		read: refreshExternalApps
 	});
 }
 
@@ -52,7 +79,8 @@ export function updateExternalApp(id: string, patch: ExternalAppUpdate): Promise
 	return runCommand({
 		key: commandKey('external', `update:${id}`),
 		failure: 'Could not save the change',
-		run: () => apiUpdate(id, patch)
+		run: () => apiUpdate(id, patch),
+		read: refreshExternalApps
 	});
 }
 
@@ -60,6 +88,7 @@ export function removeExternalApp(id: string): Promise<CommandResult<IntentRespo
 	return runCommand({
 		key: commandKey('external', `remove:${id}`),
 		failure: 'Could not remove it',
-		run: () => apiRemove(id)
+		run: () => apiRemove(id),
+		read: refreshExternalApps
 	});
 }

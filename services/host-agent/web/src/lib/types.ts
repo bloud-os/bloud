@@ -78,6 +78,29 @@ export interface CatalogApp {
 }
 
 /** One `integrations:` entry of an app's metadata. */
+/** One unit of work a plan reports: an app, a source, and the contract between them. */
+export interface ConfigTask {
+	target: string;
+	source: string;
+	integration: string;
+}
+
+export interface InstallPlan {
+	app: string;
+	canInstall: boolean;
+	blockers: string[];
+	requiredProviders: ConfigTask[];
+	autoConfig: ConfigTask[];
+	dependents: ConfigTask[];
+}
+
+export interface RemovePlan {
+	app: string;
+	canRemove: boolean;
+	blockers: string[];
+	willUnconfigure: string[];
+}
+
 export interface IntegrationDecl {
 	required: boolean;
 	multi: boolean;

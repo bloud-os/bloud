@@ -30,16 +30,6 @@ const FRONTEND = 'services/host-agent/web/src';
 // the component stops needing one: the check fails a stale entry on purpose.
 const EXCEPTIONS = [
   {
-    file: `${FRONTEND}/lib/widgets/SystemStats.svelte`,
-    reason:
-      'widget refresh cadence. Plan phase 3 (widgets) moves it to store/effects/widgetPoll.ts, the same shape graphPoll.ts uses.',
-  },
-  {
-    file: `${FRONTEND}/lib/widgets/Storage.svelte`,
-    reason:
-      'widget refresh cadence. Plan phase 3 (widgets) moves it to store/effects/widgetPoll.ts, the same shape graphPoll.ts uses.',
-  },
-  {
     file: `${FRONTEND}/lib/widgets/QuickNotes.svelte`,
     reason:
       'debounce for the widget autosave and the "saved" hold. Local to one textarea, not a read of shared state.',
@@ -52,11 +42,6 @@ const EXCEPTIONS = [
   {
     file: `${FRONTEND}/lib/components/RenameModal.svelte`,
     reason: 'one-shot focus after the modal renders. DOM timing, no data.',
-  },
-  {
-    file: `${FRONTEND}/lib/components/SetupWizard.svelte`,
-    reason:
-      'first-run wait for Authentik to come up, before a session exists to attach to. Plan phase 4 folds it into the session machine.',
   },
   {
     file: `${FRONTEND}/lib/components/ClientAccessPanel.svelte`,
