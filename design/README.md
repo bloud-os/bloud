@@ -22,14 +22,15 @@ What it carries:
   a toggle.
 - A dense inline-prompt terminal and a raw, searchable log viewer.
 
-`screenshots/` holds one picture of every mock screen at every breakpoint. Each
-file name states the screen and the width, for example `home-390.png` is Home on
-a phone. Use them for a visual review without a browser.
+`screenshots/` holds one picture of every mock screen at every breakpoint, in
+light and dark theme. Each file name states the screen, the width, and the
+theme, for example `home-390-dark.png` is Home on a phone in dark theme. Use
+them for a visual review without a browser.
 
-`shot.mjs` captures one file at one size and optional hash:
+`shot.mjs` captures one file at one size, an optional hash, and a theme:
 
 ```bash
-node design/shot.mjs "$PWD/design/bloud-redesign.html" /tmp/home.png 1440 900 home
+node design/shot.mjs "$PWD/design/bloud-redesign.html" /tmp/home.png 1440 900 home dark
 ```
 
 To refresh the whole set:
@@ -41,8 +42,11 @@ for spec in "home:home" "catalog:catalog" "app-jellyfin:app/jellyfin" "chat:chat
   name=${spec%%:*}; hash=${spec#*:}
   for dims in "390:844" "768:1024" "1024:768" "1440:900"; do
     w=${dims%%:*}; h=${dims#*:}
-    node design/shot.mjs "$PWD/design/bloud-redesign.html" \
-      "design/screenshots/${name}-${w}.png" "$w" "$h" "$hash"
+    for theme in light dark; do
+      suffix=$([ "$theme" = dark ] && echo "-dark")
+      node design/shot.mjs "$PWD/design/bloud-redesign.html" \
+        "design/screenshots/${name}-${w}${suffix}.png" "$w" "$h" "$hash" "$theme"
+    done
   done
 done
 ```
