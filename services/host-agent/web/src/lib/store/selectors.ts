@@ -23,7 +23,11 @@ import type { AISettings } from '$lib/clients/settingsClient';
 import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import type { ExternalApp } from '$lib/clients/settingsClient';
 import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
-import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
+import type {
+	HealthResponse,
+	StorageStats,
+	systemStatusResponse as SystemStatus
+} from '$lib/clients/generated/types';
 import type { RootState } from './reducers';
 import { isGridApp } from './reducers/apps';
 import type { AppsState } from './reducers/apps';
@@ -354,12 +358,16 @@ export const externalAppsView = memo<ExternalAppsView, RootState>(
 	}
 );
 
-export function systemStatsView(state: RootState): ReadState<SystemStats> {
+export function systemStatsView(state: RootState): ReadState<SystemStatus> {
 	return state.system.status;
 }
 
 export function storageView(state: RootState): ReadState<StorageStats> {
 	return state.system.storage;
+}
+
+export function healthView(state: RootState): ReadState<HealthResponse> {
+	return state.system.health;
 }
 
 export function setupStatusView(state: RootState): ReadState<SetupStatus> {

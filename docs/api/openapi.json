@@ -1590,12 +1590,16 @@
           },
           "memory": {
             "type": "integer"
+          },
+          "uptime": {
+            "type": "integer"
           }
         },
         "required": [
           "cpu",
           "disk",
-          "memory"
+          "memory",
+          "uptime"
         ],
         "type": "object"
       },
@@ -2543,6 +2547,40 @@
         },
         "required": [
           "role"
+        ],
+        "type": "object"
+      },
+      "systemStatusResponse": {
+        "properties": {
+          "cpu": {
+            "type": "integer"
+          },
+          "disk": {
+            "type": "integer"
+          },
+          "lastCheck": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "memory": {
+            "type": "integer"
+          },
+          "recentActivity": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityEvent"
+            },
+            "type": "array"
+          },
+          "uptime": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cpu",
+          "disk",
+          "memory",
+          "recentActivity",
+          "uptime"
         ],
         "type": "object"
       },
@@ -6208,7 +6246,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Stats"
+                  "$ref": "#/components/schemas/systemStatusResponse"
                 }
               }
             },

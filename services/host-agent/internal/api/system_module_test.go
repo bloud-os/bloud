@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
@@ -320,6 +321,54 @@ func TestSystemHTTP_Status(t *testing.T) {
 	r.ServeHTTP(w, req)
 
 	assert.Equal(t, http.StatusOK, w.Code)
+}
+
+// The Home Server and Activity cards read the last convergence pass and the
+// activity ring from the same status response.
+func TestSystemHTTP_Status_ReportsServerOverview(t *testing.T) {
+	mod := newSystemModule(t, systemModuleOpts{})
+	last := time.Date(2026, 12, 24, 20, 15, 0, 0, time.UTC)
+	mod.orch.(*fakeSystemOrchestrator).status = orchestrator.OrchestratorStatus{
+		LastConverged: last,
+		RecentActivity: []orchestrator.ActivityEvent{
+			{Time: last, Event: "intent_enqueued", Detail: "InstallApp"},
+		},
+	}
+	r := chi.NewRouter()
+	NewSystemRouter(mod, r)
+
+	req := httptest.NewRequest(http.MethodGet, "/system/status", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+
+	var body struct {
+		CPU            int                          `json:"cpu"`
+		Uptime         uint64                       `json:"uptime"`
+		LastCheck      *time.Time                   `json:"lastCheck"`
+		RecentActivity []orchestrator.ActivityEvent `json:"recentActivity"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	require.NotNil(t, body.LastCheck)
+	assert.True(t, body.LastCheck.Equal(last))
+	require.Len(t, body.RecentActivity, 1)
+	assert.Equal(t, "InstallApp", body.RecentActivity[0].Detail)
+	assert.Contains(t, w.Body.String(), `"uptime"`)
+}
+
+// A pass that never finished omits lastCheck and keeps an empty activity list,
+// so the dashboard shows "Not yet" instead of a zero timestamp.
+func TestSystemHTTP_Status_WithoutPassOmitsLastCheck(t *testing.T) {
+	mod := newSystemModule(t, systemModuleOpts{})
+	r := chi.NewRouter()
+	NewSystemRouter(mod, r)
+
+	req := httptest.NewRequest(http.MethodGet, "/system/status", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	require.Equal(t, http.StatusOK, w.Code)
+	assert.NotContains(t, w.Body.String(), "lastCheck")
+	assert.Contains(t, w.Body.String(), `"recentActivity":[]`)
 }
 
 // ---- Storage tests ----

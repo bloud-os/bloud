@@ -445,6 +445,7 @@ export interface Stats {
 	cpu: number;
 	disk: number;
 	memory: number;
+	uptime: number;
 }
 
 export interface StatusResponse {
@@ -724,6 +725,15 @@ export interface setTimezoneRequest {
 
 export interface setUserRoleRequest {
 	role: Role;
+}
+
+export interface systemStatusResponse {
+	cpu: number;
+	disk: number;
+	lastCheck?: string;
+	memory: number;
+	recentActivity: ActivityEvent[];
+	uptime: number;
 }
 
 export interface timezoneResponse {

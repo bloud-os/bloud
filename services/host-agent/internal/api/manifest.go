@@ -139,7 +139,7 @@ func chatRoutes() []RouteSpec {
 
 func systemRoutes() []RouteSpec {
 	return []RouteSpec{
-		{Method: http.MethodGet, Path: "/api/system/status", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*system.Stats)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json"},
+		{Method: http.MethodGet, Path: "/api/system/status", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*systemStatusResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json"},
 		{Method: http.MethodGet, Path: "/api/system/storage", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*system.StorageStats)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json"},
 		{Method: http.MethodGet, Path: "/api/system/developer", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*developerGraph)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json"},
 		{Method: http.MethodGet, Path: "/api/system/diagnostics", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*system.DNSDiagnostic)(nil), ErrorStatuses: []int{http.StatusServiceUnavailable}, ContentType: "application/json"},

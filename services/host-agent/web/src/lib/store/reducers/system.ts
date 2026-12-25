@@ -7,7 +7,11 @@
  * resource each.
  */
 
-import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
+import type {
+	HealthResponse,
+	StorageStats,
+	systemStatusResponse as SystemStatus
+} from '$lib/clients/generated/types';
 import {
 	SYSTEM_LOADED,
 	SYSTEM_READ_FAILED,
@@ -24,38 +28,49 @@ import { idleRead, readFailed, readLoaded, readStarted } from './readState';
 import type { ReadState } from './readState';
 import { readPayload } from './readPayload';
 
-export type SystemKind = 'status' | 'storage';
+export type SystemKind = 'status' | 'storage' | 'health';
 
 export interface SystemState {
-	status: ReadState<SystemStats>;
+	status: ReadState<SystemStatus>;
 	storage: ReadState<StorageStats>;
+	health: ReadState<HealthResponse>;
 }
 
 export const initialSystem: SystemState = {
-	status: idleRead<SystemStats>(),
-	storage: idleRead<StorageStats>()
+	status: idleRead<SystemStatus>(),
+	storage: idleRead<StorageStats>(),
+	health: idleRead<HealthResponse>()
 };
+
+function readOf(state: SystemState, kind: SystemKind): ReadState<unknown> {
+	if (kind === 'status') return state.status;
+	if (kind === 'storage') return state.storage;
+	return state.health;
+}
+
+function withRead(state: SystemState, kind: SystemKind, next: ReadState<unknown>): SystemState {
+	if (kind === 'status') return { ...state, status: next as ReadState<SystemStatus> };
+	if (kind === 'storage') return { ...state, storage: next as ReadState<StorageStats> };
+	return { ...state, health: next as ReadState<HealthResponse> };
+}
 
 export function system(state = initialSystem, action: Action): SystemState {
 	switch (action.type) {
 		case SYSTEM_READ_STARTED: {
 			const { kind } = readPayload<SystemReadStartedPayload>(action);
-			if (kind === 'status') return { ...state, status: readStarted(state.status) };
-			return { ...state, storage: readStarted(state.storage) };
+			return withRead(state, kind, readStarted(readOf(state, kind)));
 		}
 		case SYSTEM_LOADED: {
 			const payload = readPayload<SystemLoadedPayload>(action);
-			if (payload.kind === 'status') {
-				return { ...state, status: readLoaded(payload.value as SystemStats, payload.at) };
-			}
-			return { ...state, storage: readLoaded(payload.value as StorageStats, payload.at) };
+			return withRead(
+				state,
+				payload.kind,
+				readLoaded(payload.value as SystemStatus | StorageStats | HealthResponse, payload.at)
+			);
 		}
 		case SYSTEM_READ_FAILED: {
 			const { kind, error } = readPayload<SystemReadFailedPayload>(action);
-			if (kind === 'status') {
-				return { ...state, status: readFailed(state.status, error) };
-			}
-			return { ...state, storage: readFailed(state.storage, error) };
+			return withRead(state, kind, readFailed(readOf(state, kind), error));
 		}
 		case SYSTEM_RESET:
 			return initialSystem;

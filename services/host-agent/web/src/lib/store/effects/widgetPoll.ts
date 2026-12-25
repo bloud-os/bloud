@@ -7,7 +7,7 @@
  * has one shared loop while at least one widget of that kind is mounted.
  */
 
-import { getSystemStatus, getSystemStorage } from '$lib/clients/generated/client';
+import { getHealth, getSystemStatus, getSystemStorage } from '$lib/clients/generated/client';
 import { messageOf } from '$lib/utils/error';
 import { systemLoaded, systemReadFailed, systemReadStarted } from '../actions';
 import { dispatch } from '../kernel';
@@ -15,8 +15,21 @@ import type { SystemKind } from '../reducers/system';
 
 export const WIDGET_POLL_MS: Record<SystemKind, number> = {
 	status: 10_000,
-	storage: 30_000
+	storage: 30_000,
+	health: 10_000
 };
+
+const READ_FALLBACK: Record<SystemKind, string> = {
+	status: 'Host metrics unavailable',
+	storage: 'Storage metrics unavailable',
+	health: 'Server health unavailable'
+};
+
+function readKind(kind: SystemKind) {
+	if (kind === 'status') return getSystemStatus();
+	if (kind === 'storage') return getSystemStorage();
+	return getHealth();
+}
 
 interface Poller {
 	subscribers: number;
@@ -60,12 +73,9 @@ function createPoller(kind: SystemKind): Poller {
 		inflight = true;
 		dispatch(systemReadStarted({ kind }));
 		try {
-			const value = kind === 'status' ? await getSystemStatus() : await getSystemStorage();
-			dispatch(systemLoaded({ kind, value, at: Date.now() }));
+			dispatch(systemLoaded({ kind, value: await readKind(kind), at: Date.now() }));
 		} catch (err) {
-			const fallback =
-				kind === 'status' ? 'Host metrics unavailable' : 'Storage metrics unavailable';
-			dispatch(systemReadFailed({ kind, error: messageOf(err, fallback) }));
+			dispatch(systemReadFailed({ kind, error: messageOf(err, READ_FALLBACK[kind]) }));
 		} finally {
 			inflight = false;
 		}
