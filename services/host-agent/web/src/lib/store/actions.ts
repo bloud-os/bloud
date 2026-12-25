@@ -29,6 +29,7 @@ import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/ty
 import type { ExternalApp } from '$lib/clients/settingsClient';
 import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
 import type {
+	appLogLine,
 	HealthResponse,
 	StorageStats,
 	systemStatusResponse as SystemStatus
@@ -187,6 +188,21 @@ export interface SetupReadFailedPayload {
 	error: string;
 }
 
+export interface LogsReadStartedPayload {
+	app: string;
+}
+
+export interface LogsLoadedPayload {
+	app: string;
+	lines: appLogLine[];
+	at: number;
+}
+
+export interface LogsReadFailedPayload {
+	app: string;
+	error: string;
+}
+
 /**
  * Every action type the store accepts, derived from the module that defines
  * them. Nothing to keep in sync, because there is only one list.
@@ -304,3 +320,11 @@ export const setupReadFailed = (payload: SetupReadFailedPayload) =>
 	action(actionTypes.SETUP_READ_FAILED, payload);
 export const setupInvalidated = () => action(actionTypes.SETUP_INVALIDATED, null);
 export const setupReset = () => action(actionTypes.SETUP_RESET, null);
+
+export const logsReadStarted = (payload: LogsReadStartedPayload) =>
+	action(actionTypes.LOGS_READ_STARTED, payload);
+export const logsLoaded = (payload: LogsLoadedPayload) =>
+	action(actionTypes.LOGS_LOADED, payload);
+export const logsReadFailed = (payload: LogsReadFailedPayload) =>
+	action(actionTypes.LOGS_READ_FAILED, payload);
+export const logsReset = () => action(actionTypes.LOGS_RESET, null);

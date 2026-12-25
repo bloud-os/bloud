@@ -67,3 +67,7 @@ export const SETUP_LOADED = 'setup/loaded';
 export const SETUP_READ_FAILED = 'setup/readFailed';
 export const SETUP_INVALIDATED = 'setup/invalidated';
 export const SETUP_RESET = 'setup/reset';
+export const LOGS_READ_STARTED = 'logs/readStarted';
+export const LOGS_LOADED = 'logs/loaded';
+export const LOGS_READ_FAILED = 'logs/readFailed';
+export const LOGS_RESET = 'logs/reset';

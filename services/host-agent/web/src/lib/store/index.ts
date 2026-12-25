@@ -33,6 +33,7 @@ export {
 	installedApp,
 	isAdmin,
 	isLaunchable,
+	logsView,
 	opensProgressInsteadOfLaunching,
 	publicUrlView,
 	timezoneView,
@@ -48,6 +49,7 @@ export {
 	useExternalApps,
 	useSetupWizard,
 	useGridActions,
+	useLogs,
 	usePublicUrl,
 	useTimezone,
 	useUsers
@@ -63,6 +65,7 @@ export type {
 	SetupWizardHandle,
 	LauncherInput,
 	ProviderInput,
+	LogsHandle,
 	TimezoneSetting,
 	UsersList
 } from './hooks';

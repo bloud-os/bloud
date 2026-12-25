@@ -15,6 +15,7 @@ import {
 	commandsAbandoned,
 	externalReset,
 	homeSnapshot,
+	logsReset,
 	settingsLoaded,
 	setupReset,
 	systemReset,
@@ -130,6 +131,7 @@ export function resetStore(): void {
 	dispatch(commandsAbandoned());
 	dispatch(catalogReset());
 	dispatch(externalReset());
+	dispatch(logsReset());
 	dispatch(systemReset());
 	dispatch(setupReset());
 	dispatch(homeSnapshot({ apps: [], widgets: [] }));
