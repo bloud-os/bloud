@@ -144,8 +144,8 @@ func (m *Manager) Load() error {
 		return fmt.Errorf("parsing secrets file: %w", err)
 	}
 	if secrets.Version > secretsVersion {
-		return fmt.Errorf("secrets file version %d is newer than supported version %d",
-			secrets.Version, secretsVersion)
+		return fmt.Errorf("secrets file %s has version %d, newer than supported version %d",
+			m.path, secrets.Version, secretsVersion)
 	}
 	if secrets.Version == 0 {
 		secrets.Version = secretsVersion

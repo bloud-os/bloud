@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -505,8 +506,14 @@ func TestManager_RefusesNewerVersion(t *testing.T) {
 	}
 
 	m := NewManager(secretsPath)
-	if err := m.Load(); err == nil {
+	err := m.Load()
+	if err == nil {
 		t.Fatal("expected an error loading a secrets file from a newer version")
+	}
+	for _, want := range []string{"2", "1", secretsPath} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("error %q does not contain %q", err, want)
+		}
 	}
 	data, err := os.ReadFile(secretsPath)
 	if err != nil {
