@@ -164,7 +164,6 @@
 		width: 100%;
 		height: 100%;
 		border-radius: 15px;
-		background: transparent;
 	}
 
 	.ticon :global(.app-icon.size-lg img) {

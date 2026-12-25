@@ -281,6 +281,13 @@
 	place-items: center;
 }
 
+/* Black third-party icons need a light plate in the dark theme; letter chips
+   keep their dark well so the light letter stays readable. */
+:root[data-theme='dark'] .app-sheet-body .int-ic:has(img) {
+	background: var(--color-icon-tile);
+	border-color: transparent;
+}
+
 .app-sheet-body .int-ic .app-icon {
 	width: 100%;
 	height: 100%;

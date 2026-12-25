@@ -154,6 +154,12 @@
 		place-items: center;
 	}
 
+	/* A third-party icon can be solid black; the dark theme puts it on a light
+	   plate so it stays visible, while letter tiles keep their dark well. */
+	:global(:root[data-theme='dark']) .icon-tile:not(.letter) {
+		background: var(--color-icon-tile);
+	}
+
 	.icon-tile img {
 		width: 100%;
 		height: 100%;
