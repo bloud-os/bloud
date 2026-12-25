@@ -60,6 +60,8 @@ func (l *Loader) LoadAll() (map[string]*App, error) {
 		return nil, err
 	}
 
+	resolveIntegrationRelations(apps)
+
 	return apps, nil
 }
 

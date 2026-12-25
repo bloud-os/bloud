@@ -14,9 +14,11 @@ import { get } from '$lib/clients/httpClient';
  * hold. It is folded onto each app here so every consumer of a CatalogApp sees
  * the same answer the install endpoint will give.
  */
-export async function fetchCatalog(): Promise<CatalogApp[]> {
+export async function fetchCatalog(): Promise<
+	(CatalogApp & { usedBy: string[]; worksWith: string[] })[]
+> {
 	const data = await get<{
-		apps: CatalogApp[];
+		apps: (CatalogApp & { usedBy: string[]; worksWith: string[] })[];
 		installBlockers?: Record<string, string[]>;
 	}>('/api/apps');
 	const blockers = data?.installBlockers ?? {};
@@ -24,13 +26,25 @@ export async function fetchCatalog(): Promise<CatalogApp[]> {
 		.filter((app) => !app.isSystem)
 		.map((app) => {
 			const reasons = blockers[app.catalogId];
-			return reasons && reasons.length > 0 ? { ...app, installBlockers: reasons } : app;
+			const withRelations = {
+				...app,
+				usedBy: app.usedBy ?? [],
+				worksWith: app.worksWith ?? []
+			};
+			return reasons && reasons.length > 0
+				? { ...withRelations, installBlockers: reasons }
+				: withRelations;
 		});
 }
 
 /**
  * Fetch metadata for a specific app
  */
-export async function fetchAppMetadata(appName: string): Promise<CatalogApp> {
-	return get<CatalogApp>(`/api/apps/${appName}/metadata`);
+export async function fetchAppMetadata(
+	appName: string
+): Promise<CatalogApp & { usedBy: string[]; worksWith: string[] }> {
+	const app = await get<CatalogApp & { usedBy?: string[]; worksWith?: string[] }>(
+		`/api/apps/${appName}/metadata`
+	);
+	return { ...app, usedBy: app.usedBy ?? [], worksWith: app.worksWith ?? [] };
 }
