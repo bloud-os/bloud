@@ -110,13 +110,16 @@ node harness/bin/browser.mjs review immich          # url, title, text, problems
 node harness/bin/browser.mjs verify jellyfin        # exit nonzero on problems
 node harness/bin/browser.mjs review https://x --anon
 node harness/bin/browser.mjs shot settings --scheme dark   # the dark palette
+node harness/bin/browser.mjs shot logs --look next         # the next look
 node harness/bin/browser.mjs run signin-theme             # both schemes, measured
 node harness/bin/browser.mjs apps                   # what is installed, and its state
 node harness/bin/browser.mjs status                 # health, setup, address, clock
 node harness/bin/browser.mjs api GET /api/system/diagnostics
 node harness/bin/browser.mjs run app-health jellyfin  # a targeted check
 node harness/bin/browser.mjs run ux-review            # every screen, photographed
+node harness/bin/browser.mjs run next-look            # the next-look journeys
 node harness/bin/browser.mjs run screenshots --out screenshots  # every breakpoint
+node harness/bin/browser.mjs run screenshots --look both --out screenshots  # both looks
 node harness/bin/browser.mjs checks                 # list the built-in checks
 ```
 
@@ -138,9 +141,14 @@ WebSocket upgrades. It does not fail on a request that is still pending,
 because a healthy app can hold a WebSocket open forever.
 
 The target is `bloud` for the dashboard, one of Bloud's own screens (`dashboard`,
-`catalog`, `settings`, `settings-users`, `settings-ai`, `developer`), an app id such as `jellyfin` for that app's
-origin, or any `http(s)` URL. `--anon` skips the sign-in, and `--mobile` drives a
-390px viewport, which is the width the dashboard layouts break at.
+`catalog`, `chat`, `settings`, `settings-general`, `settings-users`, `settings-ai`,
+`developer`, `advanced`, `logs`, `terminal`), an app id such as `jellyfin` for that
+app's origin, or any `http(s)` URL. `--anon` skips the sign-in, and `--mobile`
+drives a 390px viewport, which is the width the dashboard layouts break at.
+
+`--look classic|next|both` asks for a look on a Bloud screen. The flag is added
+to the route as `?ui=classic` or `?ui=next`, so it wins over the stored choice.
+`both` applies to the `screenshots` sweep only.
 
 `--scheme light|dark` reports that color scheme to the page, which is the only way
 to see a second theme without changing your own system settings. A page can resolve
@@ -262,6 +270,7 @@ worked example of the shape above.
 | `api-smoke` | Does the API answer, and does it agree with itself? |
 | `app-health <app>` | One app: orchestrator state, its own address, a signed-in page, an anonymous one. |
 | `dashboard` | Does the dashboard render the grid, the catalog, and the gate? |
+| `next-look` | The next look: its routes, the look toggle, install and remove, the terminal, and logs. |
 | `settings-roundtrip` | Does a setting saved through the API reach the page and come back? |
 | `signin-theme` | Does the sign-in page paint a different, readable palette in each color scheme? |
 | `ux-review` | Every Bloud screen, photographed, with what each one recorded. |
@@ -303,9 +312,15 @@ screen and the width instead of the time:
 ```bash
 npm run screenshots                       # the committed set in screenshots/
 node harness/bin/browser.mjs run screenshots --out /tmp/shots
+node harness/bin/browser.mjs run screenshots --look next --out /tmp/shots
+node harness/bin/browser.mjs run screenshots --look both --out /tmp/shots
 node harness/bin/browser.mjs run screenshots settings --out /tmp/shots
 BLOUD_SHOT_WIDTHS=390,1440 npm run screenshots
 ```
+
+`--look` picks the set: `classic` (the default), `next`, or `both`. The next
+look writes its files with a `next-` prefix, so both looks can share one
+directory. `signin` is one screen for both looks because Authentik serves it.
 
 A stable name is what makes the set reusable. A timestamped capture leaves two
 pictures of one screen after two runs, and nothing compares them. With one name
@@ -374,6 +389,7 @@ The e2e suite does not need this install. It links the library from its own
 | `BLOUD_E2E_PASSWORD` | `password` | The sign-in password. |
 | `BLOUD_SHOT_WIDTHS` | `390,768,1024,1440` | The widths the `screenshots` check captures. |
 | `BLOUD_HARNESS_COLOR_SCHEME` | unset | The color scheme to report; `--scheme` sets it. |
+| `BLOUD_HARNESS_LOOK` | unset | The look to request on a Bloud route; `--look` sets it. |
 
 The sign-in credentials must match a user on the target instance. The defaults
 work only if that instance has a user with those exact credentials. `./bloud e2e`

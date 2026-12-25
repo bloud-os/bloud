@@ -14,6 +14,7 @@ const VALUE_OPTIONS = {
   '--timeout': 'timeoutMs',
   '--out': 'out',
   '--scheme': 'scheme',
+  '--look': 'look',
   '--expect-text': 'expectText',
   '--expect-title': 'expectTitle',
   '--expect-url': 'expectUrl',
@@ -23,6 +24,9 @@ const FLAG_OPTIONS = { '--anon': 'anon', '--full': 'full', '--json': 'json', '--
 
 /** The color schemes `--scheme` accepts. */
 const COLOR_SCHEMES = ['light', 'dark'];
+
+/** The looks `--look` accepts. `both` is for the screenshot sweep. */
+const LOOKS = ['classic', 'next', 'both'];
 
 export const USAGE = `Bloud browser harness
 
@@ -34,14 +38,15 @@ Look at a page
   verify [target]             the same review, and exit nonzero on a problem
 
   A target is 'bloud' (the dashboard, the default), one of Bloud's own screens
-  ('dashboard', 'catalog', 'settings', 'settings-users', 'settings-ai',
-  'developer'), an app id such as
-  jellyfin, or any http(s) url.
+  ('dashboard', 'catalog', 'chat', 'settings', 'settings-general',
+  'settings-users', 'settings-ai', 'developer', 'advanced', 'logs',
+  'terminal'), an app id such as jellyfin, or any http(s) url.
 
     --anon                    do not sign in first
     --full                    full-page screenshot (shot)
     --json                    print the review as JSON
     --mobile                  drive a 390px phone viewport
+    --look <classic|next|both> request that look (both: screenshots only)
     --scheme <light|dark>     report that color scheme to the page
     --settle <ms>             wait this long after navigation (default 1500)
     --timeout <ms>            stop the run after this long (default 5m)
@@ -118,7 +123,7 @@ function needsValue(option, value, name) {
  * @property {string} [script] The check name or path, for `run`.
  * @property {{method: string, path: string, body?: string}} [api] The call, for `api`.
  * @property {string[]} [args] Positional arguments after the target.
- * @property {{anon: boolean, full: boolean, json: boolean, mobile: boolean, scheme?: string, settleMs?: number, timeoutMs?: number, out?: string}} [options]
+ * @property {{anon: boolean, full: boolean, json: boolean, mobile: boolean, scheme?: string, look?: string, settleMs?: number, timeoutMs?: number, out?: string}} [options]
  * @property {{kind: string, pattern: string}[]} [expects] The `--expect-*` list.
  * @property {boolean} [help] Print the usage.
  * @property {string} [error] Why the command line was refused.
@@ -174,6 +179,13 @@ export function parseArgv(argv) {
           return { error: `${arg} needs one of: ${COLOR_SCHEMES.join(', ')}` };
         }
         options.scheme = raw;
+        continue;
+      }
+      if (key === 'look') {
+        if (!LOOKS.includes(raw)) {
+          return { error: `${arg} needs one of: ${LOOKS.join(', ')}` };
+        }
+        options.look = raw;
         continue;
       }
       const parsed = toRegExp(raw);
