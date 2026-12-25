@@ -147,7 +147,16 @@ describe('screenUiMode', () => {
 	});
 
 	it('lets the current screens opt into the next shell', () => {
-		for (const key of ['home', 'catalog', 'chat', 'settings', 'developer']) {
+		for (const key of [
+			'home',
+			'catalog',
+			'chat',
+			'settings',
+			'developer',
+			'advanced',
+			'terminal',
+			'logs'
+		]) {
 			expect(screenUiMode(key, 'next')).toBe('next');
 		}
 	});

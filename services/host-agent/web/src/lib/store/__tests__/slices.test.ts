@@ -20,13 +20,15 @@ import { initialExternal, external } from '../reducers/external';
 import { initialSystem, system } from '../reducers/system';
 import { initialSetup, setup } from '../reducers/setup';
 import { FakeServer, resetStore, toastMessages } from './harness';
-import type { CatalogApp } from '$lib/types';
+import type { CatalogAppWithRelations } from '$lib/types';
 
-const app: CatalogApp = {
+const app: CatalogAppWithRelations = {
 	catalogId: 'jellyfin',
 	displayName: 'Jellyfin',
 	description: 'Media',
-	category: 'media'
+	category: 'media',
+	usedBy: [],
+	worksWith: []
 };
 
 beforeEach(() => {
@@ -153,11 +155,20 @@ describe('the system slice', () => {
 	it('records status and storage resources independently', () => {
 		let state = system(initialSystem, systemLoaded({
 			kind: 'status',
-			value: { cpu: 10, memory: 20, disk: 30 },
+			value: { cpu: 10, memory: 20, disk: 30, uptime: 60, recentActivity: [] },
 			at: 1
 		}));
 		expect(state.status.phase).toBe('ready');
 		expect(state.storage.phase).toBe('idle');
+		expect(state.health.phase).toBe('idle');
+
+		state = system(state, systemLoaded({
+			kind: 'health',
+			value: { status: 'ok' },
+			at: 2
+		}));
+		expect(state.health.phase).toBe('ready');
+		expect(state.health.value?.status).toBe('ok');
 
 		state = system(state, systemReadFailed({ kind: 'status', error: 'down' }));
 		expect(state.status.phase).toBe('stale');

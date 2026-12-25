@@ -71,6 +71,14 @@
 	--color-info: #0C4A6E;
 	--color-info-bg: #F0F9FF;
 
+	/* Terminal surfaces stay dark in both themes. */
+	--color-terminal-bg: #1E1A17;
+	--color-terminal-bar: #28221E;
+	--color-terminal-border: #3A322C;
+	--color-terminal-text: #F4EFE7;
+	--color-terminal-muted: #B8AFA4;
+	--color-terminal-accent: #F0A868;
+
 	/* Typography */
 	--font-serif: 'Newsreader', Georgia, 'Times New Roman', serif;
 	--font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
@@ -198,6 +206,13 @@
 	--color-warning-bg: #2A2110;
 	--color-info: #7DD3FC;
 	--color-info-bg: #10263A;
+
+	--color-terminal-bg: #12100E;
+	--color-terminal-bar: #1C1815;
+	--color-terminal-border: #332C26;
+	--color-terminal-text: #F2EDE5;
+	--color-terminal-muted: #A69E94;
+	--color-terminal-accent: #F0A868;
 
 	--shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
 	--shadow-md: 0 4px 12px rgba(0, 0, 0, 0.4);

@@ -39,3 +39,5 @@ export type { SetupWizardHandle } from './setup.svelte';
 export { useClientAccess } from './clientAccess.svelte';
 export type { ClientAccess } from './clientAccess.svelte';
 export { useDashboard } from './dashboard.svelte';
+export { useLogs } from './logs.svelte';
+export type { LogsHandle } from './logs.svelte';

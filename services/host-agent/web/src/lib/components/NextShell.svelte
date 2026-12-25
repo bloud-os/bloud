@@ -5,7 +5,10 @@
 	import { page } from '$app/state';
 	import type { RouteId } from '$app/types';
 	import Icon from './Icon.svelte';
+	import NextAppSheet from '$lib/next/NextAppSheet.svelte';
+	import { appSheet } from '$lib/next/appSheet.svelte';
 	import Toasts from './Toasts.svelte';
+	import NextSearch from '$lib/next/NextSearch.svelte';
 	import { isAdmin, select } from '$lib/store';
 	import { theme } from '$lib/theme.svelte';
 	import { themeLabel } from '$lib/theme';
@@ -44,15 +47,23 @@
 
 	const navItems = $derived(admin.current ? allNavItems : allNavItems.filter((item) => !item.adminOnly));
 
+	// Advanced, Terminal, and Logs sit under Settings in the reference navigation.
+	const SETTINGS_SECTION = new Set(['/advanced', '/terminal', '/logs']);
+
 	function isActive(href: RouteId): boolean {
 		if (href === '/settings') {
-			return currentPath === '/settings' || currentPath.startsWith('/settings/');
+			return (
+				currentPath === '/settings' ||
+				currentPath.startsWith('/settings/') ||
+				SETTINGS_SECTION.has(currentPath)
+			);
 		}
 		return currentPath === href;
 	}
 
 	const initial = $derived(user.current?.username?.trim().charAt(0).toUpperCase() || '?');
 	const themeTarget = $derived(theme.resolved === 'dark' ? 'light' : 'dark');
+	const themeIcon = $derived(theme.resolved === 'dark' ? 'moon' : 'sun');
 	const themeAria = $derived(themeLabel(themeTarget));
 
 	let menuOpen = $state(false);
@@ -84,8 +95,11 @@
 	});
 
 	$effect(() => {
-		// A route change closes the menu, the same way the classic drawer closes.
-		if (currentPath) menuOpen = false;
+		// A route change closes the menu and the app sheet, the same way the classic drawer closes.
+		if (currentPath) {
+			menuOpen = false;
+			appSheet.close();
+		}
 	});
 </script>
 
@@ -112,15 +126,7 @@
 		</nav>
 
 		<div class="top-actions">
-			<div class="search" role="search">
-				<Icon name="search" size={17} />
-				<input
-					type="search"
-					placeholder="Search apps or ask Bloud…"
-					aria-label="Search apps or ask Bloud"
-					autocomplete="off"
-				/>
-			</div>
+			<NextSearch />
 
 			<button
 				type="button"
@@ -129,7 +135,7 @@
 				aria-label={themeAria}
 				onclick={() => theme.toggle()}
 			>
-				<Icon name={themeTarget === 'dark' ? 'moon' : 'sun'} size={18} />
+				<Icon name={themeIcon} size={18} />
 			</button>
 
 			<div class="usermenu-wrap">
@@ -161,11 +167,19 @@
 							</a>
 							<a
 								class="um-item"
-								href={resolve('/developer')}
+								href={resolve('/advanced')}
 								role="menuitem"
 								onclick={() => (menuOpen = false)}
 							>
 								<Icon name="terminal" size={16} />Advanced
+							</a>
+							<a
+								class="um-item"
+								href={resolve('/logs')}
+								role="menuitem"
+								onclick={() => (menuOpen = false)}
+							>
+								<Icon name="logs" size={16} />Logs
 							</a>
 						{/if}
 						<button
@@ -210,4 +224,5 @@
 	</nav>
 
 	<Toasts />
+	<NextAppSheet />
 </div>

@@ -35,6 +35,7 @@ import {
 	updateExternalApp
 } from './external';
 import { fetchCatalog, fetchInstallPlan, fetchRemovePlan } from './catalog';
+import { fetchAppLogs } from './logs';
 import { createFirstUser } from './setup';
 import {
 	fetchClientCredentials,
@@ -53,6 +54,9 @@ export const commands = {
 	fetchCatalog,
 	fetchInstallPlan,
 	fetchRemovePlan,
+
+	// Logs
+	fetchAppLogs,
 
 	// Setup
 	createFirstUser,

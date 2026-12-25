@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/shirou/gopsutil/v3/host"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -62,4 +63,17 @@ func TestImageStoreDir_PrefersTheRootlessStore(t *testing.T) {
 	require.NoError(t, os.MkdirAll(rootless, 0o755))
 	t.Setenv("HOME", home)
 	assert.Equal(t, rootless, ImageStoreDir())
+}
+
+func TestGetStats_UptimeReadsHostUptime(t *testing.T) {
+	want, err := host.Uptime()
+	if err != nil {
+		t.Skipf("host uptime unavailable: %v", err)
+	}
+	stats, err := GetStats()
+	require.NoError(t, err)
+	assert.NotZero(t, stats.Uptime)
+	// The two reads can straddle a second boundary, so allow one second of drift.
+	assert.GreaterOrEqual(t, stats.Uptime+1, want)
+	assert.GreaterOrEqual(t, want+1, stats.Uptime)
 }

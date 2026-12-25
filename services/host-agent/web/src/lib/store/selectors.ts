@@ -18,12 +18,17 @@
  * confirmed values only.
  */
 
-import { AppStatus, type App, type CatalogApp } from '$lib/types';
+import { AppStatus, type App, type CatalogAppWithRelations } from '$lib/types';
 import type { AISettings } from '$lib/clients/settingsClient';
 import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import type { ExternalApp } from '$lib/clients/settingsClient';
 import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
-import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
+import type {
+	appLogLine,
+	HealthResponse,
+	StorageStats,
+	systemStatusResponse as SystemStatus
+} from '$lib/clients/generated/types';
 import type { RootState } from './reducers';
 import { isGridApp } from './reducers/apps';
 import type { AppsState } from './reducers/apps';
@@ -279,6 +284,12 @@ export const graphView = memo<GraphView, RootState>(
 	})
 );
 
+/** The per-app log reads, keyed by catalog id. */
+export const logsView = memo<Record<string, ReadState<appLogLine[]>>, RootState>(
+	(state) => [state.logs],
+	(state) => state.logs.byApp
+);
+
 /** The admin gate, as state rather than as an `onMount` redirect. */
 export function isAdmin(state: RootState): boolean {
 	return state.session.user?.role === 'admin';
@@ -287,8 +298,8 @@ export function isAdmin(state: RootState): boolean {
 /** The catalog in display order, with its request phase. */
 export interface CatalogView {
 	phase: Phase;
-	apps: CatalogApp[];
-	byId: Record<string, CatalogApp>;
+	apps: CatalogAppWithRelations[];
+	byId: Record<string, CatalogAppWithRelations>;
 	order: string[];
 	fetchedAt: number;
 	plans: Record<string, CatalogPlan>;
@@ -302,7 +313,7 @@ export const catalogView = memo<CatalogView, RootState>(
 		const catalog = state.catalog;
 		return {
 			phase: catalog.phase,
-			apps: catalog.order.map((id) => catalog.byId[id]).filter((app): app is CatalogApp => !!app),
+			apps: catalog.order.map((id) => catalog.byId[id]).filter((app): app is CatalogAppWithRelations => !!app),
 			byId: catalog.byId,
 			order: catalog.order,
 			fetchedAt: catalog.fetchedAt,
@@ -354,12 +365,16 @@ export const externalAppsView = memo<ExternalAppsView, RootState>(
 	}
 );
 
-export function systemStatsView(state: RootState): ReadState<SystemStats> {
+export function systemStatsView(state: RootState): ReadState<SystemStatus> {
 	return state.system.status;
 }
 
 export function storageView(state: RootState): ReadState<StorageStats> {
 	return state.system.storage;
+}
+
+export function healthView(state: RootState): ReadState<HealthResponse> {
+	return state.system.health;
 }
 
 export function setupStatusView(state: RootState): ReadState<SetupStatus> {

@@ -445,6 +445,7 @@ export interface Stats {
 	cpu: number;
 	disk: number;
 	memory: number;
+	uptime: number;
 }
 
 export interface StatusResponse {
@@ -729,7 +730,9 @@ export interface setUserRoleRequest {
 export interface systemStatusResponse {
 	cpu: number;
 	disk: number;
+	lastCheck?: string;
 	memory: number;
+	recentActivity: ActivityEvent[];
 	uptime: number;
 }
 

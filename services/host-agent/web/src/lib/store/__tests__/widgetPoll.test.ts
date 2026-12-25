@@ -65,7 +65,10 @@ beforeEach(() => {
 			if (url.endsWith('/storage')) {
 				return jsonResponse({ used: 1, total: 2, free: 1, percentage: 50, path: '/' });
 			}
-			return jsonResponse({ cpu: 10, memory: 20, disk: 30 });
+			if (url.endsWith('/health')) {
+				return jsonResponse({ status: 'ok' });
+			}
+			return jsonResponse({ cpu: 10, memory: 20, disk: 30, uptime: 60, recentActivity: [] });
 		})
 	);
 });
@@ -134,6 +137,20 @@ describe('widget poll', () => {
 		expect(isWidgetPolling('status')).toBe(false);
 		await vi.advanceTimersByTimeAsync(WIDGET_POLL_MS.status * 3);
 		expect(fetched).toBe(1);
+	});
+
+	it('reads server health and records an unavailable answer as stale', async () => {
+		const stop = startWidgetPoll('health');
+		expect(fetched).toBe(1);
+		await vi.advanceTimersByTimeAsync(0);
+		expect(getState().system.health.phase).toBe('ready');
+		expect(getState().system.health.value?.status).toBe('ok');
+
+		mode = 'fail';
+		await vi.advanceTimersByTimeAsync(WIDGET_POLL_MS.health);
+		expect(getState().system.health.phase).toBe('stale');
+		expect(getState().system.health.error).toBe('metrics down');
+		stop();
 	});
 
 	it('records a failed read and keeps the previous phase semantics', async () => {

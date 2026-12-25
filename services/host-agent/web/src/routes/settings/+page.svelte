@@ -1,20 +1,29 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 	import AddressSettingsSection from '$lib/components/AddressSettingsSection.svelte';
+	import SettingsLanding from '$lib/components/SettingsLanding.svelte';
 	import TimezoneSettingsSection from '$lib/components/TimezoneSettingsSection.svelte';
+	import { screenUiMode } from '$lib/uiMode';
+	import { uiMode } from '$lib/uiMode.svelte';
+
+	const next = $derived(screenUiMode('settings', uiMode.current) === 'next');
 </script>
 
 <svelte:head>
 	<title>Settings · Bloud</title>
 </svelte:head>
 
-<!-- The two settings that describe the machine rather than what runs on it, and
-     the two that restart every container when they change. They pair because a
-     person who edits one is about to meet the same consequence in the other. -->
-<div class="general-grid">
-	<AddressSettingsSection />
-	<TimezoneSettingsSection />
-</div>
+{#if next}
+	<SettingsLanding />
+{:else}
+	<!-- The two settings that describe the machine rather than what runs on it, and
+	     the two that restart every container when they change. They pair because a
+	     person who edits one is about to meet the same consequence in the other. -->
+	<div class="general-grid">
+		<AddressSettingsSection />
+		<TimezoneSettingsSection />
+	</div>
+{/if}
 
 <style>
 	/* Two columns once the window is wide enough for both forms side by side.

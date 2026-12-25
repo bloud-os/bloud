@@ -7,7 +7,7 @@
  * catalog entry they describe.
  */
 
-import type { CatalogApp, InstallPlan, RemovePlan } from '$lib/types';
+import type { CatalogAppWithRelations, InstallPlan, RemovePlan } from '$lib/types';
 import {
 	CATALOG_LOADED,
 	CATALOG_PLAN_LOADED,
@@ -33,7 +33,7 @@ export type CatalogPlanKind = 'install' | 'remove';
 
 export interface CatalogState {
 	phase: Phase;
-	byId: Record<string, CatalogApp>;
+	byId: Record<string, CatalogAppWithRelations>;
 	order: string[];
 	fetchedAt: number;
 	plans: Record<string, CatalogPlan>;
@@ -72,8 +72,8 @@ export function catalog(state = initialCatalog, action: Action): CatalogState {
 	}
 }
 
-function fromCatalog(state: CatalogState, apps: CatalogApp[], at: number): CatalogState {
-	const byId: Record<string, CatalogApp> = {};
+function fromCatalog(state: CatalogState, apps: CatalogAppWithRelations[], at: number): CatalogState {
+	const byId: Record<string, CatalogAppWithRelations> = {};
 	const order: string[] = [];
 	for (const app of apps) {
 		byId[app.catalogId] = app;

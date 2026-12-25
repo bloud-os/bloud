@@ -10,7 +10,7 @@
 
 import type {
 	App,
-	CatalogApp,
+	CatalogAppWithRelations,
 	GridElement,
 	GridElementRef,
 	HomeData,
@@ -28,7 +28,12 @@ import type { OptimisticPatch } from './overlay';
 import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/types';
 import type { ExternalApp } from '$lib/clients/settingsClient';
 import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
-import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
+import type {
+	appLogLine,
+	HealthResponse,
+	StorageStats,
+	systemStatusResponse as SystemStatus
+} from '$lib/clients/generated/types';
 import type { CatalogPlanKind } from './reducers/catalog';
 import type { SystemKind } from './reducers/system';
 
@@ -136,7 +141,7 @@ export interface GraphFailedPayload {
 }
 
 export interface CatalogLoadedPayload {
-	apps: CatalogApp[];
+	apps: CatalogAppWithRelations[];
 	at: number;
 }
 
@@ -165,7 +170,7 @@ export interface SystemReadStartedPayload {
 
 export interface SystemLoadedPayload {
 	kind: SystemKind;
-	value: SystemStats | StorageStats;
+	value: SystemStatus | StorageStats | HealthResponse;
 	at: number;
 }
 
@@ -180,6 +185,21 @@ export interface SetupLoadedPayload {
 }
 
 export interface SetupReadFailedPayload {
+	error: string;
+}
+
+export interface LogsReadStartedPayload {
+	app: string;
+}
+
+export interface LogsLoadedPayload {
+	app: string;
+	lines: appLogLine[];
+	at: number;
+}
+
+export interface LogsReadFailedPayload {
+	app: string;
 	error: string;
 }
 
@@ -300,3 +320,11 @@ export const setupReadFailed = (payload: SetupReadFailedPayload) =>
 	action(actionTypes.SETUP_READ_FAILED, payload);
 export const setupInvalidated = () => action(actionTypes.SETUP_INVALIDATED, null);
 export const setupReset = () => action(actionTypes.SETUP_RESET, null);
+
+export const logsReadStarted = (payload: LogsReadStartedPayload) =>
+	action(actionTypes.LOGS_READ_STARTED, payload);
+export const logsLoaded = (payload: LogsLoadedPayload) =>
+	action(actionTypes.LOGS_LOADED, payload);
+export const logsReadFailed = (payload: LogsReadFailedPayload) =>
+	action(actionTypes.LOGS_READ_FAILED, payload);
+export const logsReset = () => action(actionTypes.LOGS_RESET, null);

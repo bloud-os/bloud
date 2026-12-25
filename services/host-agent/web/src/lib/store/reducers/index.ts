@@ -13,6 +13,7 @@ import { external } from './external';
 import { graph } from './graph';
 import { launchers } from './launchers';
 import { layout } from './layout';
+import { logs } from './logs';
 import { progress } from './progress';
 import { session } from './session';
 import { settings } from './settings';
@@ -26,6 +27,7 @@ export const rootReducer = combineReducers({
 	apps,
 	layout,
 	launchers,
+	logs,
 	graph,
 	progress,
 	catalog,

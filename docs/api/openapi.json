@@ -1590,12 +1590,16 @@
           },
           "memory": {
             "type": "integer"
+          },
+          "uptime": {
+            "type": "integer"
           }
         },
         "required": [
           "cpu",
           "disk",
-          "memory"
+          "memory",
+          "uptime"
         ],
         "type": "object"
       },
@@ -2554,8 +2558,18 @@
           "disk": {
             "type": "integer"
           },
+          "lastCheck": {
+            "format": "date-time",
+            "type": "string"
+          },
           "memory": {
             "type": "integer"
+          },
+          "recentActivity": {
+            "items": {
+              "$ref": "#/components/schemas/ActivityEvent"
+            },
+            "type": "array"
           },
           "uptime": {
             "type": "integer"
@@ -2565,6 +2579,7 @@
           "cpu",
           "disk",
           "memory",
+          "recentActivity",
           "uptime"
         ],
         "type": "object"
