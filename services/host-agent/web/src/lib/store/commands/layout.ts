@@ -48,26 +48,67 @@ async function refetchLayout(): Promise<void> {
 	}
 }
 
+const SUPERSEDED: CommandResult<null> = { ok: false, error: 'superseded', superseded: true };
+
+interface QueuedSave {
+	elements: GridElement[];
+	finish: (result: CommandResult<null>) => void;
+}
+
+let queuedSave: QueuedSave | null = null;
+let draining = false;
+
 /**
  * Persist the settled layout, and mirror it into the store.
  *
  * The caller normally passes the grid's current geometry, because the grid is
  * the source of truth for positions. Mirroring it back keeps the layout slice
  * in step with what was last sent, which is what a later no-arg save and the
- * narrow-viewport preview read. `repeat: 'replace'` so a fast second drag
- * supersedes the first: the newest settled layout must win, and joining would
- * silently drop it.
+ * narrow-viewport preview read. Writes run one at a time so the next save uses
+ * the revision the previous response returned; while one is pending, only the
+ * latest settled layout stays queued.
  */
-export async function saveLayout(elements?: GridElement[]): Promise<CommandResult<null>> {
+export function saveLayout(elements?: GridElement[]): Promise<CommandResult<null>> {
 	const payload = elements ?? getState().layout.elements;
-	const revision = getState().layout.revision;
 	dispatch(layoutPositionsSet(payload));
+	return new Promise((resolve) => {
+		if (queuedSave) queuedSave.finish(SUPERSEDED);
+		queuedSave = { elements: payload, finish: resolve };
+		if (!draining) {
+			draining = true;
+			void drainLayoutSaves();
+		}
+	});
+}
+
+function takeQueuedSave(): QueuedSave | null {
+	const save = queuedSave;
+	queuedSave = null;
+	return save;
+}
+
+async function drainLayoutSaves(): Promise<void> {
+	try {
+		for (let save = takeQueuedSave(); save; save = takeQueuedSave()) {
+			const result = await writeLayout(save.elements);
+			save.finish(result);
+			// A conflict refetched the authoritative layout. Do not retry a save
+			// queued behind it with the fresh revision.
+			if (!result.ok && result.error === CONFLICT) takeQueuedSave()?.finish(result);
+		}
+	} finally {
+		draining = false;
+	}
+}
+
+async function writeLayout(elements: GridElement[]): Promise<CommandResult<null>> {
+	const revision = getState().layout.revision;
 	const result = await runCommand<LayoutSaveResponse>({
 		key: LAYOUT_KEY,
 		repeat: 'replace',
 		run: async () => {
 			try {
-				return await put<LayoutSaveResponse>('/api/user/layout', { revision, positions: payload });
+				return await put<LayoutSaveResponse>('/api/user/layout', { revision, positions: elements });
 			} catch (err) {
 				if (isConflict(err)) {
 					await refetchLayout();

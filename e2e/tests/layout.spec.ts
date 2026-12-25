@@ -18,15 +18,36 @@ import { addLauncher, homeTile, listLaunchers } from '@bloud/browser-harness';
 /** Layout rows are keyed by a user, so they are read and written through the
  *  public origin with the session cookie. The internal-port bypass has no user,
  *  and a write there is refused by the foreign key. */
-async function homeLayout(page: Page) {
+async function homeState(page: Page) {
   const res = await page.request.get(new URL('/api/user/home', page.url()).toString());
   expect(res.ok()).toBeTruthy();
   const body = await res.json();
-  return [...(body.apps ?? []), ...(body.launchers ?? [])].map((row) => ({
-    id: row.id,
-    x: row.x as number | null,
-    y: row.y as number | null,
-  }));
+  return {
+    revision: body.layoutRevision as number,
+    rows: [...(body.apps ?? []), ...(body.launchers ?? [])].map((row) => ({
+      id: row.id as string,
+      x: row.x as number | null,
+      y: row.y as number | null,
+    })),
+  };
+}
+
+async function homeLayout(page: Page) {
+  return (await homeState(page)).rows;
+}
+
+/** Write the full layout with the revision the server currently holds. */
+async function putLayout(
+  page: Page,
+  positions: Array<{ type: string; id: string; x: number; y: number; w: number; h: number }>,
+) {
+  const { revision } = await homeState(page);
+  const res = await page.request.put(new URL('/api/user/layout', page.url()).toString(), {
+    data: { revision, positions },
+  });
+  const text = await res.text();
+  expect(res.ok(), `${res.status()} ${text} body=${JSON.stringify({ revision, positions })}`).toBeTruthy();
+  return (JSON.parse(text) as { revision: number }).revision;
 }
 
 /** One tile by its name, and the drag pitch of the grid it sits in. */
@@ -66,6 +87,7 @@ test.describe('home layout', () => {
     const url = 'http://localhost:8080/catalog';
     await addLauncher({ name: 'Layout A', url });
     await addLauncher({ name: 'Layout B', url });
+    await expect.poll(async () => (await listLaunchers()).length).toBe(2);
 
     const launchers = await listLaunchers();
     const byName = new Map(launchers.map((launcher) => [launcher.name, launcher.id]));
@@ -73,12 +95,10 @@ test.describe('home layout', () => {
     await page.goto('/');
     // Put the fixture in known places: A first, B two columns across, so the
     // drag crosses B on its way to a free cell. That is the pass-through case.
-    await page.request.put(new URL('/api/user/layout', page.url()).toString(), {
-      data: [
-        { type: 'launcher', id: byName.get('Layout A'), x: 0, y: 0, w: 1, h: 1 },
-        { type: 'launcher', id: byName.get('Layout B'), x: 2, y: 0, w: 1, h: 1 },
-      ],
-    });
+    await putLayout(page, [
+      { type: 'launcher', id: byName.get('Layout A')!, x: 0, y: 0, w: 1, h: 1 },
+      { type: 'launcher', id: byName.get('Layout B')!, x: 2, y: 0, w: 1, h: 1 },
+    ]);
     await page.reload();
     await page.waitForSelector('.app-slot');
 
@@ -112,76 +132,66 @@ test.describe('home layout', () => {
   });
 
   /**
-   * The regression this pins: a home snapshot that carries a stale position for
-   * a tile the user already dropped must not move that tile. The grid owns
-   * placed positions, so a snapshot only reconciles membership (which tiles
-   * exist), never where a placed tile sits. Before the rework the store rebuilt
-   * every position from each snapshot and the grid diffed against it, so a
-   * snapshot landing after a drop snapped the tile back to the stale column.
+   * The regression this pins: a stale save must refetch the authoritative
+   * layout and move the tile back on screen. Before the replace signal, the
+   * store replaced its elements but the grid ignored the geometry update, so
+   * the tile stayed at the optimistic position and the next save overwrote the
+   * server layout.
    *
-   * The stale position is staged with a direct layout write (a save from
-   * elsewhere, or one that landed out of order); the snapshot is then forced by
-   * adding a launcher, which fires apps-changed and re-sends the full payload.
+   * The newer layout is staged with a direct write under the current revision,
+   * as another tab would do. The open page still holds the previous revision,
+   * so its next drag is rejected with 409.
    */
-  test('a snapshot that lands after a drop does not move the tile', async ({
+  test('a stale save refetches the layout and moves the tile back', async ({
     authenticatedPage,
   }) => {
     const page = authenticatedPage;
     const url = 'http://localhost:8080/catalog';
     await addLauncher({ name: 'Snap A', url });
     await addLauncher({ name: 'Snap B', url });
+    await expect.poll(async () => (await listLaunchers()).length).toBe(2);
 
     const launchers = await listLaunchers();
     const byName = new Map(launchers.map((launcher) => [launcher.name, launcher.id]));
+    const fixture = [
+      { type: 'launcher', id: byName.get('Snap A')!, x: 0, y: 0, w: 1, h: 1 },
+      { type: 'launcher', id: byName.get('Snap B')!, x: 2, y: 0, w: 1, h: 1 },
+    ];
 
     await page.goto('/');
-    await page.request.put(new URL('/api/user/layout', page.url()).toString(), {
-      data: [
-        { type: 'launcher', id: byName.get('Snap A'), x: 0, y: 0, w: 1, h: 1 },
-        { type: 'launcher', id: byName.get('Snap B'), x: 2, y: 0, w: 1, h: 1 },
-      ],
-    });
+    await putLayout(page, fixture);
     await page.reload();
     await page.waitForSelector('.app-slot');
 
+    const initial = await tileGeometry(page, 'Snap A');
+    const initialBox = await homeTile(page, 'Snap A').boundingBox();
+    expect(initialBox).not.toBeNull();
+
     // Drag A to column 4 and let the save land.
-    const { center, pitch } = await tileGeometry(page, 'Snap A');
-    await dragBy(page, center, pitch * 4);
+    await dragBy(page, initial.center, initial.pitch * 4);
     await expect
       .poll(async () => (await homeLayout(page)).find((row) => row.id === byName.get('Snap A'))?.x)
       .toBe(4);
     await page.waitForTimeout(400);
 
-    const tileA = homeTile(page, 'Snap A');
-    const boxAfterDrop = await tileA.boundingBox();
+    // Another tab saves A back at column 0. The open page holds the previous
+    // revision and does not hear about the write.
+    await putLayout(page, fixture);
 
-    // Stage a stale server position behind the open page: a save from elsewhere
-    // put A back at column 0. A layout write fires no event, so the open page
-    // does not hear about it yet.
-    await page.request.put(new URL('/api/user/layout', page.url()).toString(), {
-      data: [
-        { type: 'launcher', id: byName.get('Snap A'), x: 0, y: 0, w: 1, h: 1 },
-        { type: 'launcher', id: byName.get('Snap B'), x: 2, y: 0, w: 1, h: 1 },
-      ],
-    });
+    // Drag A one column further; the save carries the stale revision.
+    const moved = await tileGeometry(page, 'Snap A');
+    await dragBy(page, moved.center, moved.pitch);
+    await expect(page.getByText('The layout changed in another tab.')).toBeVisible();
 
-    // Force a snapshot: adding a launcher fires apps-changed, and the stream
-    // re-sends the full home payload, which carries A at the stale column 0.
-    await addLauncher({ name: 'Snap C', url });
-    await homeTile(page, 'Snap C').waitFor({ timeout: 15_000 });
-    await page.waitForTimeout(400);
-
-    // The snapshot's only job here was membership: C joined, and A is still
-    // rendered where the drop put it. A stale position in the payload cannot
-    // move a placed tile.
-    const boxAfterSnapshot = await tileA.boundingBox();
-    expect(boxAfterDrop).not.toBeNull();
-    expect(Math.abs((boxAfterSnapshot?.x ?? 0) - (boxAfterDrop?.x ?? 0))).toBeLessThan(2);
-
-    // And the position the page persists next still carries A at column 4, not
-    // the stale 0: the grid's settled geometry is what goes back to the server.
+    // The conflict refetch replaced the layout, so the tile moved back to the
+    // authoritative column 0 and the rejected position was not saved.
     await expect
-      .poll(async () => (await homeLayout(page)).find((row) => row.id === byName.get('Snap A'))?.x)
-      .toBe(4);
+      .poll(async () => {
+        const box = await homeTile(page, 'Snap A').boundingBox();
+        return Math.abs((box?.x ?? 0) - (initialBox?.x ?? 0));
+      })
+      .toBeLessThan(2);
+    const afterConflict = await homeLayout(page);
+    expect(afterConflict.find((row) => row.id === byName.get('Snap A'))?.x).toBe(0);
   });
 });

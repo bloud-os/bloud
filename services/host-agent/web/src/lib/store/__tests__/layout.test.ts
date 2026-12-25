@@ -7,7 +7,13 @@
 
 import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 import { layout, initialLayout } from '../reducers/layout';
-import { homeSnapshot, layoutElementAdded, layoutElementRemoved, layoutPositionsSet } from '../actions';
+import {
+	homeSnapshot,
+	layoutElementAdded,
+	layoutElementRemoved,
+	layoutPositionsSet,
+	layoutReplaced
+} from '../actions';
 import { commands } from '../commands';
 import { dispatch, getState } from '../kernel';
 import { FakeServer, jsonResponse, resetStore, toastMessages } from './harness';
@@ -155,6 +161,19 @@ describe('membership reconciliation', () => {
 		const state = apply(homeSnapshot(home({ apps: [app({ catalog_id: 'jellyfin', x: 0, y: 0 })] })));
 		const after = layout(state, homeSnapshot(home({ apps: [app({ catalog_id: 'jellyfin', x: 0, y: 0 })] })));
 		expect(after).toBe(state);
+	});
+
+	it('marks a replaced layout so the grid moves tiles to the refetched positions', () => {
+		let state = apply(homeSnapshot(home({ apps: [app({ catalog_id: 'jellyfin', x: 0, y: 0 })] })));
+		const epoch = state.replaceEpoch;
+		state = layout(state, homeSnapshot(home({ apps: [app({ catalog_id: 'jellyfin', x: 2, y: 0 })] })));
+		expect(state.replaceEpoch).toBe(epoch);
+		const replaced = layoutReplaced(home({ layoutRevision: 3, apps: [app({ catalog_id: 'jellyfin', x: 1 })] }));
+		state = layout(state, replaced);
+		expect(state.replaceEpoch).toBe(epoch + 1);
+		expect(state.elements[0]).toMatchObject({ x: 1 });
+		state = layout(state, replaced);
+		expect(state.replaceEpoch).toBe(epoch + 2);
 	});
 });
 

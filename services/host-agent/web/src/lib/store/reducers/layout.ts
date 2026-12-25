@@ -32,9 +32,11 @@ const APP_SIZE = 1;
 export interface LayoutState {
 	elements: GridElement[];
 	revision: number;
+	/** Bumped only when a refetch replaces the layout, so the grid moves tiles there. */
+	replaceEpoch: number;
 }
 
-export const initialLayout: LayoutState = { elements: [], revision: 0 };
+export const initialLayout: LayoutState = { elements: [], revision: 0, replaceEpoch: 0 };
 
 export function layout(state = initialLayout, action: Action): LayoutState {
 	switch (action.type) {
@@ -49,7 +51,7 @@ export function layout(state = initialLayout, action: Action): LayoutState {
 		case LAYOUT_REVISION_SET:
 			return setRevision(state, readPayload<number>(action));
 		case LAYOUT_REPLACED:
-			return replaceFromHome(readPayload<HomeData>(action));
+			return replaceFromHome(state, readPayload<HomeData>(action));
 		default:
 			return state;
 	}
@@ -60,7 +62,9 @@ function applySnapshot(state: LayoutState, data: HomeData): LayoutState {
 	const revision = data.layoutRevision ?? 0;
 	// Same element array and revision means nothing changed: return the prior
 	// state object so a status-only snapshot notifies nobody.
-	return elements === state.elements && revision === state.revision ? state : { elements, revision };
+	return elements === state.elements && revision === state.revision
+		? state
+		: { ...state, elements, revision };
 }
 
 function addElement(state: LayoutState, el: GridElement): LayoutState {
@@ -77,8 +81,12 @@ function setRevision(state: LayoutState, revision: number): LayoutState {
 	return revision === state.revision ? state : { ...state, revision };
 }
 
-function replaceFromHome(data: HomeData): LayoutState {
-	return { elements: elementsFromHome(data), revision: data.layoutRevision ?? 0 };
+function replaceFromHome(state: LayoutState, data: HomeData): LayoutState {
+	return {
+		elements: elementsFromHome(data),
+		revision: data.layoutRevision ?? 0,
+		replaceEpoch: state.replaceEpoch + 1
+	};
 }
 
 /** Stable identity for a grid element. Grid ids are unique per type. */

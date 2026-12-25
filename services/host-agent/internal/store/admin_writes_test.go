@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/bloud-os/bloud/services/host-agent/internal/db"
 	"github.com/bloud-os/bloud/services/host-agent/internal/testdb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -155,9 +156,15 @@ func TestPositionStore_StaleRevisionChangesNothing(t *testing.T) {
 }
 
 func TestPositionStore_ConcurrentWritesFromSameRevisionSerialize(t *testing.T) {
-	db := testdb.SetupTestDB(t)
-	positions := NewPositionStore(db)
-	_, err := positions.SetForUser("alice", []Position{}, 0)
+	// Use the production file-backed DSN with two connections so the writers
+	// contend on SQLite's write lock instead of serializing in a one-connection
+	// test pool.
+	database, err := db.InitDB(t.TempDir())
+	require.NoError(t, err)
+	database.SetMaxOpenConns(2)
+	t.Cleanup(func() { _ = database.Close() })
+	positions := NewPositionStore(database)
+	_, err = positions.SetForUser("alice", []Position{}, 0)
 	require.NoError(t, err)
 
 	const writers = 2
