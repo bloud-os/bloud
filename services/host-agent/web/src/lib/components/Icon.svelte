@@ -13,7 +13,8 @@
 		logs: 'M4 6h16M4 12h16M4 18h10',
 		'chevron-right': 'm9 6 6 6-6 6',
 		'chevron-down': 'm6 9 6 6 6-6',
-		'chevron-up': 'm6 15 6-6 6 6'
+		'chevron-up': 'm6 15 6-6 6 6',
+		download: 'M12 4v12M6 12l6 6 6-6M5 21h14'
 	};
 
 	const inlinePath = $derived(INLINE_PATHS[name]);

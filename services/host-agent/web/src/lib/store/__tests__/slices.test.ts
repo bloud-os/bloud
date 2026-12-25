@@ -20,13 +20,15 @@ import { initialExternal, external } from '../reducers/external';
 import { initialSystem, system } from '../reducers/system';
 import { initialSetup, setup } from '../reducers/setup';
 import { FakeServer, resetStore, toastMessages } from './harness';
-import type { CatalogApp } from '$lib/types';
+import type { CatalogAppWithRelations } from '$lib/types';
 
-const app: CatalogApp = {
+const app: CatalogAppWithRelations = {
 	catalogId: 'jellyfin',
 	displayName: 'Jellyfin',
 	description: 'Media',
-	category: 'media'
+	category: 'media',
+	usedBy: [],
+	worksWith: []
 };
 
 beforeEach(() => {

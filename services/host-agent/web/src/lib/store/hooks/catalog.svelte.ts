@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** The catalog list hook: read the catalog slice and refresh it. */
 import { onMount } from 'svelte';
-import type { CatalogApp } from '$lib/types';
+import type { CatalogAppWithRelations } from '$lib/types';
 import { select } from '../bindings.svelte';
 import { commands } from '../commands';
 import { catalogView } from '../selectors';
 
 export interface CatalogList {
-	readonly apps: CatalogApp[];
+	readonly apps: CatalogAppWithRelations[];
 	readonly loading: boolean;
 	readonly error: string;
 	refresh(): Promise<void>;
@@ -20,7 +20,7 @@ export function useCatalog(): CatalogList {
 	});
 
 	return {
-		get apps(): CatalogApp[] {
+		get apps(): CatalogAppWithRelations[] {
 			return view.current.apps;
 		},
 		get loading(): boolean {

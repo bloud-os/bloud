@@ -84,6 +84,10 @@ export interface CatalogApp {
 	// One entry per container this app runs, so the modal can state the size of
 	// what gets created. The graph treats each entry as one node.
 	containers?: ContainerDecl[];
+	// An app with no browser UI has no tile, but it is still installable and wired.
+	headless?: boolean;
+	// The contracts this app satisfies, so a surface can name what it offers.
+	provides?: Record<string, ContractOffer>;
 	/**
 	 * Why this app cannot be installed yet, one sentence each. Absent means the
 	 * app can be installed.
@@ -128,6 +132,18 @@ export interface IntegrationDecl {
 
 export interface ContainerDecl {
 	name: string;
+	image?: string;
+	volumes?: ContainerVolumeDecl[];
+}
+
+export interface ContainerVolumeDecl {
+	source: string;
+	destination: string;
+	options?: string[];
+}
+
+export interface ContractOffer {
+	values?: Record<string, string>;
 }
 
 export interface CompatibleProvider {

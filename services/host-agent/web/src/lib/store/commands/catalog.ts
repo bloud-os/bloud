@@ -5,7 +5,7 @@ import {
 	fetchInstallPlan as apiInstallPlan,
 	fetchRemovePlan as apiRemovePlan
 } from '$lib/clients/catalog';
-import type { CatalogApp, InstallPlan, RemovePlan } from '$lib/types';
+import type { CatalogAppWithRelations, InstallPlan, RemovePlan } from '$lib/types';
 import { messageOf } from '$lib/utils/error';
 import { catalogLoaded, catalogPlanLoaded, catalogReadFailed, catalogReadStarted } from '../actions';
 import { dispatch } from '../kernel';
@@ -13,7 +13,7 @@ import { commandKey } from '../reducers/commands';
 import { runCommand } from '../runner';
 import type { CommandResult } from '../runner';
 
-export function fetchCatalog(): Promise<CommandResult<CatalogApp[]>> {
+export function fetchCatalog(): Promise<CommandResult<CatalogAppWithRelations[]>> {
 	return runCommand({
 		key: commandKey('read', 'catalog'),
 		run: async () => {

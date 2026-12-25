@@ -10,7 +10,7 @@
 
 import type {
 	App,
-	CatalogApp,
+	CatalogAppWithRelations,
 	GridElement,
 	GridElementRef,
 	HomeData,
@@ -136,7 +136,7 @@ export interface GraphFailedPayload {
 }
 
 export interface CatalogLoadedPayload {
-	apps: CatalogApp[];
+	apps: CatalogAppWithRelations[];
 	at: number;
 }
 

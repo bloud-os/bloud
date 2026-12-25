@@ -18,7 +18,7 @@
  * confirmed values only.
  */
 
-import { AppStatus, type App, type CatalogApp } from '$lib/types';
+import { AppStatus, type App, type CatalogAppWithRelations } from '$lib/types';
 import type { AISettings } from '$lib/clients/settingsClient';
 import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import type { ExternalApp } from '$lib/clients/settingsClient';
@@ -287,8 +287,8 @@ export function isAdmin(state: RootState): boolean {
 /** The catalog in display order, with its request phase. */
 export interface CatalogView {
 	phase: Phase;
-	apps: CatalogApp[];
-	byId: Record<string, CatalogApp>;
+	apps: CatalogAppWithRelations[];
+	byId: Record<string, CatalogAppWithRelations>;
 	order: string[];
 	fetchedAt: number;
 	plans: Record<string, CatalogPlan>;
@@ -302,7 +302,7 @@ export const catalogView = memo<CatalogView, RootState>(
 		const catalog = state.catalog;
 		return {
 			phase: catalog.phase,
-			apps: catalog.order.map((id) => catalog.byId[id]).filter((app): app is CatalogApp => !!app),
+			apps: catalog.order.map((id) => catalog.byId[id]).filter((app): app is CatalogAppWithRelations => !!app),
 			byId: catalog.byId,
 			order: catalog.order,
 			fetchedAt: catalog.fetchedAt,

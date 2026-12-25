@@ -5,6 +5,8 @@
 	import { page } from '$app/state';
 	import type { RouteId } from '$app/types';
 	import Icon from './Icon.svelte';
+	import NextAppSheet from '$lib/next/NextAppSheet.svelte';
+	import { appSheet } from '$lib/next/appSheet.svelte';
 	import Toasts from './Toasts.svelte';
 	import { isAdmin, select } from '$lib/store';
 	import { theme } from '$lib/theme.svelte';
@@ -84,8 +86,11 @@
 	});
 
 	$effect(() => {
-		// A route change closes the menu, the same way the classic drawer closes.
-		if (currentPath) menuOpen = false;
+		// A route change closes the menu and the app sheet, the same way the classic drawer closes.
+		if (currentPath) {
+			menuOpen = false;
+			appSheet.close();
+		}
 	});
 </script>
 
@@ -210,4 +215,5 @@
 	</nav>
 
 	<Toasts />
+	<NextAppSheet />
 </div>
