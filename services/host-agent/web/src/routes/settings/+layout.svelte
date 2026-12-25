@@ -5,7 +5,10 @@
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
 	import type { RouteId } from '$app/types';
+	import Icon from '$lib/components/Icon.svelte';
 	import { isAdmin, select } from '$lib/store';
+	import { screenUiMode } from '$lib/uiMode';
+	import { uiMode } from '$lib/uiMode.svelte';
 
 	interface Props {
 		children: Snippet;
@@ -14,6 +17,7 @@
 	let { children }: Props = $props();
 
 	const admin = select(isAdmin);
+	const next = $derived(screenUiMode('settings', uiMode.current) === 'next');
 
 	// The gate reads the session slice rather than a mount-time snapshot, so a
 	// role that arrives after this layout mounted cannot leave a non-admin
@@ -40,41 +44,100 @@
 	];
 
 	const currentPath = $derived(page.url.pathname);
+	const subpage = $derived(currentPath !== '/settings');
 </script>
 
-<div class="page">
-	<!-- The header rule is the tab bar's rule. Two hairlines one under the other
-	     read as a gap nobody filled in, so the header drops its own border and the
-	     active tab sits on the line the nav carries. -->
-	<header class="page-header flush">
-		<div class="header-content">
-			<h1>Settings</h1>
-			<p class="subtitle">Configure your Bloud instance</p>
+{#if next}
+	<div class="next-settings">
+		<div class="settings-column">
+			{#if subpage}
+				<a class="backlink" href={resolve('/settings')}>
+					<Icon name="chevron-left" size={15} />
+					Settings
+				</a>
+			{/if}
+
+			{#if ready}
+				{@render children()}
+			{/if}
 		</div>
-	</header>
+	</div>
+{:else}
+	<div class="page">
+		<!-- The header rule is the tab bar's rule. Two hairlines one under the other
+		     read as a gap nobody filled in, so the header drops its own border and the
+		     active tab sits on the line the nav carries. -->
+		<header class="page-header flush">
+			<div class="header-content">
+				<h1>Settings</h1>
+				<p class="subtitle">Configure your Bloud instance</p>
+			</div>
+		</header>
 
-	<nav class="settings-tabs" aria-label="Settings sections">
-		<ul>
-			{#each TABS as tab (tab.href)}
-				<li>
-					<a
-						href={resolve(tab.href)}
-						class:active={currentPath === tab.href}
-						aria-current={currentPath === tab.href ? 'page' : undefined}
-					>
-						{tab.label}
-					</a>
-				</li>
-			{/each}
-		</ul>
-	</nav>
+		<nav class="settings-tabs" aria-label="Settings sections">
+			<ul>
+				{#each TABS as tab (tab.href)}
+					<li>
+						<a
+							href={resolve(tab.href)}
+							class:active={currentPath === tab.href}
+							aria-current={currentPath === tab.href ? 'page' : undefined}
+						>
+							{tab.label}
+						</a>
+					</li>
+				{/each}
+			</ul>
+		</nav>
 
-	{#if ready}
-		{@render children()}
-	{/if}
-</div>
+		{#if ready}
+			{@render children()}
+		{/if}
+	</div>
+{/if}
 
 <style>
+	/* The next look gives the settings pages a 760px column and a back link on
+	   every section route. */
+	.next-settings {
+		width: 100%;
+		max-width: 1120px;
+		margin: 0 auto;
+		padding: 22px 24px 64px;
+	}
+
+	.settings-column {
+		max-width: 760px;
+		margin: 0 auto;
+	}
+
+	.backlink {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		min-height: 32px;
+		margin-bottom: 8px;
+		font-family: var(--font-sans);
+		font-size: 0.74rem;
+		font-weight: 500;
+		color: var(--color-text-muted);
+		text-decoration: none;
+	}
+
+	.backlink:hover {
+		color: var(--color-text);
+	}
+
+	@media (max-width: 900px) {
+		.next-settings {
+			padding: 16px 14px 16px;
+		}
+
+		.backlink {
+			min-height: 44px;
+		}
+	}
+
 	/* The header keeps the shared `.page-header` spacing but not its border. */
 	.page-header.flush {
 		border-bottom: 0;
