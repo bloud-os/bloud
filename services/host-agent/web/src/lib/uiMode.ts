@@ -88,7 +88,10 @@ const NEXT_SCREENS: ReadonlySet<string> = new Set([
 	'catalog',
 	'chat',
 	'settings',
-	'developer'
+	'developer',
+	'advanced',
+	'terminal',
+	'logs'
 ]);
 
 export function screenUiMode(
