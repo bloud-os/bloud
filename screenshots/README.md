@@ -4,10 +4,10 @@ This directory holds one picture of every Bloud screen at every breakpoint. It
 exists so a visual review needs no browser and no setup: open the folder, look at
 the images, and say what is wrong.
 
-Refresh the set with one command:
+Refresh both looks with one command:
 
 ```bash
-npm run screenshots
+npm run screenshots -- --look both
 ```
 
 The command can capture the classic look, the next look, or both:
@@ -18,8 +18,10 @@ node harness/bin/browser.mjs run screenshots --look next --out screenshots
 node harness/bin/browser.mjs run screenshots --look both --out screenshots
 ```
 
-The next look writes every file with a `next-` prefix, so both looks share this
-directory and one refresh replaces every image it names.
+The next look is the default. The classic look stays reachable with
+`?ui=classic` for one release. The next look writes every file with a `next-`
+prefix, so both looks share this directory and one refresh replaces every image
+it names.
 
 The command drives a running instance through the browser harness, so `./bloud
 dev` must be up. It signs in with `BLOUD_E2E_USERNAME` and `BLOUD_E2E_PASSWORD`,
@@ -40,7 +42,7 @@ replaces the file in place, so a diff shows what moved.
 | `settings` | Settings, General tab: the address and the clock. |
 | `settings-users` | Settings, Users tab: the accounts and the add form. |
 | `settings-ai` | Settings, AI tab: the chat, transcription, and embedding endpoints. |
-| `developer` | The developer status snapshot: orchestrator state and warnings. |
+| `developer` | The developer graph, classic shell only: orchestrator state and warnings. |
 
 The next look adds these files, under the `next-` prefix:
 
@@ -53,7 +55,6 @@ The next look adds these files, under the `next-` prefix:
 | `next-settings-general` | Next Settings, General: the host address and the clock. |
 | `next-settings-users` | Next Settings, Users: the accounts and the add form. |
 | `next-settings-ai` | Next Settings, AI: the endpoint pool and the role cards. |
-| `next-developer` | The developer graph inside the next shell. |
 | `next-advanced` | Advanced: the address, app status, tools, and system services. |
 | `next-logs` | Logs: the app selector, search, and the raw log lines. |
 | `next-terminal` | Terminal: the app picker and the container shell. |

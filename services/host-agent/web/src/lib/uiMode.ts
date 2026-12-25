@@ -3,16 +3,17 @@
  * The experience switch, with no DOM in it.
  *
  * A URL flag outranks the stored choice, the stored choice outranks the default,
- * and the default stays classic until the cutover. The inline script in app.html
- * makes the same decision before the first paint; this module repeats it for the
- * toggle and for tests that keep the two copies from drifting.
+ * and the default is the next look. `?ui=classic` keeps the classic shell
+ * reachable for one release. The inline script in app.html makes the same
+ * decision before the first paint; this module repeats it for the toggle and for
+ * tests that keep the two copies from drifting.
  */
 
 export type UiMode = 'classic' | 'next';
 
 export const UI_MODE_STORAGE_KEY = 'bloud-ui-mode';
 export const UI_MODE_QUERY_PARAM = 'ui';
-export const DEFAULT_UI_MODE: UiMode = 'classic';
+export const DEFAULT_UI_MODE: UiMode = 'next';
 
 export function isUiMode(value: unknown): value is UiMode {
 	return value === 'classic' || value === 'next';
@@ -88,7 +89,6 @@ const NEXT_SCREENS: ReadonlySet<string> = new Set([
 	'catalog',
 	'chat',
 	'settings',
-	'developer',
 	'advanced',
 	'terminal',
 	'logs'

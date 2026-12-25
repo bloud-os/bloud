@@ -138,7 +138,10 @@
 
 	.icon-wrap {
 		position: relative;
+		align-self: flex-start;
 		flex: none;
+		width: 48px;
+		height: 48px;
 	}
 
 	.icon-tile {
@@ -149,6 +152,12 @@
 		background: var(--color-bg-subtle);
 		display: grid;
 		place-items: center;
+	}
+
+	/* A third-party icon can be solid black; the dark theme puts it on a light
+	   plate so it stays visible, while letter tiles keep their dark well. */
+	:global(:root[data-theme='dark']) .icon-tile:not(.letter) {
+		background: var(--color-icon-tile);
 	}
 
 	.icon-tile img {

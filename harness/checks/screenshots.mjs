@@ -47,7 +47,7 @@ const SCREENS = [
   { name: 'settings-general', target: 'settings-general', looks: ['next'] },
   { name: 'settings-users', target: 'settings-users', looks: ['classic', 'next'] },
   { name: 'settings-ai', target: 'settings-ai', looks: ['classic', 'next'] },
-  { name: 'developer', target: 'developer', looks: ['classic', 'next'] },
+  { name: 'developer', target: 'developer', looks: ['classic'] },
   { name: 'advanced', target: 'advanced', looks: ['next'] },
   { name: 'logs', target: 'logs', looks: ['next'] },
   { name: 'terminal', target: 'terminal', looks: ['next'] },
@@ -172,16 +172,6 @@ export default async function ({ check, session, newPage, note, target, targetGi
         // socket that opened, so the dev HMR channel is not counted either.
         const problems = where.diag.failures((problem) => {
           if (harness.isAuthRoundTripNoise(problem)) {
-            authNoise += 1;
-            return true;
-          }
-          // The classic home screen reads its external apps before the session
-          // identifies the caller, so it answers 401 on a cold load.
-          if (
-            problem.kind === 'http' &&
-            /\b401\b/.test(problem.detail) &&
-            /\/api\/external-apps$/.test(problem.url ?? '')
-          ) {
             authNoise += 1;
             return true;
           }

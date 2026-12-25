@@ -1,19 +1,41 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
+	import { browser } from '$app/environment';
 	import { resolve } from '$app/paths';
 	import AppIcon from './AppIcon.svelte';
 	import Icon from './Icon.svelte';
 	import { appSheet } from '$lib/next/appSheet.svelte';
 	import StatusDot from '$lib/next/StatusDot.svelte';
+	import { isLaunchable } from '$lib/store';
 	import type { App } from '$lib/types';
-	import { appStatusTone, appTitle, needsAttention } from '$lib/utils/homeDashboard';
+	import { getAppUrl } from '$lib/utils/appUrl';
+	import { appStatusTone, appTitle, needsAttention, type Tone } from '$lib/utils/homeDashboard';
 
 	interface Props {
 		apps: App[];
 	}
 
 	let { apps }: Props = $props();
+
+	function openSheet(app: App) {
+		appSheet.open(app.catalog_id);
+	}
+
+	function openSheetFromContextMenu(event: MouseEvent, app: App) {
+		event.preventDefault();
+		openSheet(app);
+	}
 </script>
+
+{#snippet tileBody(app: App, tone: Tone)}
+	<span class="ticon">
+		<AppIcon appName={app.catalog_id} displayName={app.display_name} size="lg" />
+		<span class="tdot">
+			<StatusDot {tone} size={9} />
+		</span>
+	</span>
+	<span class="tname">{app.display_name}</span>
+{/snippet}
 
 <section class="card launcher" aria-label="Your apps">
 	<div class="launcher-head">
@@ -23,22 +45,35 @@
 	<div class="app-grid">
 		{#each apps as app (app.catalog_id)}
 			{@const tone = appStatusTone(app.status)}
-			<button
-				type="button"
-				class="app-tile"
-				class:attention={needsAttention(app)}
-				title={appTitle(app.display_name, app.status)}
-				aria-label={appTitle(app.display_name, app.status)}
-				onclick={() => appSheet.open(app.catalog_id)}
-			>
-				<span class="ticon">
-					<AppIcon appName={app.catalog_id} displayName={app.display_name} size="lg" />
-					<span class="tdot">
-						<StatusDot {tone} size={9} />
-					</span>
-				</span>
-				<span class="tname">{app.display_name}</span>
-			</button>
+			{@const href = browser && isLaunchable(app) ? getAppUrl(app.catalog_id) : undefined}
+			{#if href}
+				<!-- eslint-disable svelte/no-navigation-without-resolve -->
+				<a
+					class="app-tile"
+					class:attention={needsAttention(app)}
+					href={href}
+					target="_blank"
+					rel="noopener noreferrer"
+					title={appTitle(app.display_name, app.status)}
+					aria-label={appTitle(app.display_name, app.status)}
+					oncontextmenu={(event) => openSheetFromContextMenu(event, app)}
+				>
+					{@render tileBody(app, tone)}
+				</a>
+				<!-- eslint-enable svelte/no-navigation-without-resolve -->
+			{:else}
+				<button
+					type="button"
+					class="app-tile"
+					class:attention={needsAttention(app)}
+					title={appTitle(app.display_name, app.status)}
+					aria-label={appTitle(app.display_name, app.status)}
+					onclick={() => openSheet(app)}
+					oncontextmenu={(event) => openSheetFromContextMenu(event, app)}
+				>
+					{@render tileBody(app, tone)}
+				</button>
+			{/if}
 		{/each}
 		<a class="app-tile add" href={resolve('/catalog')} title="Add an app">
 			<span class="ticon add-icon"><Icon name="plus" size={21} /></span>
@@ -129,7 +164,6 @@
 		width: 100%;
 		height: 100%;
 		border-radius: 15px;
-		background: transparent;
 	}
 
 	.ticon :global(.app-icon.size-lg img) {
