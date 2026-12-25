@@ -89,3 +89,18 @@ describe('endpoint status', () => {
 		});
 	});
 });
+
+describe('endpoint status edge cases', () => {
+	it('prints zero models as a plural count and handles a missing model list', () => {
+		expect(endpointStatus(endpoint({ models: [], hasApiKey: true }))).toEqual({
+			label: 'Connected',
+			tone: 'ok',
+			detail: '0 models'
+		});
+		expect(endpointStatus(endpoint({ models: undefined }))).toEqual({
+			label: 'Connected',
+			tone: 'ok',
+			detail: '0 models · no key'
+		});
+	});
+});

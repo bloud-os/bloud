@@ -119,6 +119,30 @@ describe('Segmented', () => {
 	});
 });
 
+describe('Chip, StatusDot, and EmptyState', () => {
+	it('Chip renders a button that states its pressed state and has a phone tap target', () => {
+		const source = read('Chip.svelte');
+		expect(source).toMatch(/type = 'button'/);
+		expect(source).toMatch(/aria-pressed=\{active\}/);
+		expect(source).toMatch(/@media \(max-width: 900px\)/);
+		expect(source).toMatch(/min-height: 44px/);
+	});
+
+	it('StatusDot is hidden from assistive technology and names every tone', () => {
+		const source = read('StatusDot.svelte');
+		expect(source).toMatch(/aria-hidden="true"/);
+		for (const tone of ['ok', 'warn', 'bad']) {
+			expect(source).toContain(`.dot.${tone}`);
+		}
+	});
+
+	it('EmptyState shows its optional description only when one is given', () => {
+		const source = read('EmptyState.svelte');
+		expect(source).toMatch(/\{#if description\}/);
+		expect(source).toMatch(/\{title\}/);
+	});
+});
+
 describe('interactive primitives', () => {
 	it.each(['Chip.svelte', 'Segmented.svelte', 'Panel.svelte', 'EmptyState.svelte'])(
 		'%s stays inside a narrow viewport',

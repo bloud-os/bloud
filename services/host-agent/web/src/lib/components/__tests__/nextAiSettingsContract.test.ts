@@ -54,6 +54,19 @@ describe('next-look AI roles and endpoint pool', () => {
 		expect(FORM).toContain('type="url"');
 	});
 
+	it('wires each role card to clear the model on an endpoint change and keep the endpoint on a model change', () => {
+		expect(ROLE).toContain('function pickEndpoint(next: string)');
+		expect(ROLE).toContain("onchoose(capability, next, '')");
+		expect(ROLE).toContain('function pickModel(model: string)');
+		expect(ROLE).toContain('onchoose(capability, endpointId, model)');
+		expect(ROLE).toContain('const typed = $derived(usesTypedModel(endpointId, models))');
+		expect(ROLE).toMatch(/data-state=\{roleState\(endpointId\)\}/);
+		expect(ROLE).toContain('aria-label={`${label} endpoint`}');
+		expect(ROLE).toContain('aria-label={`${label} model`}');
+		expect(ROLE).toContain('disabled={endpoints.length === 0}');
+		expect(ROLE).toContain("disabled={endpointId === '' || options.length === 0}");
+	});
+
 	it('updates the Chat notice from the pool state', () => {
 		expect(CHAT).toContain('chatSetupNotice(');
 		expect(CHAT).toContain('endpoints: ai.endpoints');

@@ -115,6 +115,7 @@ if (parsed.options.full) env.BLOUD_HARNESS_FULL = 'true';
 if (parsed.options.json) env.BLOUD_HARNESS_JSON = 'true';
 if (parsed.options.mobile) env.BLOUD_HARNESS_MOBILE = 'true';
 if (parsed.options.scheme) env.BLOUD_HARNESS_COLOR_SCHEME = parsed.options.scheme;
+if (parsed.options.look) env.BLOUD_HARNESS_LOOK = parsed.options.look;
 if (parsed.options.settleMs !== undefined) env.BLOUD_HARNESS_SETTLE_MS = String(parsed.options.settleMs);
 if (parsed.options.timeoutMs !== undefined) env.BLOUD_HARNESS_TIMEOUT_MS = String(parsed.options.timeoutMs);
 if (parsed.expects.length) env.BLOUD_HARNESS_EXPECTS = JSON.stringify(parsed.expects);

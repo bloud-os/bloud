@@ -42,7 +42,7 @@
     "portspec": 98.48
   },
   "harness": {
-    "total": 29.65
+    "total": 31.28
   },
   "host-agent": {
     "cmd/host-agent": 25.61,
@@ -92,6 +92,6 @@
     "cmd/radarr-plugin": 0
   },
   "web": {
-    "total": 41.21
+    "total": 42.24
   }
 }
