@@ -15,6 +15,7 @@
 	import type { ChatController } from './chatController.svelte';
 	import { useAIPool } from '$lib/store';
 	import { readChatQuery } from '$lib/utils/chatQuery';
+	import { chatSetupNotice } from '$lib/utils/chatSetupNotice';
 
 	interface Props {
 		chat: ChatController;
@@ -26,11 +27,14 @@
 
 	// Chat answers only when the inference capability points at a real endpoint,
 	// which is the same condition the server's turn resolver checks.
-	const inferenceConfigured = $derived.by(() => {
-		const id = ai.capability('inference').endpointId ?? '';
-		return id !== '' && ai.endpoints.some((endpoint) => endpoint.id === id);
-	});
-	const showNoEndpoint = $derived(!ai.loading && !ai.error && !inferenceConfigured);
+	const setupNotice = $derived(
+		chatSetupNotice({
+			loading: ai.loading,
+			error: ai.error,
+			endpoints: ai.endpoints,
+			inference: ai.capability('inference')
+		})
+	);
 
 	let draft = $state('');
 	let focusRequest = $state(0);
@@ -97,7 +101,7 @@
 				oncopied={(index) => (chat.copiedIndex = index)}
 				onregenerate={() => void chat.regenerate()}
 				regenerateDisabled={chat.pending}
-				showNotice={showNoEndpoint}
+				notice={setupNotice}
 				onsuggest={useSuggestion}
 			/>
 

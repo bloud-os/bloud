@@ -10,6 +10,7 @@
 	import type { ChatMessage } from '$lib/types';
 	import type { ToolCall } from './chatController.svelte';
 	import { renderMarkdown } from '$lib/utils/markdown';
+	import type { ChatSetupNotice } from '$lib/utils/chatSetupNotice';
 
 	interface Props {
 		messages: ChatMessage[];
@@ -24,8 +25,8 @@
 		/** Re-answers the trailing turn. The last message is the only carrier. */
 		onregenerate: () => void;
 		regenerateDisabled?: boolean;
-		/** True when the AI settings have no inference endpoint. */
-		showNotice: boolean;
+		/** The setup notice to show while Chat cannot answer yet. */
+		notice: ChatSetupNotice | null;
 		/** Fills the composer with one suggested prompt. */
 		onsuggest: (prompt: string) => void;
 	}
@@ -39,7 +40,7 @@
 		oncopied,
 		onregenerate,
 		regenerateDisabled = false,
-		showNotice,
+		notice,
 		onsuggest
 	}: Props = $props();
 
@@ -88,12 +89,12 @@
 					{/each}
 				</div>
 
-				{#if showNotice}
+				{#if notice}
 					<div class="chat-notice">
 						<span class="notice-icon"><Icon name="info" size={18} /></span>
 						<div class="notice-body">
-							<b>No AI endpoint yet</b>
-							<span>Add an OpenAI-compatible server in Settings to give your apps a model.</span>
+							<b>{notice.title}</b>
+							<span>{notice.body}</span>
 							<a class="notice-link" href={resolve('/settings/ai')}>Open AI settings</a>
 						</div>
 					</div>
