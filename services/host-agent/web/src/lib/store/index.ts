@@ -23,6 +23,7 @@ export {
 	setupStatusView,
 	storageView,
 	systemStatsView,
+	healthView,
 	appView,
 	enabledWidgetIds,
 	gridApps,

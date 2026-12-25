@@ -28,7 +28,11 @@ import type { OptimisticPatch } from './overlay';
 import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/types';
 import type { ExternalApp } from '$lib/clients/settingsClient';
 import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
-import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
+import type {
+	HealthResponse,
+	StorageStats,
+	systemStatusResponse as SystemStatus
+} from '$lib/clients/generated/types';
 import type { CatalogPlanKind } from './reducers/catalog';
 import type { SystemKind } from './reducers/system';
 
@@ -165,7 +169,7 @@ export interface SystemReadStartedPayload {
 
 export interface SystemLoadedPayload {
 	kind: SystemKind;
-	value: SystemStats | StorageStats;
+	value: SystemStatus | StorageStats | HealthResponse;
 	at: number;
 }
 

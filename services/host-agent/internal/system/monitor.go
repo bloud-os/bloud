@@ -14,14 +14,17 @@ import (
 
 	"github.com/shirou/gopsutil/v3/cpu"
 	"github.com/shirou/gopsutil/v3/disk"
+	"github.com/shirou/gopsutil/v3/host"
 	"github.com/shirou/gopsutil/v3/mem"
 )
 
-// Stats represents system resource usage (percentages as integers)
+// Stats represents system resource usage (percentages as integers) and the
+// host uptime in seconds.
 type Stats struct {
-	CPU    int `json:"cpu"`
-	Memory int `json:"memory"`
-	Disk   int `json:"disk"`
+	CPU    int    `json:"cpu"`
+	Memory int    `json:"memory"`
+	Disk   int    `json:"disk"`
+	Uptime uint64 `json:"uptime"`
 }
 
 // statsCache holds cached system stats updated in background
@@ -89,21 +92,23 @@ func collectStats() {
 	statsCacheMu.Unlock()
 }
 
-// GetStats returns cached system resource usage (instant response)
+// GetStats returns cached system resource usage and the host uptime
+// (instant response). Uptime is read live so a cached reading cannot drift.
 func GetStats() (*Stats, error) {
+	out := &Stats{}
+	if up, err := host.Uptime(); err == nil {
+		out.Uptime = up
+	}
+
 	statsCacheMu.RLock()
 	defer statsCacheMu.RUnlock()
 
-	if statsCache == nil {
-		return &Stats{}, nil
+	if statsCache != nil {
+		out.CPU = statsCache.CPU
+		out.Memory = statsCache.Memory
+		out.Disk = statsCache.Disk
 	}
-
-	// Return a copy
-	return &Stats{
-		CPU:    statsCache.CPU,
-		Memory: statsCache.Memory,
-		Disk:   statsCache.Disk,
-	}, nil
+	return out, nil
 }
 
 type StorageStats struct {

@@ -11,6 +11,7 @@ import (
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
+	"github.com/bloud-os/bloud/services/host-agent/internal/engine/orchestrator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/hostset"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/bloud-os/bloud/services/host-agent/internal/system"
@@ -137,7 +138,16 @@ func (m *systemModule) DiagnosticsHandler() http.HandlerFunc {
 	}
 }
 
-// SystemStatusHandler returns system stats (CPU, memory, disk).
+// systemStatusResponse is the Server card's read: host resource load and
+// uptime, the last convergence pass, and the orchestrator's recent activity.
+type systemStatusResponse struct {
+	system.Stats
+	LastCheck      *time.Time                   `json:"lastCheck,omitempty"`
+	RecentActivity []orchestrator.ActivityEvent `json:"recentActivity"`
+}
+
+// SystemStatusHandler returns system stats (CPU, memory, disk, uptime), the
+// last convergence pass, and recent activity.
 func (m *systemModule) SystemStatusHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		stats, err := system.GetStats()
@@ -146,7 +156,21 @@ func (m *systemModule) SystemStatusHandler() http.HandlerFunc {
 			respondError(w, http.StatusInternalServerError, "failed to get system stats")
 			return
 		}
-		respondJSON(w, http.StatusOK, stats)
+		resp := systemStatusResponse{
+			Stats:          *stats,
+			RecentActivity: []orchestrator.ActivityEvent{},
+		}
+		if m.orch != nil {
+			status := m.orch.Status()
+			if !status.LastConverged.IsZero() {
+				last := status.LastConverged
+				resp.LastCheck = &last
+			}
+			if status.RecentActivity != nil {
+				resp.RecentActivity = status.RecentActivity
+			}
+		}
+		respondJSON(w, http.StatusOK, resp)
 	}
 }
 
