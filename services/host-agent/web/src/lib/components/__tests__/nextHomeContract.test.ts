@@ -5,8 +5,9 @@ import { join } from 'node:path';
 
 /**
  * The next-look Home screen's source contract: the route branches on the UI
- * mode, the attention banner links to the app's logs, the tiles open the app
- * sheet, and every component reads theme tokens instead of literal colours.
+ * mode, the attention banner links to the app's logs, a running tile opens
+ * the app in a new tab while a right-click opens the app sheet, and every
+ * component reads theme tokens instead of literal colours.
  */
 
 const SRC = new URL('../../..', import.meta.url).pathname;
@@ -46,7 +47,10 @@ describe('next-look Home header', () => {
 });
 
 describe('next-look Home cards', () => {
-	it('opens an app in the shared sheet from a launcher tile', () => {
+	it('opens an app in a new tab and the shared sheet from a right-click', () => {
+		expect(LAUNCHER).toContain('getAppUrl(app.catalog_id)');
+		expect(LAUNCHER).toContain('target="_blank"');
+		expect(LAUNCHER).toContain('oncontextmenu={(event) => openSheetFromContextMenu(event, app)}');
 		expect(LAUNCHER).toContain('appSheet.open(app.catalog_id)');
 		expect(LAUNCHER).toContain('title="Add an app"');
 		expect(LAUNCHER).toContain('{apps.length} installed');

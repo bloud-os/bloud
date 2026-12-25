@@ -138,8 +138,10 @@
 			<circle cx="12" cy="12" r="9" />
 			<path d="M3 12h18M12 3a14 14 0 0 1 0 18M12 3a14 14 0 0 0 0 18" />
 		{:else if kind === 'key'}
-			<circle cx="8" cy="15" r="4" />
-			<path d="m11 12 8-8M17 6l2 2M14 9l2 2" />
+			<path
+				d={'M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 ' +
+					'7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4'}
+			/>
 		{:else if kind === 'database'}
 			<ellipse cx="12" cy="6" rx="7" ry="3" />
 			<path d="M5 6v6c0 1.7 3.1 3 7 3s7-1.3 7-3V6M5 12v6c0 1.7 3.1 3 7 3s7-1.3 7-3v-6" />
@@ -190,7 +192,7 @@
 				{@const hint = chipHint(item.id)}
 				<button type="button" class="int-chip" onclick={() => void switchTo(item.id)}>
 					<span class="int-ic">
-						<AppIcon appName={item.id} displayName={item.displayName} size="sm" />
+						<AppIcon appName={item.id} displayName={item.displayName} size="sm" transparent />
 					</span>
 					<span class="int-name">{item.displayName}</span>
 					{#if hint}

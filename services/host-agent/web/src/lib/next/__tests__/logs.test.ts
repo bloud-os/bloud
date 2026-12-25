@@ -93,6 +93,16 @@ describe('mergeLogLines', () => {
 		expect(merged.map((entry) => entry.line)).toEqual(['jelly one', 'jelly two', 'immich one']);
 		expect(mergeLogLines([])).toEqual([]);
 	});
+
+	it('strips terminal colour escapes from the displayed lines', () => {
+		const merged = mergeLogLines([
+			[line('jellyfin', '\u001b[95m[Nest][39m \u001b[38;5;3mready\u001b[39m')]
+		]);
+
+		expect(merged[0].line).toBe('[Nest] ready');
+		const plain = line('jellyfin', 'plain line');
+		expect(mergeLogLines([[plain]])[0].line).toBe('plain line');
+	});
 });
 
 describe('filterLogLines and highlightSegments', () => {

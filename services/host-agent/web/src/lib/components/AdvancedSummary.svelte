@@ -251,7 +251,7 @@
 	}
 
 	.health-row :global(.dot) {
-		margin-top: 4px;
+		margin-top: 5px;
 	}
 
 	.health-row b {

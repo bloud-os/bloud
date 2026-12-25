@@ -138,7 +138,10 @@
 
 	.icon-wrap {
 		position: relative;
+		align-self: flex-start;
 		flex: none;
+		width: 48px;
+		height: 48px;
 	}
 
 	.icon-tile {

@@ -73,9 +73,10 @@
 	}
 
 	.act-item {
-		display: flex;
-		gap: 10px;
-		align-items: flex-start;
+		display: grid;
+		grid-template-columns: 8px minmax(0, 1fr) auto;
+		column-gap: 10px;
+		align-items: start;
 		padding: 8px 0;
 		border-top: 1px solid var(--color-bg-subtle);
 	}
@@ -86,23 +87,25 @@
 	}
 
 	.act-dot {
-		margin-top: 5px;
+		display: grid;
+		place-items: center;
+		width: 8px;
+		height: 18px;
 	}
 
 	.act-text {
-		flex: 1;
 		min-width: 0;
 		font-family: var(--font-sans);
 		font-size: 12.5px;
-		line-height: 1.4;
+		line-height: 18px;
 		color: var(--color-text);
 		overflow-wrap: anywhere;
 	}
 
 	.act-time {
-		margin-top: 2px;
 		font-family: var(--font-sans);
 		font-size: 11.5px;
+		line-height: 18px;
 		color: var(--color-text-muted);
 		white-space: nowrap;
 	}

@@ -43,6 +43,13 @@ function timestampOf(line: appLogLine): number {
 	return Number.isNaN(at) ? 0 : at;
 }
 
+const ANSI_ESCAPE = /\u001b(?:\[[0-?]*[ -/]*[@-~]|\][^\u0007]*(?:\u0007|\u001b\\)|[@-_])/g;
+
+/** Remove terminal colour and control escapes so a raw log line reads as text. */
+export function cleanLogLine(text: string): string {
+	return text.replace(ANSI_ESCAPE, '').replace(/\r$/, '');
+}
+
 /**
  * Merge per-app results into one timeline, oldest first so the newest line sits
  * at the bottom. Equal timestamps keep their input order, which keeps each
@@ -51,7 +58,7 @@ function timestampOf(line: appLogLine): number {
 export function mergeLogLines(groups: appLogLine[][]): appLogLine[] {
 	const indexed = groups.flatMap((group) => group).map((line, index) => ({ line, index }));
 	indexed.sort((a, b) => timestampOf(a.line) - timestampOf(b.line) || a.index - b.index);
-	return indexed.map((entry) => entry.line);
+	return indexed.map((entry) => ({ ...entry.line, line: cleanLogLine(entry.line.line) }));
 }
 
 /** Keep the lines whose raw text contains the trimmed query, ignoring case. */
