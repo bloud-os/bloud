@@ -1,5 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
+	import { onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import AppIcon from '$lib/components/AppIcon.svelte';
@@ -11,6 +12,12 @@
 
 	const LISTBOX_ID = 'next-search-listbox';
 
+	interface Props {
+		variant?: 'toolbar' | 'hero';
+	}
+
+	let { variant = 'toolbar' }: Props = $props();
+
 	const catalog = useCatalog();
 	const installed = select(allApps);
 
@@ -19,8 +26,22 @@
 	let activeIndex = $state(-1);
 	let wrapEl = $state<HTMLDivElement | null>(null);
 	let inputEl = $state<HTMLInputElement | null>(null);
+	let narrow = $state(false);
+
+	onMount(() => {
+		const query = window.matchMedia('(max-width: 900px)');
+		narrow = query.matches;
+		const onChange = (event: MediaQueryListEvent) => (narrow = event.matches);
+		query.addEventListener('change', onChange);
+		return () => query.removeEventListener('change', onChange);
+	});
 
 	const trimmed = $derived(query.trim());
+	const placeholder = $derived(
+		variant === 'hero'
+			? narrow ? 'Search or ask Bloud…' : 'Search apps, or ask Bloud anything…'
+			: 'Search apps or ask Bloud…'
+	);
 	const rows = $derived(buildSearchRows(query, catalog.apps, installed.current));
 	const showDrop = $derived(open);
 
@@ -116,16 +137,16 @@
 	});
 </script>
 
-<div class="gsearch" bind:this={wrapEl} role="search">
+<div class="gsearch" class:hero={variant === 'hero'} bind:this={wrapEl} role="search">
 	<div class="gsearch-icon" aria-hidden="true">
-		<Icon name="search" size={17} />
+		<Icon name="search" size={variant === 'hero' ? (narrow ? 20 : 22) : 17} />
 	</div>
 	<input
 		bind:this={inputEl}
 		bind:value={query}
 		class="gsearch-input"
 		type="search"
-		placeholder="Search apps or ask Bloud…"
+		{placeholder}
 		aria-label="Search apps or ask Bloud"
 		autocomplete="off"
 		spellcheck="false"
@@ -260,6 +281,24 @@
 
 	.gsearch-input::-webkit-search-cancel-button {
 		-webkit-appearance: none;
+	}
+
+	.gsearch.hero { width: 100%; }
+	.gsearch.hero .gsearch-icon { left: 22px; width: 22px; height: 22px; }
+	.gsearch.hero .gsearch-input {
+		height: 64px;
+		padding: 0 24px 0 58px;
+		font-size: 16.5px;
+		border-radius: 24px;
+		border: 1px solid var(--color-border-strong);
+		box-shadow: var(--shadow-sm), var(--shadow-md);
+	}
+	.gsearch.hero .gsearch-input:focus {
+		border-color: var(--color-accent-solid);
+		box-shadow: 0 0 0 4px var(--color-accent-softer), var(--shadow-sm), var(--shadow-md);
+	}
+	.gsearch.hero .gdrop {
+		left: 0; right: 0; top: calc(100% + 10px); width: auto; max-width: none; border-radius: 22px;
 	}
 
 	.gdrop {
@@ -401,6 +440,15 @@
 			top: 60px;
 			width: auto;
 			max-width: none;
+		}
+
+		.gsearch.hero { flex: none; width: 100%; }
+		.gsearch.hero .gsearch-icon { left: 18px; width: 20px; height: 20px; }
+		.gsearch.hero .gsearch-input {
+			height: 56px; font-size: 16px; border-radius: 20px; padding-left: 50px;
+		}
+		.gsearch.hero .gdrop {
+			position: absolute; left: 0; right: 0; top: calc(100% + 8px); width: auto; max-width: none;
 		}
 	}
 </style>
