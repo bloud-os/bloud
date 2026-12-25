@@ -6,6 +6,8 @@
 	import ThemeToggle from './ThemeToggle.svelte';
 	import { gridApps, isAdmin, select } from '$lib/store';
 	import { AppStatus } from '$lib/types';
+	import { uiMode } from '$lib/uiMode.svelte';
+	import { uiModeToggleLabel } from '$lib/uiMode';
 	import { resolve } from '$app/paths';
 	import type { RouteId } from '$app/types';
 
@@ -141,6 +143,15 @@
 			</span>
 		{/if}
 		<div class="footer-actions">
+			<button
+				type="button"
+				class="ui-mode-btn"
+				title={uiModeToggleLabel(uiMode.current)}
+				aria-label={uiModeToggleLabel(uiMode.current)}
+				onclick={() => uiMode.choose('next')}
+			>
+				<Icon name="grid" size={16} />
+			</button>
 			<ThemeToggle {collapsed} />
 			<form action="/auth/logout" method="POST" class="logout-form" data-sveltekit-reload>
 				<button
@@ -333,7 +344,8 @@
 		margin: 0;
 	}
 
-	.logout-btn {
+	.logout-btn,
+	.ui-mode-btn {
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -346,7 +358,8 @@
 		transition: background 0.15s ease, color 0.15s ease;
 	}
 
-	.logout-btn:hover {
+	.logout-btn:hover,
+	.ui-mode-btn:hover {
 		background: var(--color-bg-elevated);
 		color: var(--color-text);
 	}

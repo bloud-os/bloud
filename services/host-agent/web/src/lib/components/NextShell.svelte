@@ -1,7 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 	import type { Snippet } from 'svelte';
-	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
 	import type { RouteId } from '$app/types';
@@ -55,15 +54,6 @@
 	let menuOpen = $state(false);
 	let menuEl = $state<HTMLDivElement | null>(null);
 	let avatarBtnEl = $state<HTMLButtonElement | null>(null);
-	let searchQuery = $state('');
-
-	function handleSearch(event: SubmitEvent) {
-		event.preventDefault();
-		const query = searchQuery.trim();
-		if (!query) return;
-		void goto(resolve(query.startsWith('?') ? '/chat' : '/catalog'));
-		searchQuery = '';
-	}
 
 	function closeMenuAndFocus() {
 		menuOpen = false;
@@ -118,16 +108,15 @@
 		</nav>
 
 		<div class="top-actions">
-			<form class="search" role="search" onsubmit={handleSearch}>
+			<div class="search" role="search">
 				<Icon name="search" size={17} />
 				<input
 					type="search"
 					placeholder="Search apps or ask Bloud…"
 					aria-label="Search apps or ask Bloud"
 					autocomplete="off"
-					bind:value={searchQuery}
 				/>
-			</form>
+			</div>
 
 			<button
 				type="button"

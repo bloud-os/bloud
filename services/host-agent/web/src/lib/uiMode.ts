@@ -80,15 +80,3 @@ export function extractUiModeFlag(location: UiModeLocation): UiModeUrlResult {
 	const query = params.toString();
 	return { flag, url: `${location.pathname}${query ? `?${query}` : ''}${hash}` };
 }
-
-// Screens whose content has moved to the next look. Empty until a screen migrates.
-const NEXT_SCREENS: ReadonlySet<string> = new Set();
-
-export function screenUiMode(
-	screenKey: string,
-	mode: UiMode,
-	nextScreens: ReadonlySet<string> = NEXT_SCREENS
-): UiMode {
-	if (mode !== 'next') return 'classic';
-	return nextScreens.has(screenKey) ? 'next' : 'classic';
-}
