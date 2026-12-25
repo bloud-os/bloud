@@ -2,9 +2,9 @@
 /**
  * The one-shot prompt the top search hands to Chat through `?q=`.
  *
- * Chat reads the prompt once, fills the composer, and drops the parameter so a
- * reload cannot fill the box again. The helper stays free of SvelteKit so a unit
- * test can cover the decoding and the removal without a router.
+ * Chat reads the prompt once, sends it, and drops the parameter so a reload
+ * cannot send it again. The helper stays free of SvelteKit so a unit test can
+ * cover the decoding and the removal without a router.
  */
 
 export const CHAT_QUERY_PARAM = 'q';
