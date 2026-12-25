@@ -171,3 +171,25 @@ describe('enterAction', () => {
 		expect(enterAction('media', rows, 1)).toEqual({ kind: 'open-app', appId: 'navidrome' });
 	});
 });
+
+describe('search fallbacks and limits', () => {
+	it('formats a catalog id when the catalog entry has no display name', () => {
+		const matches = searchApps(
+			'media',
+			[{ catalogId: 'media-tools', displayName: '', description: '', category: 'Media' }],
+			[]
+		);
+		expect(matches[0]?.displayName).toBe('Media-tools');
+	});
+
+	it('caps the app rows and keeps the Ask Bloud row after them', () => {
+		const rows = buildSearchRows('a', CATALOG, INSTALLED, 2);
+		expect(rows.filter((row) => row.kind === 'app')).toHaveLength(2);
+		expect(rows.at(-1)).toEqual({ kind: 'ask', query: 'a' });
+	});
+
+	it('ignores an active row index that is off the list', () => {
+		const rows = buildSearchRows('media', CATALOG, INSTALLED);
+		expect(enterAction('media', rows, 99)).toEqual({ kind: 'open-app', appId: 'jellyfin' });
+	});
+});

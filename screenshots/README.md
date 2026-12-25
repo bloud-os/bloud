@@ -10,6 +10,17 @@ Refresh the set with one command:
 npm run screenshots
 ```
 
+The command can capture the classic look, the next look, or both:
+
+```bash
+node harness/bin/browser.mjs run screenshots --look classic --out screenshots
+node harness/bin/browser.mjs run screenshots --look next --out screenshots
+node harness/bin/browser.mjs run screenshots --look both --out screenshots
+```
+
+The next look writes every file with a `next-` prefix, so both looks share this
+directory and one refresh replaces every image it names.
+
 The command drives a running instance through the browser harness, so `./bloud
 dev` must be up. It signs in with `BLOUD_E2E_USERNAME` and `BLOUD_E2E_PASSWORD`,
 so the signed-in images show that account. See
@@ -30,6 +41,24 @@ replaces the file in place, so a diff shows what moved.
 | `settings-users` | Settings, Users tab: the accounts and the add form. |
 | `settings-ai` | Settings, AI tab: the chat, transcription, and embedding endpoints. |
 | `developer` | The developer status snapshot: orchestrator state and warnings. |
+
+The next look adds these files, under the `next-` prefix:
+
+| Screen | What it shows |
+|---|---|
+| `next-dashboard` | Next home: greeting, app launcher, server card, and activity. |
+| `next-catalog` | Next catalog: search, category chips, and app cards. |
+| `next-chat` | Next chat: sessions, conversation, and composer. |
+| `next-settings` | Next Settings landing: the summary rows and their links. |
+| `next-settings-general` | Next Settings, General: the host address and the clock. |
+| `next-settings-users` | Next Settings, Users: the accounts and the add form. |
+| `next-settings-ai` | Next Settings, AI: the endpoint pool and the role cards. |
+| `next-developer` | The developer graph inside the next shell. |
+| `next-advanced` | Advanced: the address, app status, tools, and system services. |
+| `next-logs` | Logs: the app selector, search, and the raw log lines. |
+| `next-terminal` | Terminal: the app picker and the container shell. |
+
+`signin` is one screen for both looks, because the identity provider serves it.
 
 | Width | What it stands for |
 |---|---|

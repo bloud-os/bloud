@@ -26,6 +26,11 @@ export interface HarnessSessionOptions {
   /** Time to let the page settle after a navigation, in milliseconds. Default 1500. */
   settleMs?: number;
   /**
+   * The look to ask for when opening a Bloud route. Default: whatever
+   * `BLOUD_HARNESS_LOOK` names, or the stored choice.
+   */
+  look?: Look;
+  /**
    * True when this session created its own browser context, so `close` may close
    * the context and not only the page. `fork` sets it; a borrowed page never has it.
    */
@@ -78,19 +83,31 @@ export const UI_ROUTES: Record<string, string> = {
   bloud: '/',
   dashboard: '/',
   catalog: '/catalog',
+  chat: '/chat',
   settings: '/settings',
+  'settings-general': '/settings/general',
   'settings-users': '/settings/users',
   'settings-ai': '/settings/ai',
   developer: '/developer',
+  advanced: '/advanced',
+  logs: '/logs',
+  terminal: '/terminal',
 };
 
 /** The two color schemes a run can force. */
 export type ColorScheme = 'light' | 'dark';
 
+/** The two looks the dashboard offers: classic, and the next redesign. */
+export type Look = 'classic' | 'next';
+
+/** The query parameter the web app reads to pick a look on first load. */
+export const LOOK_QUERY_PARAM = 'ui';
+
 /** Options for a second page in a browser context of its own. */
 export interface ForkOptions {
   signedIn?: boolean;
   colorScheme?: ColorScheme;
+  look?: Look;
 }
 
 /** The viewport a `--mobile` run drives: the narrow layout a phone gets. */
@@ -102,10 +119,15 @@ export const MOBILE_VIEWPORT = { width: 390, height: 844 };
  * Three shapes are accepted: a full URL, one of Bloud's own screen names, and
  * an app id, which becomes that app's subdomain origin.
  */
-export function targetUrl(target: string): string {
+export function targetUrl(target: string, look?: Look | null): string {
   if (/^(https?|file):\/\//.test(target)) return target;
   const route = UI_ROUTES[target.toLowerCase()];
-  return route === undefined ? appOrigin(target) : route;
+  if (route === undefined) return appOrigin(target);
+  if (!look) return route;
+  // An explicit flag beats the stored choice, so a sweep can ask for either
+  // look on a browser that has already visited the other one.
+  const separator = route.includes('?') ? '&' : '?';
+  return `${route}${separator}${LOOK_QUERY_PARAM}=${look}`;
 }
 
 /**
@@ -152,6 +174,19 @@ export class HarnessSession {
   }
 
   /**
+   * The look to request on each Bloud route, or null to leave the stored choice.
+   *
+   * `BLOUD_HARNESS_LOOK` may be `both` for a screenshot sweep; that names no
+   * single look, so an ordinary `open` leaves the page's choice alone and the
+   * sweep passes the look it wants to each `open`.
+   */
+  get look(): Look | null {
+    if (this.options.look) return this.options.look;
+    const fromEnv = process.env.BLOUD_HARNESS_LOOK;
+    return fromEnv === 'classic' || fromEnv === 'next' ? fromEnv : null;
+  }
+
+  /**
    * Put the page in the viewport the run asked for.
    *
    * The runner calls this once before a recipe touches the page, so a recipe
@@ -187,8 +222,8 @@ export class HarnessSession {
    * Open a target. A Bloud screen name opens that route, a bare app id opens
    * that app's origin, and anything with a scheme is used as given.
    */
-  async open(target: string): Promise<void> {
-    await this.page.goto(targetUrl(target), { waitUntil: 'domcontentloaded' });
+  async open(target: string, look?: Look | null): Promise<void> {
+    await this.page.goto(targetUrl(target, look ?? this.look), { waitUntil: 'domcontentloaded' });
     await this.settle();
     await this.page.waitForTimeout(this.settleMs);
   }
@@ -274,6 +309,7 @@ export class HarnessSession {
       signedIn: options.signedIn ?? true,
       settleMs: this.settleMs,
       colorScheme: scheme ?? undefined,
+      look: options.look ?? this.options.look,
       ownsContext: true,
     });
     if (forked.signedIn) {

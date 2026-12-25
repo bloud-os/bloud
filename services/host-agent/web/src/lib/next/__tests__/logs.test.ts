@@ -142,3 +142,32 @@ describe('classifyLogLine', () => {
 		expect(classifyLogLine(raw)).toBe(tone);
 	});
 });
+
+describe('log fallbacks and edge cases', () => {
+	it('falls back to the catalog id when an app has no display name', () => {
+		const choices = logAppChoices([appRecord('navidrome', { display_name: '' })]);
+		expect(choices).toEqual([{ id: 'navidrome', label: 'navidrome' }]);
+	});
+
+	it('sorts a line with an unreadable timestamp before dated lines', () => {
+		const merged = mergeLogLines([
+			[line('jellyfin', 'dated', '2026-12-24T14:00:00Z')],
+			[line('immich', 'undated', 'not a date')]
+		]);
+		expect(merged.map((entry) => entry.line)).toEqual(['undated', 'dated']);
+	});
+
+	it.each(['[CRITICAL] Disk full', 'panic: nil pointer', 'Traceback (most recent call last):'])(
+		'maps %s to an error',
+		(raw) => {
+			expect(classifyLogLine(raw)).toBe('error');
+		}
+	);
+
+	it('trims the query before highlighting matches', () => {
+		expect(highlightSegments('Startup complete', '  STARTUP ')).toEqual([
+			{ text: 'Startup', hit: true },
+			{ text: ' complete', hit: false }
+		]);
+	});
+});
