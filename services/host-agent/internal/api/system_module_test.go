@@ -320,7 +320,15 @@ func TestSystemHTTP_Status(t *testing.T) {
 	w := httptest.NewRecorder()
 	r.ServeHTTP(w, req)
 
-	assert.Equal(t, http.StatusOK, w.Code)
+	require.Equal(t, http.StatusOK, w.Code)
+	var body struct {
+		CPU    int    `json:"cpu"`
+		Memory int    `json:"memory"`
+		Disk   int    `json:"disk"`
+		Uptime uint64 `json:"uptime"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body))
+	assert.NotZero(t, body.Uptime, "uptime must come from the host")
 }
 
 // The Home Server and Activity cards read the last convergence pass and the

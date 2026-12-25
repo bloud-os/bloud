@@ -735,6 +735,8 @@ func TestAPI_SystemStatus(t *testing.T) {
 	assert.Contains(t, stats, "cpu", "response should contain cpu field")
 	assert.Contains(t, stats, "memory", "response should contain memory field")
 	assert.Contains(t, stats, "disk", "response should contain disk field")
+	assert.Contains(t, stats, "uptime", "response should contain uptime field")
+	assert.Greater(t, stats["uptime"].(float64), float64(0), "uptime should come from the host")
 }
 
 func TestAPI_Storage(t *testing.T) {
