@@ -50,7 +50,7 @@
 		<!-- Chooses the experience before the first paint, the same way the theme
 		     does. A URL flag outranks the stored choice and is stripped from the
 		     address bar so the URL stays shareable. The module reads `data-ui`
-		     on first render, which keeps the classic shell from flashing. -->
+		     on first render, which keeps the wrong shell from flashing. -->
 		<script>
 			(function () {
 				var KEY = 'bloud-ui-mode';
@@ -83,7 +83,7 @@
 						// A blocked storage is a storage with nothing in it.
 					}
 				}
-				if (mode === null) mode = 'classic';
+				if (mode === null) mode = 'next';
 				document.documentElement.setAttribute('data-ui', mode);
 			})();
 		</script>

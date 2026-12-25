@@ -146,9 +146,10 @@ The target is `bloud` for the dashboard, one of Bloud's own screens (`dashboard`
 app's origin, or any `http(s)` URL. `--anon` skips the sign-in, and `--mobile`
 drives a 390px viewport, which is the width the dashboard layouts break at.
 
-`--look classic|next|both` asks for a look on a Bloud screen. The flag is added
-to the route as `?ui=classic` or `?ui=next`, so it wins over the stored choice.
-`both` applies to the `screenshots` sweep only.
+`--look classic|next|both` asks for a look on a Bloud screen. The next look is
+the default; `?ui=classic` keeps the classic shell reachable for one release.
+The flag is added to the route as `?ui=classic` or `?ui=next`, so it wins over
+the stored choice. `both` applies to the `screenshots` sweep only.
 
 `--scheme light|dark` reports that color scheme to the page, which is the only way
 to see a second theme without changing your own system settings. A page can resolve
@@ -318,8 +319,8 @@ node harness/bin/browser.mjs run screenshots settings --out /tmp/shots
 BLOUD_SHOT_WIDTHS=390,1440 npm run screenshots
 ```
 
-`--look` picks the set: `classic` (the default), `next`, or `both`. The next
-look writes its files with a `next-` prefix, so both looks can share one
+`--look` picks the set: `classic` (the sweep default), `next`, or `both`. The
+next look writes its files with a `next-` prefix, so both looks can share one
 directory. `signin` is one screen for both looks because Authentik serves it.
 
 A stable name is what makes the set reusable. A timestamped capture leaves two

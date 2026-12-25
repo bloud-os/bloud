@@ -306,17 +306,12 @@ export default async function ({ api, page, check, note, shot, session, harness,
     before,
     'the instance holds the same user apps at the end',
   );
-  // The classic home screen (the one the toggle renders over) reads its
-  // external apps before the session identifies the caller, so it answers 401
-  // during a sign-in round trip. Catalog cards for apps with no icon answer 404
-  // on purpose. Both are set aside and printed, not hidden.
+  // The home screen reads its data before the session identifies the caller,
+  // so it answers 401 during a sign-in round trip. Catalog cards for apps with
+  // no icon answer 404 on purpose. Both are set aside and printed, not hidden.
   const setAside = { auth: 0, icons: new Set() };
   await check.noProblems('the next-look journeys recorded no problems', (problem) => {
     if (harness.isAuthRoundTripNoise(problem)) {
-      setAside.auth += 1;
-      return true;
-    }
-    if (problem.kind === 'http' && /\b401\b/.test(problem.detail) && /\/api\/external-apps$/.test(problem.url ?? '')) {
       setAside.auth += 1;
       return true;
     }

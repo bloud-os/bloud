@@ -1,6 +1,45 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { missingIconApp } from '../src/diagnostics';
+import { isAuthRoundTripNoise, missingIconApp } from '../src/diagnostics';
+
+describe('isAuthRoundTripNoise', () => {
+  it('matches the sign-in endpoints and the dashboard cold-load reads', () => {
+    for (const path of [
+      '/api/auth/me',
+      '/api/apps',
+      '/api/external-apps',
+      '/api/settings/public-url',
+      '/api/system/storage',
+      '/api/system/status',
+    ]) {
+      expect(
+        isAuthRoundTripNoise({
+          kind: 'http',
+          url: `http://localhost:8080${path}`,
+          detail: '401 on GET',
+        }),
+        path,
+      ).toBe(true);
+    }
+  });
+
+  it('ignores other paths and other statuses', () => {
+    expect(
+      isAuthRoundTripNoise({
+        kind: 'http',
+        url: 'http://localhost:8080/api/apps/installed',
+        detail: '401 on GET',
+      }),
+    ).toBe(false);
+    expect(
+      isAuthRoundTripNoise({
+        kind: 'http',
+        url: 'http://localhost:8080/api/apps',
+        detail: '500 on GET',
+      }),
+    ).toBe(false);
+  });
+});
 
 describe('missingIconApp', () => {
   it('names the app when a problem is its missing icon', () => {

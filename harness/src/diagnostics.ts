@@ -221,6 +221,12 @@ export function probeWebSocketUpgrade(
 }
 
 /**
+ * The dashboard reads that run before the identity provider answers who the
+ * caller is, so they answer 401 on a cold load in a fresh browser profile.
+ */
+const COLD_LOAD_PATHS = /\/api\/(?:apps|external-apps|settings\/public-url|system\/storage|system\/status)$/;
+
+/**
  * True for the 401 or 403 a page records while a sign-in round trip is in flight.
  *
  * An app that delegates authentication asks its own backend who the visitor is
@@ -230,8 +236,11 @@ export function probeWebSocketUpgrade(
  * filtered: nothing is dropped silently here.
  */
 export function isAuthRoundTripNoise(problem: Problem): boolean {
-  return (/\b40[13]\b/.test(problem.detail) || /status of a 40[13]/.test(problem.detail)) &&
-    /auth|session/i.test(`${problem.url ?? ''} ${problem.detail}`);
+  const isAuthFailure =
+    /\b40[13]\b/.test(problem.detail) || /status of a 40[13]/.test(problem.detail);
+  if (!isAuthFailure) return false;
+  if (/auth|session/i.test(`${problem.url ?? ''} ${problem.detail}`)) return true;
+  return COLD_LOAD_PATHS.test(problem.url ?? '');
 }
 
 /**
