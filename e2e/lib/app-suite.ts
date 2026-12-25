@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { expect, request, test } from '@playwright/test';
+import { pinClassicLook } from './fixtures';
 import type { BrowserContext, Page } from '@playwright/test';
 import {
   appHost,
@@ -169,6 +170,7 @@ export function describeApp(
       // login; a failure here is environment/auth, not app behavior.
       test.setTimeout(5 * 60_000);
       context = await browser.newContext();
+      await pinClassicLook(context);
       app.page = await context.newPage();
       await ensureSignedIn(app.page);
     });
