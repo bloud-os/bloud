@@ -246,11 +246,6 @@ func (m *homeModuleSimple) GetLayoutHandler() http.HandlerFunc {
 	}
 }
 
-type setLayoutRequest struct {
-	Revision  *int             `json:"revision"`
-	Positions []store.Position `json:"positions"`
-}
-
 // SetLayoutHandler saves the user's grid layout.
 func (m *homeModuleSimple) SetLayoutHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
