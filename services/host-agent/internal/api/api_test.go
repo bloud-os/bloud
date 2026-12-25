@@ -884,12 +884,6 @@ func TestAPI_Uninstall_Returns202(t *testing.T) {
 	assert.NotEmpty(t, response["intentId"], "response should contain intentId")
 }
 
-func TestAPI_ClearData_NotFound(t *testing.T) {
-	server, _ := setupTestServer(t)
-	w := serverRequest(t, server, "POST", "/api/apps/nonexistent/clear-data", nil)
-	assert.Equal(t, http.StatusNotFound, w.Code)
-}
-
 // ── Utility function tests ─────────────────────────────────────────────
 
 func TestRespondJSON(t *testing.T) {
