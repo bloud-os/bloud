@@ -18,23 +18,18 @@ func registerMCPExecTools(server *mcp.Server, mod *mcpModule) {
 		Name: "bloud_app_exec",
 		Description: "Run one command inside one installed app's container and " +
 			"report the exit code, stdout, and stderr. The command runs without a " +
-			"shell: command is the argv. Requires MCP writes enabled and a " +
-			"confirm argument exactly equal to the app. " +
-			"Input: {\"app\": \"<id>\", \"command\": [\"<argv>\"], \"confirm\": \"<id>\"}.",
+			"shell: command is the argv. Requires MCP writes enabled. " +
+			"Input: {\"app\": \"<id>\", \"command\": [\"<argv>\"]}.",
 	}, func(in appExecInput) string {
 		// The audit event includes the command because it is the tool's payload.
 		return in.App + " " + strings.Join(in.Command, " ")
 	}, mod.bloudAppExec)
 }
 
-// appExecInput is the bloud_app_exec argument: the app, the argv, and the
-// exact confirmation. confirm is optional on the wire like the uninstall
-// tool's: a missing confirm is refused by the danger gate with an error that
-// names the app.
+// appExecInput is the bloud_app_exec argument: the app and the argv.
 type appExecInput struct {
 	App     string   `json:"app"`
 	Command []string `json:"command"`
-	Confirm string   `json:"confirm,omitempty"`
 }
 
 // appExecDoc is the bloud_app_exec result: the captured output and the exit
@@ -47,11 +42,11 @@ type appExecDoc struct {
 }
 
 // bloudAppExec runs one argv command inside one installed app's container.
-// It is the danger tier: the write gate plus a confirm argument exactly
-// equal to the app. The container is resolved the way the terminal handler
-// resolves it: the app's declared container names, and for a multi-container
-// app the last declared container. An arbitrary container name is never
-// accepted. Every refusal happens before the container call.
+// The write gate and the tool annotations gate the call. The container is
+// resolved the way the terminal handler resolves it: the app's declared
+// container names, and for a multi-container app the last declared container.
+// An arbitrary container name is never accepted. Every refusal happens before
+// the container call.
 func (m *mcpModule) bloudAppExec(
 	ctx context.Context,
 	_ *mcp.CallToolRequest,
@@ -65,9 +60,6 @@ func (m *mcpModule) bloudAppExec(
 	}
 	if strings.TrimSpace(in.App) == "" {
 		return nil, appExecDoc{}, errors.New("app is required")
-	}
-	if err := m.requireConfirmation(in.Confirm, in.App); err != nil {
-		return nil, appExecDoc{}, err
 	}
 	if len(in.Command) == 0 {
 		return nil, appExecDoc{}, errors.New("command is required: pass at least one argv element")

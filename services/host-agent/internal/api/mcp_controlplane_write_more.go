@@ -31,8 +31,7 @@ func registerMCPControlPlaneWriteMoreTools(server *mcp.Server, mod *mcpModule) {
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_delete_user",
 		Description: "Delete a managed user. Destructive: requires MCP writes " +
-			"enabled and a confirm argument exactly equal to the username. " +
-			"Input: {\"username\": \"<name>\", \"confirm\": \"<name>\"}.",
+			"enabled. Input: {\"username\": \"<name>\"}.",
 	}, func(in deleteUserInput) string { return in.Username }, mod.bloudDeleteUser)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_add_external_app",
@@ -130,11 +129,9 @@ func (m *mcpModule) bloudCreateUser(
 	return nil, created, nil
 }
 
-// deleteUserInput is the bloud_delete_user argument: the username and the
-// exact confirmation.
+// deleteUserInput is the bloud_delete_user argument: the username.
 type deleteUserInput struct {
 	Username string `json:"username"`
-	Confirm  string `json:"confirm,omitempty"`
 }
 
 // deleteUserDoc is the bloud_delete_user result.
@@ -143,8 +140,7 @@ type deleteUserDoc struct {
 }
 
 // bloudDeleteUser deletes a managed user through the same method the admin
-// handler uses. It is the danger tier: the write gate plus a confirm argument
-// exactly equal to the username.
+// handler uses. The write gate and the tool annotations gate the call.
 func (m *mcpModule) bloudDeleteUser(
 	ctx context.Context,
 	_ *mcp.CallToolRequest,
@@ -155,9 +151,6 @@ func (m *mcpModule) bloudDeleteUser(
 	}
 	if strings.TrimSpace(in.Username) == "" {
 		return nil, deleteUserDoc{}, errors.New("username is required")
-	}
-	if err := m.requireConfirmation(in.Confirm, in.Username); err != nil {
-		return nil, deleteUserDoc{}, err
 	}
 	if err := m.settingsMod.DeleteManagedUser(ctx, in.Username); err != nil {
 		return nil, deleteUserDoc{}, err

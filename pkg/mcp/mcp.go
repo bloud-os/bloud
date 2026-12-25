@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
-// Package mcp holds the shared streamable-HTTP readiness probe. Every MCP
-// wrapper in the catalog proves it is serving with the same initialize
-// handshake. This package owns that probe so the five copies stay one.
+// Package mcp holds the shared streamable-HTTP readiness probe and the
+// bloud-mcp tool table. Every MCP wrapper in the catalog proves it is serving
+// with the same initialize handshake. This package owns that probe so the five
+// copies stay one.
 package mcp
 
 import (
