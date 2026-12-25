@@ -1,0 +1,62 @@
+# SPDX-License-Identifier: AGPL-3.0-only
+#
+# Publish design/mock.html on GitHub Pages. The mock loads icons and fonts
+# through relative paths, so the site keeps the repository layout:
+# design/mock.html, apps/<name>/icon.png, services/host-agent/web/static/fonts.
+name: Pages
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'design/**'
+      - 'apps/*/icon.png'
+      - 'services/host-agent/web/static/fonts/**'
+      - '.github/workflows/pages.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-24.04
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Build site
+        run: |
+          mkdir -p _site/apps _site/design _site/services/host-agent/web/static
+          cp design/mock.html _site/design/
+          cp -r design/screenshots _site/design/
+          cp services/host-agent/web/static/fonts -r _site/services/host-agent/web/static/
+          for dir in apps/*/; do
+            name=$(basename "$dir")
+            if [ -f "$dir/icon.png" ]; then
+              mkdir -p "_site/apps/$name"
+              cp "$dir/icon.png" "_site/apps/$name/icon.png"
+            fi
+          done
+          printf '%s\n' '<!doctype html><meta charset="utf-8"><meta http-equiv="refresh" content="0; url=design/mock.html"><a href="design/mock.html">Bloud dashboard mock</a>' > _site/index.html
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: _site
+
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -127,6 +127,14 @@ img{display:block}
 .gsearch-input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 .gsearch-input::-webkit-search-cancel-button{-webkit-appearance:none}
 .gdrop{position:absolute;top:calc(100% + 12px);right:0;width:380px;max-width:calc(100vw - 28px);background:var(--surface);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow-lg);padding:6px;z-index:50;overflow:hidden}
+
+/* home hero search: the focal point, not a toolbar field */
+.home-hero{max-width:760px;margin:0 auto 24px}
+.home-hero .gsearch{width:100%}
+.home-hero .gsearch-icon{left:22px;width:22px;height:22px;stroke-width:1.7}
+.home-hero .gsearch-input{height:64px;padding:0 24px 0 58px;font-size:16.5px;border-radius:24px;border:1px solid var(--line-strong);box-shadow:var(--shadow);background:var(--surface)}
+.home-hero .gsearch-input:focus{border-color:var(--accent);box-shadow:0 0 0 4px var(--accent-soft),var(--shadow)}
+.home-hero .gdrop{left:0;right:0;top:calc(100% + 10px);width:auto;max-width:none;border-radius:22px}
 .srow{display:flex;align-items:center;gap:10px;width:100%;min-height:48px;padding:6px 9px;border:0;background:none;text-align:left;border-radius:14px;color:var(--ink)}
 .srow:hover,.srow:focus-visible{background:var(--fill)}
 .srow .sicon{width:32px;height:32px;border-radius:10px;overflow:hidden;flex:none;background:var(--fill);display:grid;place-items:center}
@@ -186,7 +194,7 @@ main{max-width:1120px;margin:0 auto;padding:22px 24px 64px}
 .soft-card{background:var(--surface);border:1px solid var(--line);border-radius:24px;box-shadow:var(--shadow)}
 
 /* ---------- home ---------- */
-.home-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:12px}
+.home-head{display:flex;align-items:flex-end;justify-content:space-between;gap:14px;flex-wrap:wrap;margin-bottom:16px}
 .home-head h1{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:32px;line-height:1.1;letter-spacing:-.02em}
 .home-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:9px}
 .pill{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 11px;border-radius:999px;font-size:12.5px;font-weight:600;white-space:nowrap}
@@ -204,7 +212,7 @@ main{max-width:1120px;margin:0 auto;padding:22px 24px 64px}
 .attention b{font-weight:600;color:var(--ink);margin-right:4px}
 .attention .btn{margin-left:auto;flex:none}
 
-.launcher{padding:12px 14px 14px}
+.launcher{padding:14px 16px}
 .launcher-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;padding:0 2px}
 .launcher-head h2{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:21px;letter-spacing:-.012em}
 .launcher-head .sub{font-size:12px;color:var(--muted)}
@@ -223,7 +231,7 @@ main{max-width:1120px;margin:0 auto;padding:22px 24px 64px}
 .app-tile.add .ticon .ic{width:21px;height:21px}
 .app-tile.add .tname{color:var(--ink-2)}
 
-.home-lower{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);grid-template-areas:"server activity" "newhere activity";gap:14px;margin-top:14px}
+.home-lower{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);grid-template-areas:"server activity" "newhere activity";gap:14px 16px;margin-top:14px}
 .home-card{padding:15px 17px}
 .home-card h3{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:20px;letter-spacing:-.012em}
 .ac-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
@@ -618,6 +626,12 @@ main:has(#view-logs.active){padding-bottom:16px}
   .navpill{display:none}
   .top-actions{flex:1;justify-content:flex-end;gap:6px}
   .gsearch{flex:1;width:auto}
+  .home-head{margin-bottom:18px}
+  .home-hero{margin-bottom:18px}
+  .home-hero .gsearch{flex:none;width:100%}
+  .home-hero .gsearch-input{height:56px;font-size:16px;border-radius:20px;padding-left:50px}
+  .home-hero .gsearch-icon{left:18px;width:20px;height:20px}
+  .home-hero .gdrop{position:absolute;left:0;right:0;top:calc(100% + 8px);width:auto;max-width:none}
   .brand span{font-size:20px}
   .brand svg{width:23px;height:23px}
   .gdrop{position:fixed;left:10px;right:10px;top:60px;width:auto;max-width:none}
@@ -775,11 +789,6 @@ main:has(#view-logs.active){padding-bottom:16px}
       </a>
     </nav>
     <div class="top-actions">
-      <div class="gsearch" id="gsearch">
-        <svg class="ic gsearch-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
-        <input class="gsearch-input" id="globalSearch" type="search" placeholder="Search apps or ask Bloud…" aria-label="Search apps or ask Bloud" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gdrop" aria-autocomplete="list">
-        <div class="gdrop" id="gdrop" hidden></div>
-      </div>
       <button class="iconbtn theme-toggle" data-theme-toggle aria-label="Switch to dark theme">
         <svg class="ic sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>
         <svg class="ic moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 1 1 9.5 4a7 7 0 0 0 10.5 10.5z"/></svg>
@@ -813,19 +822,16 @@ main:has(#view-logs.active){padding-bottom:16px}
         <div>
           <div class="eyebrow">Your home server</div>
           <h1>Good evening, Daniel</h1>
-          <div class="home-meta">
-            <span id="homeHealth"></span>
-            <span class="addr-pill">http://localhost:8080<button class="copy" type="button" data-copy="http://localhost:8080" aria-label="Copy address" title="Copy address">
-              <svg class="ic" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h9"/></svg>
-            </button></span>
-          </div>
         </div>
-        <a class="btn btn-primary" href="#catalog">
-          <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add app
-        </a>
       </div>
 
-      <div id="homeAttention"></div>
+      <div class="home-hero">
+        <div class="gsearch" id="gsearch">
+          <svg class="ic gsearch-icon" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="gsearch-input" id="globalSearch" type="search" placeholder="Search apps, or ask Bloud anything…" aria-label="Search apps or ask Bloud" autocomplete="off" role="combobox" aria-expanded="false" aria-controls="gdrop" aria-autocomplete="list">
+          <div class="gdrop" id="gdrop" hidden></div>
+        </div>
+      </div>
 
       <section class="soft-card launcher" aria-label="Your apps">
         <div class="launcher-head">
@@ -1779,19 +1785,7 @@ function tileHTML(a){
 }
 function renderHome(){
   const ids = HOME_ORDER.filter(id => state[id]);
-  const attn = ids.filter(id => state[id] === 'attention');
-  $('#homeHealth').innerHTML = attn.length
-    ? '<span class="pill warn"><span class="dot warn"></span>' + attn.length + (attn.length === 1 ? ' app needs attention' : ' apps need attention') + '</span>'
-    : '<span class="pill ok"><span class="dot ok"></span>All systems healthy</span>';
-  $('#homeAttention').innerHTML = attn.map(id => {
-    const a = appById(id);
-    return '<div class="attention">' +
-      '<svg class="ic" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19z"/><path d="M12 9v5M12 17h.01"/></svg>' +
-      '<div class="atext"><b>' + esc(a.name) + ' needs a hand</b><span>It stopped. Open the logs to see what happened, or try again from the app.</span></div>' +
-      '<a class="btn btn-ghost btn-sm" href="#logs/' + id + '">Take a look</a>' +
-    '</div>';
-  }).join('');
-  $('#launcherCount').textContent = ids.length + ' installed';
+$('#launcherCount').textContent = ids.length + ' installed';
   $('#homeGrid').innerHTML = ids.map(id => tileHTML(appById(id))).join('') +
     '<a class="app-tile add" href="#catalog" title="Add an app"><span class="ticon"><svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></span><span class="tname">Add app</span></a>';
   $('#srvInstalled').textContent = ids.length;
@@ -2632,7 +2626,7 @@ $('#signinForm').addEventListener('submit', e => {
 
 /* search placeholder on compact layout */
 function syncSearchPlaceholder(){
-  searchInput.placeholder = window.innerWidth <= 900 ? 'Search…' : 'Search apps or ask Bloud…';
+  searchInput.placeholder = window.innerWidth <= 900 ? 'Search or ask Bloud…' : 'Search apps, or ask Bloud anything…';
 }
 window.addEventListener('resize', syncSearchPlaceholder);
 
