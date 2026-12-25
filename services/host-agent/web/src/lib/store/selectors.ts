@@ -23,7 +23,7 @@ import type { AISettings } from '$lib/clients/settingsClient';
 import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import type { ExternalApp } from '$lib/clients/settingsClient';
 import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
-import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
+import type { systemStatusResponse as SystemStats, StorageStats } from '$lib/clients/generated/types';
 import type { RootState } from './reducers';
 import { isGridApp } from './reducers/apps';
 import type { AppsState } from './reducers/apps';

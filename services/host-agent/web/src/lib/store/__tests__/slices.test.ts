@@ -153,7 +153,7 @@ describe('the system slice', () => {
 	it('records status and storage resources independently', () => {
 		let state = system(initialSystem, systemLoaded({
 			kind: 'status',
-			value: { cpu: 10, memory: 20, disk: 30 },
+			value: { cpu: 10, memory: 20, disk: 30, uptime: 120 },
 			at: 1
 		}));
 		expect(state.status.phase).toBe('ready');

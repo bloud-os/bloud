@@ -7,7 +7,7 @@
  * resource each.
  */
 
-import type { Stats as SystemStats, StorageStats } from '$lib/clients/generated/types';
+import type { systemStatusResponse as SystemStats, StorageStats } from '$lib/clients/generated/types';
 import {
 	SYSTEM_LOADED,
 	SYSTEM_READ_FAILED,

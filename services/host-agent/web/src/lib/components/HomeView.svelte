@@ -17,6 +17,7 @@
 	import ExternalAppContextMenu from '$lib/components/ExternalAppContextMenu.svelte';
 	import ExternalAppConfigModal from '$lib/components/ExternalAppConfigModal.svelte';
 	import ExternalAppRemoveModal from '$lib/components/ExternalAppRemoveModal.svelte';
+	import HomeDashboard from '$lib/components/HomeDashboard.svelte';
 	import WidgetPicker from '$lib/widgets/WidgetPicker.svelte';
 	import Button from '$lib/components/Button.svelte';
 	import Icon from '$lib/components/Icon.svelte';
@@ -34,6 +35,8 @@
 		useExternalApps
 	} from '$lib/store';
 	import type { ExternalApp } from '$lib/clients/settingsClient';
+	import { uiMode } from '$lib/uiMode.svelte';
+	import { screenUiMode } from '$lib/uiMode';
 
 	const installed = select(gridApps);
 
@@ -45,6 +48,7 @@
 	const readError = select((s) => s.apps.error);
 	const launchers = select((s) => s.launchers.items);
 	const widgets = select(enabledWidgetIds);
+	const mode = $derived(screenUiMode('home', uiMode.current));
 
 	// The Add menu. One control, one verb, three kinds of thing a home screen
 	// can gain. Before this the header carried "Browse catalog" (a button of its
@@ -177,7 +181,7 @@
 	// that have no link of their own.
 	function handleAppClick(app: App) {
 		if (!browser) return;
-		if (opensProgressInsteadOfLaunching(app)) {
+		if (opensProgressInsteadOfLaunching(app) || app.status === 'stopped') {
 			installModalApp = app;
 		}
 	}
@@ -278,6 +282,13 @@
 	}
 </script>
 
+{#if mode === 'next'}
+	<HomeDashboard
+		onAppClick={handleAppClick}
+		onAppContextMenu={handleContextMenu}
+		onLauncherContextMenu={handleLauncherContextMenu}
+	/>
+{:else}
 <div class="page">
 	<header class="page-header">
 		<div class="header-content">
@@ -343,6 +354,7 @@
 		/>
 	{/if}
 </div>
+{/if}
 
 <AppContextMenu
 	app={contextMenuApp}

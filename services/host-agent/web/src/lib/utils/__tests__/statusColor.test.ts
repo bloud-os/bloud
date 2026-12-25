@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { statusColor } from '../statusColor';
+import { needsAttention, statusColor } from '../statusColor';
 
 /**
  * The mapping is asserted against the design system's tokens rather than against
@@ -50,5 +50,20 @@ describe('statusColor', () => {
 	it('falls back to gray for unknown and empty statuses', () => {
 		expect(statusColor('bogus')).toBe('var(--color-text-secondary)');
 		expect(statusColor('')).toBe('var(--color-text-secondary)');
+	});
+});
+
+
+describe('needsAttention', () => {
+	it('marks stopped, failed, and error apps as needing attention', () => {
+		expect(needsAttention('stopped')).toBe(true);
+		expect(needsAttention('failed')).toBe(true);
+		expect(needsAttention('error')).toBe(true);
+	});
+
+	it('leaves the healthy and transitional states out of attention', () => {
+		for (const status of ['running', 'installing', 'starting', 'uninstalling']) {
+			expect(needsAttention(status)).toBe(false);
+		}
 	});
 });

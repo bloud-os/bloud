@@ -45,3 +45,8 @@ const STATUS_COLORS: Record<string, string> = {
 export function statusColor(status: string): string {
 	return STATUS_COLORS[status] ?? DEFAULT_COLOR;
 }
+
+/** An app that is stopped or has failed earns the attention state on Home. */
+export function needsAttention(status: string): boolean {
+	return status === 'failed' || status === 'error' || status === 'stopped';
+}

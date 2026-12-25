@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, it, expect } from 'vitest';
-import { clampPercent, formatAppName, formatBytes, formatPercent, formatSizeMB } from '../format';
+import {
+	clampPercent,
+	formatActivity,
+	formatAppName,
+	formatBytes,
+	formatGreeting,
+	formatPercent,
+	formatRelativeTime,
+	formatSizeMB,
+	formatUptime
+} from '../format';
 
 describe('formatBytes', () => {
 	it('keeps whole bytes unitless of a decimal', () => {
@@ -72,5 +82,59 @@ describe('formatAppName', () => {
 		expect(formatAppName('jellyfin')).toBe('Jellyfin');
 		expect(formatAppName('aFFiNE')).toBe('AFFiNE');
 		expect(formatAppName('')).toBe('');
+	});
+});
+
+
+describe('formatUptime', () => {
+	it('shows days and hours, then hours and minutes, then minutes', () => {
+		expect(formatUptime(3 * 86400 + 4 * 3600 + 25 * 60)).toBe('3d 4h');
+		expect(formatUptime(4 * 3600 + 25 * 60)).toBe('4h 25m');
+		expect(formatUptime(25 * 60)).toBe('25m');
+	});
+
+	it('handles a missing or invalid reading without inventing a value', () => {
+		expect(formatUptime(Number.NaN)).toBe('Unavailable');
+		expect(formatUptime(-1)).toBe('Unavailable');
+		expect(formatUptime(0)).toBe('0m');
+	});
+});
+
+describe('formatRelativeTime', () => {
+	const NOW = Date.parse('2026-12-25T12:00:00Z');
+	const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
+
+	it('steps from just now through minutes, hours, and days', () => {
+		expect(formatRelativeTime(ago(12), NOW)).toBe('Just now');
+		expect(formatRelativeTime(ago(120), NOW)).toBe('2 min ago');
+		expect(formatRelativeTime(ago(3600), NOW)).toBe('1 hr ago');
+		expect(formatRelativeTime(ago(86400), NOW)).toBe('Yesterday');
+		expect(formatRelativeTime(ago(2 * 86400), NOW)).toBe('2 days ago');
+	});
+
+	it('reports an unreadable time as never', () => {
+		expect(formatRelativeTime('', NOW)).toBe('Never');
+		expect(formatRelativeTime('not-a-date', NOW)).toBe('Never');
+	});
+});
+
+describe('formatGreeting', () => {
+	it('uses the hour for the greeting and names the person when known', () => {
+		expect(formatGreeting(8, 'Daniel')).toBe('Good morning, Daniel');
+		expect(formatGreeting(14, 'Daniel')).toBe('Good afternoon, Daniel');
+		expect(formatGreeting(20, 'Daniel')).toBe('Good evening, Daniel');
+		expect(formatGreeting(20, '  ')).toBe('Good evening');
+	});
+});
+
+describe('formatActivity', () => {
+	it('turns the known lifecycle events into short readable lines', () => {
+		expect(formatActivity('intent_enqueued', 'InstallAppIntent')).toBe('Install requested');
+		expect(formatActivity('converge_complete', '1 intent(s)')).toBe('Check finished: 1 intent(s)');
+		expect(formatActivity('resync_cost_watch', '')).toBe('A check took longer than expected');
+	});
+
+	it('keeps an unknown event readable instead of dropping it', () => {
+		expect(formatActivity('catalog_refreshed', '3 apps')).toBe('catalog refreshed: 3 apps');
 	});
 });
