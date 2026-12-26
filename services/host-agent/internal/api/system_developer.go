@@ -402,6 +402,11 @@ func (m *systemModule) integrationTargets(app *store.InstalledApp, external exte
 				providerID := provider.App
 				if provider.IsSetting() {
 					providerID = strings.TrimPrefix(node, "external:")
+					// Inference revisions are keyed by the binding's provider, which is
+					// SettingProviderSource for the instance's own endpoint setting.
+					if label == "inference" {
+						providerID = catalog.SettingProviderSource
+					}
 				}
 				add(label, node, providerID)
 			}

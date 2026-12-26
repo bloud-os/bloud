@@ -254,14 +254,14 @@ func TestSystemHTTP_DeveloperGraph_EmptyVerifiedAtNeverReadsVerified(t *testing.
 	assert.NotEqual(t, "verified", edge.State)
 }
 
-func TestSystemHTTP_DeveloperGraph_SettingProviderEdgeReadsItsRecordRevision(t *testing.T) {
+func TestSystemHTTP_DeveloperGraph_InferenceSettingEdgeReadsItsRevision(t *testing.T) {
 	now := time.Now().UTC()
 	registry, ai := aiPoolServingChat(t, "u1", "Main", "https://api.example.com/v1")
 	mod := newSystemModule(t, systemModuleOpts{
 		externalApps: registry,
 		ai:           ai,
 		revisions: &fakeEdgeRevisions{rows: []*store.IntegrationRevision{{
-			Consumer: "hermes", Contract: "inference", Provider: "u1",
+			Consumer: "hermes", Contract: "inference", Provider: catalog.SettingProviderSource,
 			Desired: "hash-a", Applied: "hash-a",
 			AppliedAt:  now.Add(-time.Minute).Format(time.RFC3339),
 			VerifiedAt: now.Add(-time.Minute).Format(time.RFC3339),
