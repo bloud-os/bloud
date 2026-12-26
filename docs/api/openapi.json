@@ -1236,6 +1236,12 @@
               "$ref": "#/components/schemas/ResyncRestartSignal"
             },
             "type": "array"
+          },
+          "staleIntegrations": {
+            "items": {
+              "$ref": "#/components/schemas/StaleEdge"
+            },
+            "type": "array"
           }
         },
         "required": [
@@ -1586,6 +1592,29 @@
           "authentikReady",
           "setupRequired",
           "systemReady"
+        ],
+        "type": "object"
+      },
+      "StaleEdge": {
+        "properties": {
+          "consumer": {
+            "type": "string"
+          },
+          "contract": {
+            "type": "string"
+          },
+          "provider": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "consumer",
+          "contract",
+          "provider",
+          "reason"
         ],
         "type": "object"
       },

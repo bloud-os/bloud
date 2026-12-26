@@ -58,6 +58,9 @@ type OrchestratorStatus struct {
 	// instance, not a broken one, and it is invisible to every other watch.
 	// Empty when no node has crossed the threshold.
 	ResyncCostSignals []ResyncCostSignal `json:"resyncCostSignals,omitempty"`
+	// StaleIntegrations lists the edges whose desired inputs differ from the
+	// hash last applied, with the reason the pass recorded.
+	StaleIntegrations []StaleEdge `json:"staleIntegrations,omitempty"`
 }
 
 // ActivityEvent records a single orchestrator lifecycle event.
@@ -140,7 +143,11 @@ type Orchestrator struct {
 	positions store.PositionStoreInterface
 	// revisions stores durable integration edge and node config revisions. Nil
 	// disables the row reconcile step.
-	revisions store.RevisionStoreInterface
+	revisions     store.RevisionStoreInterface
+	revisionsMu   sync.Mutex
+	edgeSnapshots map[store.EdgeKey]edgeSnapshot
+	nodeSnapshots map[string]nodeSnapshot
+	staleEdges    []StaleEdge
 	// ai is the endpoint pool and the capability selections that point at it. It
 	// reads the two stores above and the secrets manager, so it is built here
 	// rather than passed in: there is exactly one correct wiring and a second
@@ -435,6 +442,15 @@ func intentCount(n int) string {
 // Returns an error only for infrastructure failures (e.g. corrupt graph);
 // individual app lifecycle errors are recorded as ERROR status on the node.
 func (o *Orchestrator) Reconcile(ctx context.Context) error {
+	if o.revisions != nil && o.appStore != nil {
+		if apps, err := o.appStore.GetAll(); err == nil {
+			appMap := make(map[string]*store.InstalledApp, len(apps))
+			for _, app := range apps {
+				appMap[app.CatalogID] = app
+			}
+			o.refreshRevisions(appMap)
+		}
+	}
 	levels, err := o.graph.GetTopologicalLevels()
 	if err != nil {
 		return fmt.Errorf("get topological levels: %w", err)

@@ -3,12 +3,18 @@
 package orchestrator
 
 import (
+	"context"
+	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/mock"
 	"github.com/stretchr/testify/require"
 
+	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/engine/graph"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/bloud-os/bloud/services/host-agent/internal/testdb"
 )
@@ -51,6 +57,149 @@ func TestReconcileIntegrationRevisions_DeletesOrphanRows(t *testing.T) {
 	assert.Empty(t, radarr)
 }
 
+func TestDesiredEdgeHash_DeterministicAndInputSensitive(t *testing.T) {
+	ref := bindings.ProviderRef{
+		Kind: bindings.ProviderKindApp, App: "sonarr", Installed: true,
+		Node: "apps-sonarr", Port: 8989,
+		BaseURL: "http://apps-sonarr:8989", LocalURL: "http://localhost:8989",
+	}
+	base := edgeHashInput{
+		Contract: "pvr",
+		Requires: []string{"apiKey"},
+		Ref:      ref,
+		Payload:  bindings.PVRBinding{ProviderRef: ref, APIKey: "key-one"},
+	}
+	hash := desiredEdgeHash(base)
+	args := []any{map[string]string{"alpha": "1", "beta": "2"}}
+	assert.Equal(t, desiredEdgeHash(args...), desiredEdgeHash(map[string]string{"beta": "2", "alpha": "1"}),
+		"map key order must not change the hash")
+
+	secretChanged := base
+	secretChanged.Payload = bindings.PVRBinding{ProviderRef: ref, APIKey: "key-two"}
+	assert.NotEqual(t, hash, desiredEdgeHash(secretChanged), "a changed secret changes the hash")
+
+	addressChanged := base
+	addressChanged.Ref.BaseURL = "http://apps-sonarr:9999"
+	assert.NotEqual(t, hash, desiredEdgeHash(addressChanged), "a changed address changes the hash")
+
+	requiresChanged := base
+	requiresChanged.Requires = nil
+	assert.NotEqual(t, hash, desiredEdgeHash(requiresChanged), "a changed requires list changes the hash")
+
+	assert.NotEqual(t, desiredEdgeHash(map[string]string{"path": "/one"}),
+		desiredEdgeHash(map[string]string{"path": "/other"}), "a changed value changes the hash")
+
+	installedChanged := base
+	installedChanged.Ref.Installed = false
+	assert.NotEqual(t, hash, desiredEdgeHash(installedChanged), "a changed Installed flag changes the hash")
+}
+
+type revisionHarness struct {
+	orch    *Orchestrator
+	apps    *FakeAppStore
+	secrets *fakeSecrets
+	revs    *store.RevisionStore
+	cfg     *switchableConfigurator
+}
+
+func newRevisionHarness(t *testing.T) *revisionHarness {
+	t.Helper()
+	g := graph.New(graph.NewMapRepository())
+	require.NoError(t, g.AddNode(resyncNode))
+	require.NoError(t, g.SetTargetStatus(resyncNode, graph.StatusRunning))
+	require.NoError(t, g.SetActualStatus(resyncNode, graph.StatusRunning, ""))
+
+	apps := NewFakeAppStore()
+	install(t, apps, "sonarr", nil)
+	install(t, apps, "prowlarr", nil)
+
+	consumer := consumerApp("sonarr", "pvr", catalog.Integration{Requires: []string{"apiKey"}}, "prowlarr")
+	consumer.Containers = []catalog.ContainerDef{{Name: resyncNode, Image: "example/sonarr:1"}}
+	provider := providerApp("prowlarr", 9696, "pvr", catalog.ContractProvides{Secrets: []string{"apiKey"}})
+	cache := NewFakeCatalogCache()
+	cache.AddApp(consumer)
+	cache.AddApp(provider)
+
+	secrets := newFakeSecrets()
+	secrets.publish("prowlarr", "apiKey", "key-one")
+	cfg := &switchableConfigurator{node: resyncNode}
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", mock.Anything).Return(cfg).Maybe()
+	revs := store.NewRevisionStore(testdb.SetupTestDB(t))
+	orch := NewOrchestrator(g, registry, cache, t.TempDir(), newTestLogger(), OrchestratorConfig{
+		Tuning: TuningConfig{HealthCheckTimeout: 100 * time.Millisecond},
+		Stores: StoresConfig{AppStore: apps, Secrets: secrets, Revisions: revs},
+	})
+	orch.registerContainerOwner(resyncNode, "sonarr")
+	return &revisionHarness{orch: orch, apps: apps, secrets: secrets, revs: revs, cfg: cfg}
+}
+
+func (h *revisionHarness) pass(t *testing.T) {
+	t.Helper()
+	require.NoError(t, h.orch.Reconcile(context.Background()))
+}
+
+func TestRevisionAppliedOnSuccessAndStaleOnRotationFailure(t *testing.T) {
+	h := newRevisionHarness(t)
+
+	h.pass(t)
+	rows, err := h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	first := *rows[0]
+	require.NotEmpty(t, first.Desired)
+	assert.Equal(t, first.Desired, first.Applied, "a successful resync records the desired hash as applied")
+	assert.Empty(t, h.orch.Status().StaleIntegrations)
+
+	h.secrets.publish("prowlarr", "apiKey", "key-two")
+	h.cfg.postStartErr = errors.New("poststart failed")
+	h.pass(t)
+	rows, err = h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, first.Applied, rows[0].Applied, "a failed PostStart leaves applied at the old hash")
+	assert.NotEqual(t, rows[0].Applied, rows[0].Desired, "the row stays stale")
+	assert.Equal(t, "provider credential changed", rows[0].Reason)
+
+	stale := h.orch.Status().StaleIntegrations
+	require.Len(t, stale, 1)
+	assert.Equal(t, "sonarr", stale[0].Consumer)
+	assert.Equal(t, "pvr", stale[0].Contract)
+	assert.Equal(t, "prowlarr", stale[0].Provider)
+	assert.Equal(t, "provider credential changed", stale[0].Reason)
+
+	h.cfg.postStartErr = nil
+	h.cfg.prestartErr = errors.New("prestart failed")
+	h.pass(t)
+	rows, err = h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	assert.Equal(t, first.Applied, rows[0].Applied, "a failed PreStart leaves applied at the old hash")
+	assert.Equal(t, "provider credential changed", rows[0].Reason)
+}
+
+func TestRevisionSettingsChangeUpdatesNodeHash(t *testing.T) {
+	h := newRevisionHarness(t)
+	cache := h.orch.catalog.(*FakeCatalogCache)
+	consumer, err := cache.Get("sonarr")
+	require.NoError(t, err)
+	consumer.Config = map[string]catalog.ConfigField{
+		"enabled": {Type: "bool", Default: false},
+	}
+
+	h.pass(t)
+	before, err := h.revs.GetNode(resyncNode)
+	require.NoError(t, err)
+	require.NotNil(t, before)
+
+	require.NoError(t, h.apps.SetAppConfig("sonarr", map[string]any{"enabled": true}))
+	h.pass(t)
+	after, err := h.revs.GetNode(resyncNode)
+	require.NoError(t, err)
+	require.NotNil(t, after)
+	assert.NotEqual(t, before.Desired, after.Desired, "the pass reads the stored setting and updates the hash")
+	assert.Equal(t, after.Desired, after.Applied)
+}
+
 func TestReconcileIntegrationRevisions_DeletesExternalAppMissingFromCatalog(t *testing.T) {
 	apps := NewFakeAppStore()
 	install(t, apps, "affine-mcp", nil)
@@ -80,4 +229,80 @@ func TestReconcileIntegrationRevisions_DeletesExternalAppMissingFromCatalog(t *t
 	got, err := revisions.GetByConsumer("affine-mcp")
 	require.NoError(t, err)
 	assert.Empty(t, got)
+}
+
+func TestStaleEdgeReasonVocabulary(t *testing.T) {
+	base := edgeSnapshot{Installed: true, SecretHash: "secret-a", AddressHash: "address-a", PublicURLHash: "url-a"}
+	cases := []struct {
+		name      string
+		prev, cur edgeSnapshot
+		hasPrev   bool
+		want      string
+	}{
+		{name: "no previous snapshot", cur: base, want: "catalog metadata changed"},
+		{name: "provider installed", prev: base, cur: edgeSnapshot{Installed: true, SecretHash: "secret-a", AddressHash: "address-a", PublicURLHash: "url-a"}, hasPrev: true, want: "catalog metadata changed"},
+		{name: "provider uninstalled", prev: base, cur: edgeSnapshot{Installed: false, SecretHash: "secret-a", AddressHash: "address-a", PublicURLHash: "url-a"}, hasPrev: true, want: "provider uninstalled"},
+		{name: "provider credential changed", prev: base, cur: edgeSnapshot{Installed: true, SecretHash: "secret-b", AddressHash: "address-a", PublicURLHash: "url-a"}, hasPrev: true, want: "provider credential changed"},
+		{name: "provider address changed", prev: base, cur: edgeSnapshot{Installed: true, SecretHash: "secret-a", AddressHash: "address-b", PublicURLHash: "url-a"}, hasPrev: true, want: "provider address changed"},
+		{name: "public URL changed", prev: base, cur: edgeSnapshot{Installed: true, SecretHash: "secret-a", AddressHash: "address-a", PublicURLHash: "url-b"}, hasPrev: true, want: "public URL changed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			assert.Equal(t, tc.want, staleEdgeReason(tc.prev, tc.cur, tc.hasPrev))
+		})
+	}
+	installed := edgeSnapshot{Installed: true, SecretHash: "s", AddressHash: "a", PublicURLHash: "u"}
+	notInstalled := installed
+	notInstalled.Installed = false
+	assert.Equal(t, "provider installed", staleEdgeReason(notInstalled, installed, true))
+}
+
+func TestCanonicalHashHandlesValueKinds(t *testing.T) {
+	type sample struct {
+		Enabled bool
+		Count   int
+		Size    uint
+		Ratio   float64
+		Name    string
+		Values  map[string]int
+	}
+	s := &sample{Enabled: true, Count: -2, Size: 3, Ratio: 1.5, Name: "x", Values: map[string]int{"b": 2, "a": 1}}
+	hash := canonicalHash(s, nil, []string{"b", "a"}, []byte("bytes"), []any{true, int64(1), uint64(2), 1.25})
+	assert.Len(t, hash, 64)
+	assert.Equal(t, hash, canonicalHash(s, nil, []string{"a", "b"}, []byte("bytes"), []any{true, int64(1), uint64(2), 1.25}))
+	assert.Equal(t, "public URL changed", nodeStaleReason(nodeSnapshot{PublicURL: "http://old"}, nodeSnapshot{PublicURL: "http://new"}, true))
+	assert.Equal(t, "catalog metadata changed", nodeStaleReason(nodeSnapshot{PublicURL: "http://same"}, nodeSnapshot{PublicURL: "http://same"}, true))
+}
+
+func TestRevisionProviderInstalledUninstalledAndAddressReasons(t *testing.T) {
+	h := newRevisionHarness(t)
+	h.pass(t)
+
+	h.cfg.postStartErr = errors.New("fail")
+	require.NoError(t, h.apps.Uninstall("prowlarr"))
+	h.pass(t)
+	rows, err := h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "provider uninstalled", rows[0].Reason)
+
+	h.cfg.postStartErr = nil
+	h.pass(t)
+	install(t, h.apps, "prowlarr", nil)
+	h.cfg.postStartErr = errors.New("fail")
+	h.pass(t)
+	rows, err = h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	assert.Equal(t, "provider installed", rows[0].Reason)
+
+	h.cfg.postStartErr = nil
+	h.pass(t)
+	provider, err := h.orch.catalog.Get("prowlarr")
+	require.NoError(t, err)
+	provider.Port = 9999
+	h.cfg.postStartErr = errors.New("fail")
+	h.pass(t)
+	rows, err = h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	assert.Equal(t, "provider address changed", rows[0].Reason)
 }
