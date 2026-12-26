@@ -23,6 +23,8 @@ export interface AppEntry {
 	id: string;
 	displayName: string;
 	status: StatusView;
+	derived?: boolean;
+	derivedReason?: string;
 }
 
 export interface ContainerEntry {
@@ -123,7 +125,9 @@ function appEntry(node: GraphNode): AppEntry {
 	return {
 		id: node.id,
 		displayName: node.displayName || node.id,
-		status: statusFor(node)
+		status: statusFor(node),
+		derived: node.derived,
+		derivedReason: node.derivedReason
 	};
 }
 

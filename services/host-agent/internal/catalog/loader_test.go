@@ -329,3 +329,78 @@ func TestValidateOffer_DuplicateCheckPreservesAdjacentOnly(t *testing.T) {
 	require.NoError(t, validateContractSecrets("test", contract, offer))
 	require.NoError(t, validateOperatorValues("test", contract, offer))
 }
+
+func TestLoader_AgentDerivedMetadata(t *testing.T) {
+	dir := t.TempDir()
+	writeAppDir(t, dir, "immich", `name: immich
+displayName: Immich
+description: Photos
+category: media
+`)
+	writeAppDir(t, dir, "immich-mcp", `name: immich-mcp
+displayName: Immich MCP
+description: Tools
+category: productivity
+agentToolsFor: [immich]
+`)
+	writeAppDir(t, dir, "hermes", `name: hermes
+displayName: Hermes
+description: Agent
+category: productivity
+agentRuntime: true
+`)
+
+	apps, err := NewLoader(dir).LoadAll()
+	require.NoError(t, err)
+	assert.True(t, apps["hermes"].AgentRuntime)
+	assert.Equal(t, []string{"immich"}, apps["immich-mcp"].AgentToolsFor)
+	assert.True(t, apps["hermes"].IsDerived())
+	assert.True(t, apps["immich-mcp"].IsDerived())
+	assert.False(t, apps["immich"].IsDerived())
+}
+
+func TestLoader_RejectsEmptyAgentToolsFor(t *testing.T) {
+	for _, line := range []string{"agentToolsFor: []\n", "agentToolsFor:\n"} {
+		dir := writeMetadataApp(t, `name: sso-app
+displayName: SSO App
+description: An app
+category: productivity
+`+line)
+		_, err := NewLoader(dir).LoadAll()
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "agentToolsFor must name at least one catalog app")
+	}
+}
+
+func TestLoader_RejectsUnknownAgentToolsForID(t *testing.T) {
+	dir := t.TempDir()
+	writeAppDir(t, dir, "wrapper", `name: wrapper
+displayName: Wrapper
+description: Tools
+category: productivity
+agentToolsFor: [missing]
+`)
+	_, err := NewLoader(dir).LoadAll()
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `agentToolsFor names "missing", which is not in the catalog`)
+}
+
+func TestShippedMetadata_AgentDerivedAssignments(t *testing.T) {
+	apps, err := NewLoader(realCatalogDir(t)).LoadAll()
+	require.NoError(t, err)
+	assert.True(t, apps["hermes"].AgentRuntime)
+	want := map[string][]string{
+		"immich-mcp":    {"immich"},
+		"affine-mcp":    {"affine"},
+		"dav-mcp":       {"radicale"},
+		"ha-mcp":        {"homeassistant"},
+		"navidrome-mcp": {"navidrome"},
+		"arr-mcp":       {"seerr", "sonarr", "radarr", "lidarr", "prowlarr", "jellyfin"},
+	}
+	for id, targets := range want {
+		app, ok := apps[id]
+		require.True(t, ok, id)
+		assert.Equal(t, targets, app.AgentToolsFor, id)
+	}
+	assert.False(t, apps["bloud-mcp"].IsDerived(), "bloud-mcp stays a system app")
+}

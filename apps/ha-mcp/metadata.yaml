@@ -11,6 +11,9 @@ estimatedSizeMB: 320
 # reconciled, and routed like every other.
 headless: true
 
+# Derived install: Bloud installs this wrapper while inference is configured and a target app is installed.
+agentToolsFor: [homeassistant]
+
 # A wrapper, not Home Assistant itself. ha-mcp is a standalone MCP server that
 # talks to Home Assistant over its REST and WebSocket APIs with a long-lived
 # access token, so the target needs no plugin and no restart.

@@ -550,3 +550,17 @@ func TestLoader_LoadGraph_WithRealCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestMemoryCache_GetUserAppsHidesDerivedApps(t *testing.T) {
+	cache := NewMemoryCache()
+	cache.apps = map[string]*App{
+		"jellyfin":   {CatalogID: "jellyfin", DisplayName: "Jellyfin"},
+		"hermes":     {CatalogID: "hermes", DisplayName: "Hermes", AgentRuntime: true},
+		"immich-mcp": {CatalogID: "immich-mcp", DisplayName: "Immich MCP", AgentToolsFor: []string{"immich"}},
+		"traefik":    {CatalogID: "traefik", DisplayName: "Traefik", IsSystem: true},
+	}
+	apps, err := cache.GetUserApps()
+	require.NoError(t, err)
+	require.Len(t, apps, 1)
+	assert.Equal(t, "jellyfin", apps[0].CatalogID)
+}

@@ -96,6 +96,7 @@ var Migrations = []Migration{
 	{15, "apps.clear_data", ensureColumn("apps", "clear_data", "INTEGER NOT NULL DEFAULT 0")},
 	{16, "apps.config", ensureColumn("apps", "config", "TEXT NOT NULL DEFAULT '{}'")},
 	{17, "user_preferences.layout_revision", ensureColumn("user_preferences", "layout_revision", "INTEGER NOT NULL DEFAULT 0")},
+	{18, "apps.derived", ensureColumn("apps", "derived", "INTEGER NOT NULL DEFAULT 0")},
 }
 
 // retiredChange is the body of a ledger entry whose subject no longer

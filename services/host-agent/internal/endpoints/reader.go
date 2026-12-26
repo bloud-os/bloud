@@ -404,6 +404,24 @@ func (r *Reader) Resolve(contract string) (Endpoint, Selection, bool) {
 	return e, sel, true
 }
 
+// ResolveInference answers whether inference is configured: the selection
+// names an endpoint in the pool and that endpoint has a model source, either
+// the selected model or a discovered model list. The inference binding and the
+// derived-install pass both call this function.
+func (r *Reader) ResolveInference() (Endpoint, Selection, bool) {
+	e, sel, ok := r.Resolve(ContractInference)
+	if !ok {
+		return Endpoint{}, Selection{}, false
+	}
+	if strings.TrimSpace(sel.Model) == "" && len(e.Models) == 0 {
+		return Endpoint{}, Selection{}, false
+	}
+	if _, err := e.Parsed(); err != nil {
+		return Endpoint{}, Selection{}, false
+	}
+	return e, sel, true
+}
+
 // ResolvedRecords projects every configured capability into the record shape
 // resolution already speaks. A capability with no resolvable endpoint is
 // omitted. The records are a view, not stored rows, and nothing writes them
@@ -411,7 +429,14 @@ func (r *Reader) Resolve(contract string) (Endpoint, Selection, bool) {
 func (r *Reader) ResolvedRecords() []*store.ExternalApp {
 	out := make([]*store.ExternalApp, 0, len(Capabilities))
 	for _, capability := range Capabilities {
-		e, sel, ok := r.Resolve(capability)
+		var e Endpoint
+		var sel Selection
+		var ok bool
+		if capability == ContractInference {
+			e, sel, ok = r.ResolveInference()
+		} else {
+			e, sel, ok = r.Resolve(capability)
+		}
 		if !ok {
 			continue
 		}

@@ -461,6 +461,7 @@ func (f *FakeAppStore) Install(catalogID, displayName, version string, integrati
 	if opts != nil {
 		app.Port = opts.Port
 		app.IsSystem = opts.IsSystem
+		app.Derived = opts.Derived
 	}
 	f.apps[catalogID] = app
 	f.notify(store.Change{Kind: store.ChangeInstall, ID: catalogID})
@@ -546,6 +547,15 @@ func (f *FakeAppStore) SetClearData(name string, clearData bool) error {
 	defer f.mu.Unlock()
 	if app, ok := f.apps[name]; ok {
 		app.ClearData = clearData
+	}
+	return nil
+}
+
+func (f *FakeAppStore) SetDerived(name string, derived bool) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if app, ok := f.apps[name]; ok {
+		app.Derived = derived
 	}
 	return nil
 }

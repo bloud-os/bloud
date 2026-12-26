@@ -11,6 +11,9 @@ estimatedSizeMB: 220
 # reconciled, and routed like every other.
 headless: true
 
+# Derived install: Bloud installs this wrapper while inference is configured and a target app is installed.
+agentToolsFor: [navidrome]
+
 # A wrapper, not Navidrome itself. It ships no music server of its own and exists
 # only to put a tool surface in front of one, using the same Navidrome account a
 # Subsonic client would use.

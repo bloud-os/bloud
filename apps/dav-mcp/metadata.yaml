@@ -11,6 +11,9 @@ estimatedSizeMB: 170
 # reconciled, and routed like every other.
 headless: true
 
+# Derived install: Bloud installs this wrapper while inference is configured and a target app is installed.
+agentToolsFor: [radicale]
+
 # A wrapper, not the calendar server itself. dav-mcp serves streamable HTTP
 # directly, so there is no bridge process in front of it: the app is one
 # container that speaks MCP on one port and CalDAV/CardDAV out to Radicale.

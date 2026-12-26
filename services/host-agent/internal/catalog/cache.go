@@ -94,7 +94,7 @@ func (c *MemoryCache) GetUserApps() ([]*App, error) {
 
 	var userApps []*App
 	for _, app := range allApps {
-		if !IsSystemApp(app) {
+		if !IsSystemApp(app) && !app.IsDerived() {
 			userApps = append(userApps, app)
 		}
 	}

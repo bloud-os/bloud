@@ -345,7 +345,7 @@
 
 	{#snippet footer()}
 		{#if appId && app}
-			{#if confirmingRemove && installed && admin.current}
+			{#if confirmingRemove && installed && admin.current && !installed.derived}
 				<div
 					class="confirm-box"
 					role="group"
@@ -382,9 +382,11 @@
 				{#if admin.current}
 					<div class="foot-row">
 						<Button variant="accent" onclick={handleInstall}>Try again</Button>
-						<button class="linkbtn" type="button" onclick={() => void askRemove()}>
-							Remove app
-						</button>
+						{#if !installed?.derived}
+							<button class="linkbtn" type="button" onclick={() => void askRemove()}>
+								Remove app
+							</button>
+						{/if}
 					</div>
 				{:else}
 					<Button variant="soft" block onclick={() => appSheet.close()}>Close</Button>
@@ -395,11 +397,11 @@
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 						<a class="action-primary" href={appUrl} onclick={() => appSheet.close()}>Open app</a>
 					{/if}
-					{#if admin.current}
+					{#if admin.current && !installed?.derived}
 						<button class="linkbtn" type="button" onclick={() => void askRemove()}>
 							Remove app
 						</button>
-					{:else if app.headless || !appUrl}
+					{:else if !admin.current && (app.headless || !appUrl)}
 						<Button variant="soft" block onclick={() => appSheet.close()}>Close</Button>
 					{/if}
 				</div>

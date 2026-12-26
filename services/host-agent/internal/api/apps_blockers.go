@@ -114,3 +114,31 @@ func (e *insufficientSpaceError) Error() string {
 		e.app, e.estimateMB, e.freeMB, e.floorMB,
 	)
 }
+
+// derivedAppError refuses an operator install or uninstall of an app the
+// orchestrator manages from the inference setting. The message names the
+// condition so the operator knows what to change instead.
+type derivedAppError struct {
+	app       string
+	condition string
+}
+
+func (e *derivedAppError) Error() string {
+	return fmt.Sprintf("%s is installed automatically %s; change that condition instead of installing or uninstalling it", e.app, e.condition)
+}
+
+// derivedRefusal returns the refusal for an app the catalog derives or an
+// installed row marked derived. It returns nil for an ordinary app.
+func (m *appsModule) derivedRefusal(name string) error {
+	if m.catalog != nil {
+		if def, err := m.catalog.Get(name); err == nil && def != nil && def.IsDerived() {
+			return &derivedAppError{app: name, condition: def.DerivedCondition()}
+		}
+	}
+	if m.appStore != nil {
+		if row, err := m.appStore.GetByCatalogID(name); err == nil && row != nil && row.Derived {
+			return &derivedAppError{app: name, condition: "while an inference endpoint is configured"}
+		}
+	}
+	return nil
+}

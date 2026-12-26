@@ -16,6 +16,7 @@ export interface SearchInstalledApp {
 	status: AppStatus;
 	is_system?: boolean;
 	headless?: boolean;
+	derived?: boolean;
 }
 
 export interface SearchApp {
@@ -55,7 +56,7 @@ export function looksLikeQuestion(query: string): boolean {
 function installedIndex(installedApps: SearchInstalledApp[]): Map<string, SearchInstalledApp> {
 	const byId = new Map<string, SearchInstalledApp>();
 	for (const app of installedApps) {
-		if (app.is_system || app.headless) continue;
+		if (app.is_system || app.headless || app.derived) continue;
 		byId.set(app.catalog_id, app);
 	}
 	return byId;

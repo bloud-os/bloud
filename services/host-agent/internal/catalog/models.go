@@ -51,6 +51,12 @@ type App struct {
 	// for it. It is otherwise ordinary: in the catalog, in every API read, and
 	// in the graph. Absent means the app has a UI worth a tile.
 	Headless bool `yaml:"headless,omitempty" json:"headless,omitempty"`
+	// AgentRuntime marks the app Bloud installs automatically while the
+	// inference setting resolves.
+	AgentRuntime bool `yaml:"agentRuntime,omitempty" json:"agentRuntime,omitempty"`
+	// AgentToolsFor lists the catalog apps whose presence derives this app
+	// while the inference setting resolves.
+	AgentToolsFor []string `yaml:"agentToolsFor,omitempty" json:"agentToolsFor,omitempty"`
 	// E2E declares the environment a dev or e2e run of this app needs. The keys
 	// are validated against the switches the host-agent reads, so a typo fails
 	// the load instead of being silently ignored.
@@ -175,6 +181,28 @@ func (c ContainerDef) ShmSizeBytes() (int64, error) {
 // Returns nil if no containers are defined.
 func (a *App) ContainerDefs() []ContainerDef {
 	return a.Containers
+}
+
+// IsDerived reports whether Bloud installs this app automatically from the
+// inference setting and the installed app set.
+func (a *App) IsDerived() bool {
+	return a != nil && (a.AgentRuntime || len(a.AgentToolsFor) > 0)
+}
+
+// DerivedCondition describes the condition that controls this app's automatic
+// install and removal, or empty when Bloud never derives it.
+func (a *App) DerivedCondition() string {
+	if a == nil {
+		return ""
+	}
+	switch {
+	case a.AgentRuntime:
+		return "while an inference endpoint is configured"
+	case len(a.AgentToolsFor) > 0:
+		return "while an inference endpoint is configured and one of these apps is installed: " + strings.Join(a.AgentToolsFor, ", ")
+	default:
+		return ""
+	}
 }
 
 // HasHostNetworkedContainer reports whether any container shares the host

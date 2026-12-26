@@ -193,3 +193,21 @@ describe('search fallbacks and limits', () => {
 		expect(enterAction('media', rows, 99)).toEqual({ kind: 'open-app', appId: 'jellyfin' });
 	});
 });
+
+describe('searchApps derived apps', () => {
+	it('hides installed derived apps from search', () => {
+		const rows = searchApps(
+			'hermes',
+			[],
+			[
+				{
+					catalog_id: 'hermes',
+					display_name: 'Hermes',
+					status: 'running',
+					derived: true
+				}
+			]
+		);
+		expect(rows).toEqual([]);
+	});
+});

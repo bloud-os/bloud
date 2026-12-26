@@ -419,3 +419,24 @@ func TestAppStore_GetAppConfig_AppNotFound(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, map[string]any{}, values)
 }
+
+func TestAppStore_DerivedFlag(t *testing.T) {
+	db := testdb.SetupTestDB(t)
+	store := NewAppStore(db)
+
+	require.NoError(t, store.Install("hermes", "Hermes", "1", nil, &InstallOptions{Derived: true}))
+	app, err := store.GetByCatalogID("hermes")
+	require.NoError(t, err)
+	require.NotNil(t, app)
+	assert.True(t, app.Derived, "install options record the derived flag")
+
+	require.NoError(t, store.SetDerived("hermes", false))
+	app, err = store.GetByCatalogID("hermes")
+	require.NoError(t, err)
+	assert.False(t, app.Derived)
+
+	apps, err := store.GetAll()
+	require.NoError(t, err)
+	require.Len(t, apps, 1)
+	assert.False(t, apps[0].Derived)
+}

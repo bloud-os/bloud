@@ -97,6 +97,8 @@ jobs:
             test-run: 'TestMediaStack'
           - group: catalog
             test-run: 'TestCatalogUpdate'
+          - group: derived
+            test-run: 'TestDerivedInstallFromInference'
 
     steps:
       - name: Checkout

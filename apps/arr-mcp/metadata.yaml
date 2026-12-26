@@ -12,6 +12,9 @@ estimatedSizeMB: 800
 # page; the only consumer-facing surface is the MCP endpoint.
 headless: true
 
+# Derived install: Bloud installs this wrapper while inference is configured and a target app is installed.
+agentToolsFor: [seerr, sonarr, radarr, lidarr, prowlarr, jellyfin]
+
 integrations:
   proxy:
     required: true
