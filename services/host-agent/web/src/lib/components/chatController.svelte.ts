@@ -191,15 +191,17 @@ class ChatState implements ChatController {
 		rememberSessionId(id);
 		this.copiedIndexState = -1;
 		this.errorState = null;
-		if (!id) {
-			this.blocksState = [];
-			return;
-		}
+		this.blocksState = [];
+		if (!id) return;
 		try {
 			const res = await getChatSessionsId(id);
+			// A slower response from an earlier selection must not replace the
+			// transcript of the session the page now shows.
+			if (this.currentIdState !== id) return;
 			const stored = res.blocks ?? res.messages ?? [];
 			this.blocksState = storedBlockMap(stored);
 		} catch (e) {
+			if (this.currentIdState !== id) return;
 			this.errorState = errorMessage(e);
 		}
 	}

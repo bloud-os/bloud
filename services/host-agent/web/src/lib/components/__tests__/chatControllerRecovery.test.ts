@@ -81,3 +81,32 @@ describe('chatController reasoning reconciliation', () => {
 		expect(reasoning[0].text).toBe(full);
 	});
 });
+
+describe('chatController session switching', () => {
+	it('ignores a slower response from a session the page already left', async () => {
+		let release: (value: Response) => void = () => {};
+		const slow = new Promise<Response>((resolve) => {
+			release = resolve;
+		});
+		const fetchMock = vi.fn(async (url: string) => {
+			if (url === '/api/chat/sessions/s1') return slow;
+			if (url === '/api/chat/sessions/s2') {
+				return jsonResponse({
+					session: { id: 's2' },
+					blocks: [{ id: 'b2', type: 'assistant', text: 'second' }]
+				});
+			}
+			throw new Error(`unexpected ${url}`);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const chat = createChatController();
+
+		const first = chat.switchSession('s1');
+		await chat.switchSession('s2');
+		release(jsonResponse({ session: { id: 's1' }, blocks: [{ id: 'b1', type: 'assistant', text: 'first' }] }));
+		await first;
+
+		expect(chat.currentId).toBe('s2');
+		expect(chat.blocks.map((block) => block.text)).toEqual(['second']);
+	});
+});

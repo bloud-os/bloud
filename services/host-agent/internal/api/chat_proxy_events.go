@@ -274,7 +274,7 @@ func (p *chatProxy) openRunEvents(ctx context.Context, binding agentAPIBinding, 
 }
 
 func (p *chatProxy) pipeHermesFrames(w http.ResponseWriter, body io.Reader) {
-	_ = readHermesSSE(body, func(frame hermesSSEFrame) bool {
+	err := readHermesSSE(body, func(frame hermesSSEFrame) bool {
 		ev, ok := decodeSSEEvent(frame)
 		if !ok {
 			return true
@@ -284,6 +284,9 @@ func (p *chatProxy) pipeHermesFrames(w http.ResponseWriter, body io.Reader) {
 		}
 		return true
 	})
+	if err != nil {
+		writeChatSSE(w, "", chatProxyErrorEvent{Type: "error", Message: "the assistant stream ended unexpectedly"})
+	}
 }
 
 func (p *chatProxy) streamHermesEvents(w http.ResponseWriter, body io.Reader) error {

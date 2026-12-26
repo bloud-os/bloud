@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -1239,4 +1240,70 @@ func TestChatProxyHelpers(t *testing.T) {
 	assert.Equal(t, "oops", hermesErrorText([]byte(`{"error":{"message":"oops"}}`), 400))
 	assert.Equal(t, "trimmed...", truncatePreview("trimmed text", 10))
 	assert.Equal(t, "...", truncatePreview("abcdef", 3))
+}
+
+func TestChatProxySessionCreateValidatesBodyAndForcesSource(t *testing.T) {
+	var forwarded map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && r.URL.Path == "/api/sessions" {
+			_ = json.NewDecoder(r.Body).Decode(&forwarded)
+			_ = json.NewEncoder(w).Encode(map[string]any{"session": map[string]any{"id": "s1"}})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	router := chi.NewRouter()
+	NewChatRouter(mod, router)
+	host := httptest.NewServer(router)
+	defer host.Close()
+
+	resp, err := http.Post(host.URL+"/chat/sessions", "application/json", strings.NewReader("{bad"))
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	resp, err = http.Post(host.URL+"/chat/sessions", "application/json",
+		strings.NewReader(`{"title":"Mine","source":"dashboard"}`))
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, hermesAPIServerSrc, forwarded["source"], "a browser session must appear in the list route")
+	assert.Equal(t, "Mine", forwarded["title"])
+}
+
+type failingSSEReader struct {
+	data string
+	read bool
+}
+
+func (r *failingSSEReader) Read(p []byte) (int, error) {
+	if r.read {
+		return 0, errors.New("stream broke")
+	}
+	r.read = true
+	return copy(p, r.data), nil
+}
+
+func TestChatProxySessionStreamReportsTruncatedHermesStream(t *testing.T) {
+	mod := chatProxyFixture(t, "http://127.0.0.1:1", true)
+	rec := httptest.NewRecorder()
+	body := &failingSSEReader{data: "event: assistant.delta\ndata: {\"delta\":\"Hi\"}\n\n"}
+	mod.proxy().pipeHermesSessionStream(&turnSSESink{w: rec}, body, nil)
+
+	out := rec.Body.String()
+	assert.Contains(t, out, `"type":"delta"`)
+	assert.Contains(t, out, `"type":"error"`, "a cut Hermes stream must reach the page as an error")
+}
+
+func TestChatProxyRunEventsReportTruncatedHermesStream(t *testing.T) {
+	mod := chatProxyFixture(t, "http://127.0.0.1:1", true)
+	rec := httptest.NewRecorder()
+	body := &failingSSEReader{data: "id: 1\ndata: {\"event\":\"run.started\"}\n\n"}
+	mod.proxy().pipeHermesFrames(rec, body)
+
+	out := rec.Body.String()
+	assert.Contains(t, out, `"type":"run_state"`)
+	assert.Contains(t, out, `"type":"error"`)
 }

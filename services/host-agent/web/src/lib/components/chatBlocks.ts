@@ -81,13 +81,6 @@ export interface StoredBlock {
 	message?: string;
 }
 
-function firstDefined<T>(...values: (T | undefined)[]): T | undefined {
-	for (const value of values) {
-		if (value !== undefined) return value;
-	}
-	return undefined;
-}
-
 export function firstText(...values: (string | undefined)[]): string | undefined {
 	for (const value of values) {
 		if (value) return value;
@@ -195,9 +188,4 @@ export function storedBlockMap(blocks: StoredBlock[]): ChatBlock[] {
 		if (next) mapped.push(next);
 	}
 	return mapped;
-}
-
-// firstDefined is kept for callers that inherit zero-valued fields.
-export function inheritNumber(value: number | undefined, fallback: number | undefined): number | undefined {
-	return firstDefined(value, fallback);
 }

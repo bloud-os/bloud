@@ -5,6 +5,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/url"
@@ -118,13 +119,16 @@ func (m *chatModule) ProxyCreateSessionHandler() http.HandlerFunc {
 			return
 		}
 		var body map[string]any
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+			respondError(w, http.StatusBadRequest, "invalid request body")
+			return
+		}
 		if body == nil {
 			body = map[string]any{}
 		}
-		if _, has := body["source"]; !has {
-			body["source"] = hermesAPIServerSrc
-		}
+		// Every browser chat session carries the api_server source, because the
+		// list route returns only that source.
+		body["source"] = hermesAPIServerSrc
 		raw, err := m.proxy().callHermes(r.Context(), binding, http.MethodPost, "/api/sessions", body)
 		if err != nil {
 			respondError(w, hermesStatusFor(err), chatErrorMessage(err))

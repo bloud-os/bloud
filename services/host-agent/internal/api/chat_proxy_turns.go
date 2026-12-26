@@ -23,7 +23,7 @@ const chatIdempotencyRetention = 24 * time.Hour
 func mintTurnToken() string {
 	b := make([]byte, 12)
 	if _, err := rand.Read(b); err != nil {
-		return fmt.Sprintf("%d", len(hermesRequiredEvents))
+		return fmt.Sprintf("turn-%d", time.Now().UnixNano())
 	}
 	return hex.EncodeToString(b)
 }
@@ -252,7 +252,7 @@ func reasoningAlreadyEmitted(emitted []hermesReasoning, next hermesReasoning) bo
 
 func (p *chatProxy) pipeHermesSessionStream(sink *turnSSESink, body io.Reader, onRunID func(string)) {
 	var emittedReasoning []hermesReasoning
-	_ = readHermesSSE(body, func(frame hermesSSEFrame) bool {
+	err := readHermesSSE(body, func(frame hermesSSEFrame) bool {
 		ev, ok := decodeSSEEvent(frame)
 		if !ok {
 			return true
@@ -281,6 +281,9 @@ func (p *chatProxy) pipeHermesSessionStream(sink *turnSSESink, body io.Reader, o
 		}
 		return true
 	})
+	if err != nil {
+		sink.write("", chatProxyErrorEvent{Type: "error", Message: "the assistant stream ended unexpectedly"})
+	}
 }
 
 func (p *chatProxy) createHermesSession(ctx context.Context, binding agentAPIBinding, title string) (ChatSession, error) {
