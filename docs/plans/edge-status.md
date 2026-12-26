@@ -194,7 +194,7 @@ draw no state either. The state renders only where a contract name renders.
   (`EdgeRevisionStoreInterface`). `buildGraphEdges` reads one row per edge and
   calls `computeEdgeState`.
 - **Schema.** No migration belongs to this plan. The revision row is
-  `integration_revisions` in migration 18 (`docs/plans/edge-revisions.md`).
+  `integration_revisions` in migration 19 (`docs/plans/edge-revisions.md`).
   This plan reads its `desired`, `applied`, `applied_at`, `verified_at`,
   `verify_mismatch`, and `last_error` columns. This plan adds no table and no
   column.

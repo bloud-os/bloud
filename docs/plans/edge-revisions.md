@@ -224,8 +224,8 @@ writes it, so the single-writer rule holds.
 
 ## Decision 6: storage shape
 
-Migration number `18`. `services/host-agent/internal/schema/migrations.go`
-(`LatestVersion` is `17`) gains entry 18, and `schema.sql` gains the DDL.
+Migration number `19`. `services/host-agent/internal/schema/migrations.go`
+(`LatestVersion` is `18`) gains entry 19, and `schema.sql` gains the DDL.
 
 Table `integration_revisions`:
 
@@ -309,7 +309,7 @@ the answer to "why is this edge stale" without probing a provider port.
   `services/host-agent/internal/store/interfaces.go`: the `RevisionStore` and its
   interface.
 - `services/host-agent/internal/schema/migrations.go` and `schema.sql`:
-  migration 18 and the DDL.
+  migration 19 and the DDL.
 - API surface: `Orchestrator.Status()` (`status.go`) gains
   `StaleIntegrations []StaleEdge` on `OrchestratorStatus`, so the developer
   status can name stale edges and their reasons. No new route.
@@ -318,7 +318,7 @@ the answer to "why is this edge stale" without probing a provider port.
 
 ### Phase 1: durable rows, no behavior change
 
-Add migration 18, `RevisionStore`, the interface, and the wiring. Add a
+Add migration 19, `RevisionStore`, the interface, and the wiring. Add a
 reconcile step that writes the desired hash and the applied hash, but never
 skips anything. The gate returns true as it does today.
 
@@ -343,7 +343,7 @@ Lands with: the resync skip test below, plus the companion's drift test.
 
 ## Tests and observables
 
-- Schema: migration 18 creates both tables and is idempotent, following
+- Schema: migration 19 creates both tables and is idempotent, following
   `migrations_test.go` and `schema_shape_test.go`.
 - Store: `RevisionStore` upsert, get-by-consumer, and reconcile-delete, with the
   fake store patterns in `store/apps_test.go`.

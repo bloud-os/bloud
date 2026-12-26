@@ -335,7 +335,7 @@ func TestMCPControlPlane_DerivedAppRefused(t *testing.T) {
 		args map[string]any
 	}{
 		{"bloud_install_app", map[string]any{"app": "hermes"}},
-		{"bloud_uninstall_app", map[string]any{"app": "hermes", "confirm": "hermes"}},
+		{"bloud_uninstall_app", map[string]any{"app": "hermes"}},
 	} {
 		result := callTool(t, session, c.tool, c.args)
 		assert.True(t, result.IsError, c.tool)

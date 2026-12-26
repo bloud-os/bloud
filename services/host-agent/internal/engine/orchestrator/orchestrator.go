@@ -138,6 +138,9 @@ type Orchestrator struct {
 	// positions cleans up grid layout rows when an app is uninstalled. Nil
 	// leaves an uninstalled app's saved position orphaned.
 	positions store.PositionStoreInterface
+	// revisions stores durable integration edge and node config revisions. Nil
+	// disables the row reconcile step.
+	revisions store.RevisionStoreInterface
 	// ai is the endpoint pool and the capability selections that point at it. It
 	// reads the two stores above and the secrets manager, so it is built here
 	// rather than passed in: there is exactly one correct wiring and a second
@@ -236,6 +239,7 @@ func NewOrchestrator(
 		settings:        config.Stores.Settings,
 		externalApps:    config.Stores.ExternalApps,
 		positions:       config.Stores.Positions,
+		revisions:       config.Stores.Revisions,
 		ai:              endpoints.New(config.Stores.Settings, config.Stores.ExternalApps, config.Stores.Secrets),
 		onHostsChanged:  config.Hosts.OnHostsChanged,
 		timezone:        config.Runtime.Timezone,

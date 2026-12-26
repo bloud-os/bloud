@@ -200,6 +200,7 @@ func buildOrchestratorConfig(
 	stores := in.Stores
 	stores.Operations = store.NewOperationStore(in.DB)
 	stores.Positions = store.NewPositionStore(in.DB)
+	stores.Revisions = store.NewRevisionStore(in.DB)
 
 	return orchestrator.OrchestratorConfig{
 		Tuning:       tuning,

@@ -249,6 +249,7 @@ func TestBuildPassesSubsystemConfigThrough(t *testing.T) {
 	assert.NotNil(t, out.Config.Runtime.TraefikGen)
 	assert.NotNil(t, out.Config.Stores.Operations)
 	assert.NotNil(t, out.Config.Stores.Positions)
+	assert.NotNil(t, out.Config.Stores.Revisions)
 }
 
 func TestResolveSelfHealInterval(t *testing.T) {
