@@ -187,3 +187,34 @@ func TestGoldenSecretsAreDeterministic(t *testing.T) {
 		t.Fatal("GetAppContractValue changed between calls")
 	}
 }
+
+func TestGoldenTreeRecordsAnEmptyVariant(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "golden", "apps-fixture", "without-provider")
+	if err := writeGoldenTree(root, map[string][]byte{}); err != nil {
+		t.Fatalf("writeGoldenTree: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, emptyGoldenMarker)); err != nil {
+		t.Fatalf("empty golden tree has no marker: %v", err)
+	}
+	files, err := readGoldenTree(root)
+	if err != nil {
+		t.Fatalf("readGoldenTree: %v", err)
+	}
+	if _, ok := files[emptyGoldenMarker]; !ok || len(files) != 1 {
+		t.Fatalf("empty golden tree read %v, want only %s", files, emptyGoldenMarker)
+	}
+}
+
+func TestReadGoldenTreeRejectsMissingDirectory(t *testing.T) {
+	if _, err := readGoldenTree(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("readGoldenTree accepted a missing golden directory")
+	}
+}
+
+func TestCompareGoldenTreesRequiresEmptyMarkerForEmptyOutput(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "golden", "apps-fixture")
+	issues := compareGoldenTrees(root, map[string][]byte{}, map[string][]byte{})
+	if len(issues) != 1 || !strings.Contains(issues[0], emptyGoldenMarker) {
+		t.Fatalf("missing empty marker issue = %v, want one naming %s", issues, emptyGoldenMarker)
+	}
+}

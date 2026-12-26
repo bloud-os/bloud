@@ -19,6 +19,10 @@ import (
 // comparing them. The -update flag sets the same behavior.
 var Update bool
 
+// emptyGoldenMarker records a variant whose PreStart writes no files, so the
+// absence of output is itself a committed golden entry.
+const emptyGoldenMarker = ".empty"
+
 // goldenSecrets is a deterministic AppSecretsProvider for golden snapshots.
 // Every read returns a fixed value, so a PreStart pass that writes a secret
 // writes the same bytes on every run.
@@ -162,12 +166,16 @@ func collectGoldenFiles(dataDir, bloudDataDir string) (map[string][]byte, error)
 }
 
 func readGoldenTree(root string) (map[string][]byte, error) {
+	info, err := os.Stat(root)
+	if err != nil {
+		return nil, fmt.Errorf("golden directory %s: %w", root, err)
+	}
+	if !info.IsDir() {
+		return nil, fmt.Errorf("golden path %s is not a directory", root)
+	}
 	files := map[string][]byte{}
-	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+	err = filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
 		if err != nil {
-			if os.IsNotExist(err) {
-				return nil
-			}
 			return err
 		}
 		if info.IsDir() {
@@ -177,11 +185,12 @@ func readGoldenTree(root string) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
+		rel = filepath.ToSlash(rel)
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		files[filepath.ToSlash(rel)] = raw
+		files[rel] = raw
 		return nil
 	})
 	if err != nil {
@@ -192,6 +201,11 @@ func readGoldenTree(root string) (map[string][]byte, error) {
 
 func writeGoldenTree(root string, files map[string][]byte) error {
 	if err := os.RemoveAll(root); err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		target := filepath.Join(root, emptyGoldenMarker)
+		_, err := managedfile.Write(target, []byte("no PreStart output\n"), managedfile.ModeSharedConfig)
 		return err
 	}
 	for rel, content := range files {
@@ -205,9 +219,30 @@ func writeGoldenTree(root string, files map[string][]byte) error {
 
 func compareGoldenTrees(root string, want, actual map[string][]byte) []string {
 	var issues []string
+	wantMap := make(map[string][]byte, len(want))
+	for rel, content := range want {
+		wantMap[rel] = content
+	}
+	_, wantEmptyMarker := wantMap[emptyGoldenMarker]
+	delete(wantMap, emptyGoldenMarker)
+	markerPath := filepath.Join(root, emptyGoldenMarker)
+
+	if wantEmptyMarker && len(actual) > 0 {
+		issues = append(issues, fmt.Sprintf(
+			"golden marker %s records an empty PreStart output, but PreStart now writes files; run\n"+
+				"\tgo test . -run TestConformanceGolden -update\n"+
+				"and review the diff", markerPath))
+	}
+	if len(actual) == 0 && !wantEmptyMarker {
+		issues = append(issues, fmt.Sprintf(
+			"golden directory %s has no %s marker for an empty PreStart output; run\n"+
+				"\tgo test . -run TestConformanceGolden -update\n"+
+				"and review the diff", root, emptyGoldenMarker))
+	}
+
 	for rel, got := range actual {
 		goldenPath := filepath.Join(root, filepath.FromSlash(rel))
-		expected, ok := want[rel]
+		expected, ok := wantMap[rel]
 		if !ok {
 			issues = append(issues, fmt.Sprintf(
 				"%s is written by PreStart but has no golden file; run\n"+
@@ -223,7 +258,7 @@ func compareGoldenTrees(root string, want, actual map[string][]byte) []string {
 				"\tgo test . -run TestConformanceGolden -update\n"+
 				"and review the diff:\n%s", goldenPath, unifiedGoldenDiff(goldenPath, expected, got)))
 	}
-	for rel := range want {
+	for rel := range wantMap {
 		if _, ok := actual[rel]; ok {
 			continue
 		}

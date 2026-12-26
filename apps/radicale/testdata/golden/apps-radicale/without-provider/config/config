@@ -1,0 +1,52 @@
+# Managed by Bloud. Edits here are overwritten on the next
+# reconciliation cycle; the settings live in apps/radicale/configurator.go.
+
+[server]
+hosts = 0.0.0.0:5232
+max_connections = 100
+timeout = 30
+
+[auth]
+# No identity provider is bound to this install. Deny every login
+# until one is; the next reconciliation rewrites this section.
+type = denyall
+
+[storage]
+# Radicale's own backend. Feeds used to arrive through a vendored
+# plugin that wrapped this backend and wrote into it from inside the server
+# process; they now arrive over CalDAV from a sidecar, which is why the server
+# is back to being plain Radicale. The type name is "multifilesystem", not
+# "filesystem": those two are the only internal storage types Radicale
+# registers, and an unrecognized one fails at startup rather than at first
+# request.
+type = multifilesystem
+filesystem_folder = /var/lib/radicale/collections
+
+[rights]
+type = owner_only
+
+[sharing]
+# The csv backend with map shares: Bloud writes sharing.csv as the single
+# writer, and Radicale mounts each shared collection as a virtual
+# collection in the recipient's own tree, so discovery lists it.
+type = csv
+collection_by_map = true
+permit_create_map = true
+
+[web]
+# The built-in web UI: create and manage calendars and address books
+# from a browser. It authenticates with the same credentials as the
+# DAV clients.
+type = internal
+
+[headers]
+# A browser DAV client's calls to Radicale are cross-origin; these
+# headers are what make the browser expose the responses.
+Access-Control-Allow-Origin = *
+Access-Control-Allow-Methods = GET, HEAD, OPTIONS, PROPFIND, PROPPATCH, REPORT, PUT, DELETE, MKCALENDAR, MKCOL, MOVE, COPY
+Access-Control-Allow-Headers = authorization, content-type, depth, destination, if-match, if-none-match, overwrite, prefer, x-requested-with
+Access-Control-Expose-Headers = DAV, ETag, Sync-Token, Location, Content-Range, WWW-Authenticate, Allow
+Access-Control-Max-Age = 86400
+
+[logging]
+level = info

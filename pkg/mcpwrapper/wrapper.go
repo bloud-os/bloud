@@ -154,7 +154,9 @@ func (w *Wrapper) PreStart(_ context.Context, state *configurator.AppState) (con
 	return configurator.MustRestart(w.cfg.App + " config rewritten"), nil
 }
 
-// PostStart proves the server is serving through the app's declared probe.
+// PostStart proves the server is serving through the app's declared probe on
+// every pass. The probe is the live verification invariant 2 relies on: a wired
+// credential or endpoint can stop working without a config change.
 func (w *Wrapper) PostStart(ctx context.Context, _ *configurator.AppState) error {
 	if w.api == nil {
 		return nil

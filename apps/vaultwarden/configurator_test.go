@@ -88,6 +88,12 @@ func (f *fakeApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (f *fakeApp) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
 func (f *fakeApp) called(path string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -652,4 +658,50 @@ func TestWrapper_OnRefusesToStartWhenTheConstantIsGone(t *testing.T) {
 	assert.False(t, started, "must fail closed, not start unpatched")
 	assert.NotEqual(t, 0, exit)
 	assert.Contains(t, stderr, "refusing to start")
+}
+
+func TestPostStart_ProbesOnEveryPass(t *testing.T) {
+	app := newFakeApp()
+	c, dir := testConfigurator(t, app)
+	state := appState(dir, testOIDC())
+
+	_, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.NoError(t, c.PostStart(context.Background(), state))
+	first := app.callCount()
+	require.NotZero(t, first)
+
+	require.NoError(t, c.PostStart(context.Background(), state))
+	assert.Greater(t, app.callCount(), first, "Vaultwarden must probe the app on every pass")
+	assert.True(t, app.called(prevalidatePath))
+}
+
+func TestPostStart_VerifiesChangedConfigAfterRecreate(t *testing.T) {
+	app := newFakeApp()
+	c, dir := testConfigurator(t, app)
+	state := appState(dir, nil)
+
+	_, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.NoError(t, c.PostStart(context.Background(), state))
+	first := app.callCount()
+
+	changed, err := c.PreStart(context.Background(), appState(dir, testOIDC()))
+	require.NoError(t, err)
+	require.True(t, changed.RestartNeeded, "wiring SSO changes the env file")
+
+	require.NoError(t, c.PostStart(context.Background(), appState(dir, testOIDC())))
+	assert.Greater(t, app.callCount(), first, "a changed env file must be verified after the recreate")
+	assert.True(t, app.called(prevalidatePath))
+}
+
+func TestPostStart_FailsWhenTheAppIsNotAlive(t *testing.T) {
+	app := newFakeApp()
+	c, dir := testConfigurator(t, app)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := c.PostStart(ctx, appState(dir, testOIDC()))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "waiting for vaultwarden")
 }

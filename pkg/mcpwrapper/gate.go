@@ -96,9 +96,11 @@ func (g *Gate) PreStart(_ context.Context, state *configurator.AppState) (config
 	return configurator.MustRestart(g.cfg.App + " gate config rewritten"), nil
 }
 
-// PostStart proves the composed endpoint answers. A gate with no bearer yet is
-// deliberately locked, so that state is a no-op rather than an error: the next
-// pass retries once the credential exists.
+// PostStart proves the composed endpoint answers on every pass. A gate with no
+// bearer yet is deliberately locked, so that state is a no-op rather than an
+// error: the next pass retries once the credential exists. The probe is the
+// live verification invariant 2 relies on: a wired credential or endpoint can
+// stop working without a config change.
 func (g *Gate) PostStart(ctx context.Context, _ *configurator.AppState) error {
 	if g.api == nil {
 		return nil

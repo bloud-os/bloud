@@ -154,6 +154,12 @@ type Case struct {
 	// advertising teardown it does not perform.
 	AllowRemover bool
 
+	// AllowPostStartCalls allows a second PostStart pass to make HTTP calls.
+	// The conformance table sets it only with a documented PostStartException
+	// reason, for a configurator that verifies live app state every pass. Every
+	// other node must make no call on its second pass.
+	AllowPostStartCalls bool
+
 	// GoldenNode is this node's golden snapshot directory, relative to the
 	// test working directory or absolute.
 	GoldenNode string
@@ -177,12 +183,27 @@ func buildConfigurator(node string, deps configurator.Deps) (configurator.NodeLi
 type Recorder struct {
 	mu    sync.Mutex
 	dials []string
+	calls []string
 }
 
 func (r *Recorder) record(addr string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.dials = append(r.dials, addr)
+}
+
+func (r *Recorder) recordCall(method, path string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, method+" "+path)
+}
+
+func (r *Recorder) recordExec(node string, cmd []string) {
+	r.recordCall("EXEC "+node, strings.Join(cmd, " "))
+}
+
+func (r *Recorder) recordRestart(node string) {
+	r.recordCall("RESTART", node)
 }
 
 func (r *Recorder) count() int {
@@ -196,6 +217,23 @@ func (r *Recorder) addresses() []string {
 	defer r.mu.Unlock()
 	out := make([]string, len(r.dials))
 	copy(out, r.dials)
+	return out
+}
+
+func (r *Recorder) callCount() int {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.calls)
+}
+
+func (r *Recorder) callsSince(n int) []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if n > len(r.calls) {
+		n = len(r.calls)
+	}
+	out := make([]string, len(r.calls)-n)
+	copy(out, r.calls[n:])
 	return out
 }
 
@@ -253,6 +291,13 @@ func Run(t *testing.T, tc Case) {
 	})
 	t.Run("prestart leaves the data tree unchanged", func(t *testing.T) {
 		AssertPreStartLeavesTreeUnchanged(t, tc)
+	})
+	t.Run("poststart is idempotent", func(t *testing.T) {
+		// Rebuild with the answering fake factory, not the offline deps
+		// tc.Cfg was built with for the filesystem assertions.
+		ps := tc
+		ps.Cfg = nil
+		AssertPostStartIdempotent(t, ps)
 	})
 	t.Run("survives empty deps", func(t *testing.T) {
 		AssertNilDepsSafe(t, tc)
@@ -397,6 +442,19 @@ func preStartLeavesTreeUnchanged(t *testing.T, tc Case) error {
 	return treeDiff(tc.Node, before, after)
 }
 
+// AssertPostStartIdempotent runs PostStart twice against a fake appclient HTTP
+// factory that records and answers each dial. PostStart is the network phase by
+// design, so this does not require it to be offline on the first pass. A
+// convergent PostStart makes no call on its second pass and leaves the data tree
+// unchanged; a node whose PostStart verifies live state every pass must declare
+// that exception in the conformance table with a documented reason.
+func AssertPostStartIdempotent(t *testing.T, tc Case) {
+	t.Helper()
+	if err := postStartIdempotent(t, tc); err != nil {
+		t.Error(err)
+	}
+}
+
 // treeEntry is one node's entry in the data-tree manifest. ModTime catches a
 // second pass that rewrites identical bytes in place, which the content hash
 // and mode cannot see.
@@ -448,6 +506,10 @@ func treeManifest(root string) (map[string]treeEntry, error) {
 }
 
 func treeDiff(node string, before, after map[string]treeEntry) error {
+	return treeDiffFor(node, "PreStart", before, after)
+}
+
+func treeDiffFor(node, phase string, before, after map[string]treeEntry) error {
 	var changed []string
 	for path, was := range before {
 		now, ok := after[path]
@@ -468,8 +530,8 @@ func treeDiff(node string, before, after map[string]treeEntry) error {
 		return nil
 	}
 	sort.Strings(changed)
-	return fmt.Errorf("%s: second PreStart changed the data tree (%s); PreStart must read first and write only on a difference",
-		node, strings.Join(changed, ", "))
+	return fmt.Errorf("%s: second %s changed the data tree (%s); %s must read first and write only on a difference",
+		node, phase, strings.Join(changed, ", "), phase)
 }
 
 // AssertNilDepsSafe checks that a configurator built with a zero Deps does not

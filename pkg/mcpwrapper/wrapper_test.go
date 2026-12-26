@@ -108,3 +108,80 @@ func TestGateWritesOnceAndStaysLockedWithoutABearer(t *testing.T) {
 	require.NoError(t, g.PostStart(context.Background(), state))
 	assert.Equal(t, "gate-bearer", probed)
 }
+
+func TestWrapperPostStartProbesOnEveryPass(t *testing.T) {
+	secrets := &testSecrets{values: map[string]string{}}
+	probes := 0
+	w := New(0, configurator.Deps{Secrets: secrets, HTTP: appclient.Factory{}}, Config{
+		App:         "demo",
+		Node:        "apps-demo",
+		DefaultPort: 1234,
+		TokenKey:    "httpToken",
+		Mode:        0o600,
+		Path: func(state *configurator.AppState) string {
+			return filepath.Join(state.DataPath, "config", "demo.env")
+		},
+		Render: func(_ *configurator.AppState, bearer string) (string, error) {
+			return "token=" + bearer, nil
+		},
+		Probe: func(_ context.Context, _ *appclient.Client, _ string) error {
+			probes++
+			return nil
+		},
+	})
+	state := &configurator.AppState{DataPath: t.TempDir()}
+
+	_, err := w.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.NoError(t, w.PostStart(context.Background(), state))
+	require.Equal(t, 1, probes)
+
+	require.NoError(t, w.PostStart(context.Background(), state))
+	assert.Equal(t, 2, probes, "a wrapper must probe the server on every pass")
+
+	secrets.values["httpToken"] = "rotated-bearer"
+	changed, err := w.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.True(t, changed.RestartNeeded, "a changed config must recreate the container")
+
+	require.NoError(t, w.PostStart(context.Background(), state))
+	assert.Equal(t, 3, probes, "a changed config must probe again after the recreate")
+}
+
+func TestGatePostStartProbesOnEveryPass(t *testing.T) {
+	secrets := &testSecrets{values: map[string]string{"httpToken": "first-bearer"}}
+	probes := 0
+	g := NewGate(8080, configurator.Deps{
+		Secrets: secrets,
+		HTTP:    appclient.Factory{},
+		Logger:  slog.New(slog.NewTextHandler(os.Stderr, nil)),
+	}, GateConfig{
+		App:      "demo",
+		Node:     "apps-demo-gate",
+		TokenKey: "httpToken",
+		Render: func(s configurator.AppSecretsProvider, _ *slog.Logger) (string, error) {
+			return "bearer=" + s.GetAppSecret("demo", "httpToken"), nil
+		},
+		Probe: func(_ context.Context, _ *appclient.Client, _ string) error {
+			probes++
+			return nil
+		},
+	})
+	state := &configurator.AppState{DataPath: t.TempDir()}
+
+	_, err := g.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.NoError(t, g.PostStart(context.Background(), state))
+	require.Equal(t, 1, probes)
+
+	require.NoError(t, g.PostStart(context.Background(), state))
+	assert.Equal(t, 2, probes, "a gate must probe the endpoint on every pass")
+
+	secrets.values["httpToken"] = "second-bearer"
+	changed, err := g.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.True(t, changed.RestartNeeded, "a changed gate config must recreate the container")
+
+	require.NoError(t, g.PostStart(context.Background(), state))
+	assert.Equal(t, 3, probes, "a changed gate config must probe again after the recreate")
+}

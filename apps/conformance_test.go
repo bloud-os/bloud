@@ -49,20 +49,25 @@ type appSpec struct {
 	WithMediaServer bool
 	// Preseed runs against a fresh data dir before each pass.
 	Preseed func(dataDir string) error
+	// PostStartException is a non-empty reason this node's PostStart may make
+	// HTTP calls on every pass. An empty value means the second PostStart pass
+	// must make no call. The reason is required so an exception is a recorded
+	// decision, not a missing check.
+	PostStartException string
 }
 
 // conformanceTable covers every user app the catalog registers. Adding an app
 // to NodeNames() without adding it here fails TestConformanceTableIsComplete,
 // so coverage cannot silently shrink.
 var conformanceTable = []appSpec{
-	{Dir: "affine", Node: "apps-affine", WithSSO: true},
-	{Dir: "affine-mcp", Node: "apps-affine-mcp"},
-	{Dir: "arr-mcp", Node: "apps-arr-mcp"},
+	{Dir: "affine", Node: "apps-affine", WithSSO: true, PostStartException: "PostStart reconciles the live owner, workspace, members, inference provider, and OIDC provider every pass, and restarts when the calendar config changes"},
+	{Dir: "affine-mcp", Node: "apps-affine-mcp", PostStartException: "PostStart polls the live /readyz endpoint on every pass, because the configured AFFiNE binding can stop working without a config change"},
+	{Dir: "arr-mcp", Node: "apps-arr-mcp", PostStartException: "PostStart proves the MCP handshake and get_stack_health on every pass, because a wired service credential can stop working without a config change"},
 	{Dir: "cinny", Node: "apps-cinny"},
 	{Dir: "coder", Node: "apps-coder", WithSSO: true},
-	{Dir: "dav-mcp", Node: "apps-dav-mcp"},
-	{Dir: "forgejo", Node: "apps-forgejo", WithSSO: true},
-	{Dir: "hermes", Node: "apps-hermes", WithSSO: true},
+	{Dir: "dav-mcp", Node: "apps-dav-mcp", PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired CalDAV credential can stop working without a config change"},
+	{Dir: "forgejo", Node: "apps-forgejo", WithSSO: true, PostStartException: "PostStart re-applies the Bloud OIDC sign-in source on every pass, because Forgejo cannot read the source back to diff it"},
+	{Dir: "hermes", Node: "apps-hermes", WithSSO: true, PostStartException: "PostStart verifies the live dashboard and OIDC provider, re-reads the app's agent API key for rotation, and repairs the memory plugin every pass"},
 	{Dir: "hermes-webui", Node: "apps-hermes-webui", WithSSO: true, WithAgent: true},
 	// Both halves of the split front door. The server node writes the env file its
 	// container is created from and the gate writes the nginx config it mounts, and
@@ -70,44 +75,44 @@ var conformanceTable = []appSpec{
 	// same idempotency rule. Only the gate publishes the app port, so only it
 	// reports one.
 	{Dir: "hindsight", Node: "apps-hindsight"},
-	{Dir: "hindsight", Node: "apps-hindsight-gate"},
-	{Dir: "homeassistant", Node: "apps-homeassistant", WithSSO: true, OwnsTeardown: true, Preseed: preseedHAComponent},
+	{Dir: "hindsight", Node: "apps-hindsight-gate", PostStartException: "PostStart verifies the live memory API on every pass, because the wired bearer can stop working without a config change"},
+	{Dir: "homeassistant", Node: "apps-homeassistant", WithSSO: true, OwnsTeardown: true, Preseed: preseedHAComponent, PostStartException: "PostStart confirms the proxy read-back contract and reconciles onboarding, trust, companion token, and OIDC on every pass"},
 	{Dir: "ha-mcp", Node: "apps-ha-mcp", WithAppAPI: true},
-	{Dir: "ha-mcp", Node: "apps-ha-mcp-gate", WithAppAPI: true},
-	{Dir: "immich", Node: "apps-immich-server", WithSSO: true},
+	{Dir: "ha-mcp", Node: "apps-ha-mcp-gate", WithAppAPI: true, PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired Home Assistant token can stop working without a config change"},
+	{Dir: "immich", Node: "apps-immich-server", WithSSO: true, PostStartException: "PostStart verifies the live admin login, runs the legacy migration until its marker is set, and validates the companion key every pass"},
 	// Both halves of the MCP wrapper. The server node writes the env file its
 	// container is created from and mints the bearer; the gate writes the nginx
 	// config it mounts and proves the endpoint. Only the gate publishes the app
 	// port, so only it reports one.
 	{Dir: "immich-mcp", Node: "apps-immich-mcp", WithAppAPI: true},
-	{Dir: "immich-mcp", Node: "apps-immich-mcp-gate", WithAppAPI: true},
-	{Dir: "jellyfin", Node: "apps-jellyfin"},
-	{Dir: "lidarr", Node: "apps-lidarr", Preseed: preseedServarr},
-	{Dir: "tuwunel", Node: "apps-tuwunel", WithSSO: true, Preseed: preseedTuwunel},
-	{Dir: "navidrome", Node: "apps-navidrome"},
-	{Dir: "navidrome-mcp", Node: "apps-navidrome-mcp", WithMediaServer: true},
-	{Dir: "paperless-ngx", Node: "apps-paperless-ngx", WithSSO: true, Preseed: preseedPaperless},
+	{Dir: "immich-mcp", Node: "apps-immich-mcp-gate", WithAppAPI: true, PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired Immich key can stop working without a config change"},
+	{Dir: "jellyfin", Node: "apps-jellyfin", PostStartException: "PostStart reconciles the setup wizard, libraries, and LDAP settings against the live instance every pass"},
+	{Dir: "lidarr", Node: "apps-lidarr", Preseed: preseedServarr, PostStartException: "PostStart repairs external-auth drift a UI settings save can introduce, and reconciles root folders and the download client every pass"},
+	{Dir: "tuwunel", Node: "apps-tuwunel", WithSSO: true, Preseed: preseedTuwunel, PostStartException: "PostStart checks the live bot token, display name, and admin allowlist every pass so changed matrix state is repaired"},
+	{Dir: "navidrome", Node: "apps-navidrome", PostStartException: "PostStart verifies the admin login and syncs Authentik users into the live instance every pass"},
+	{Dir: "navidrome-mcp", Node: "apps-navidrome-mcp", WithMediaServer: true, PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired Navidrome credential can stop working without a config change"},
+	{Dir: "paperless-ngx", Node: "apps-paperless-ngx", WithSSO: true, Preseed: preseedPaperless, PostStartException: "PostStart confirms the sso read-back contract, repairs baseline-group drift, and verifies the live provider redirect every pass"},
 	// The env file is written by the backend node and read by the frontend node,
 	// so both are held to the same idempotency rule. The frontend publishes the
 	// app port, so only its configurator reports one.
 	{Dir: "penpot", Node: "apps-penpot-backend", WithSSO: true, Preseed: preseedPenpot},
-	{Dir: "penpot", Node: "apps-penpot-frontend", WithSSO: true, Preseed: preseedPenpot},
-	{Dir: "podly", Node: "apps-podly", Preseed: preseedPodly},
-	{Dir: "prowlarr", Node: "apps-prowlarr", Preseed: preseedServarr},
-	{Dir: "qbittorrent", Node: "apps-qbittorrent"},
-	{Dir: "radarr", Node: "apps-radarr", Preseed: preseedServarr},
-	{Dir: "radicale", Node: "apps-radicale", WithSSO: true, WithLDAP: true},
+	{Dir: "penpot", Node: "apps-penpot-frontend", WithSSO: true, Preseed: preseedPenpot, PostStartException: "PostStart checks the live frontend flags and boot probe, and reads the operator's MCP key from the running database every pass"},
+	{Dir: "podly", Node: "apps-podly", Preseed: preseedPodly, PostStartException: "PostStart reads the live user list every pass so a deleted sign-in account is recreated, and reconciles transcription and inference settings"},
+	{Dir: "prowlarr", Node: "apps-prowlarr", Preseed: preseedServarr, PostStartException: "PostStart repairs external-auth drift and reconciles PVR links and stale entries against the live instance every pass"},
+	{Dir: "qbittorrent", Node: "apps-qbittorrent", PostStartException: "PostStart confirms the proxy read-back contract and reconciles queueing_enabled against the live app every pass"},
+	{Dir: "radarr", Node: "apps-radarr", Preseed: preseedServarr, PostStartException: "PostStart repairs external-auth drift a UI settings save can introduce, and reconciles root folders and the download client every pass"},
+	{Dir: "radicale", Node: "apps-radicale", WithSSO: true, WithLDAP: true, PostStartException: "PostStart ensures calendars over DAV and probes live credential enforcement every pass"},
 	// The feed-sync sidecar shares the radicale directory, and the server
 	// publishes the app port, so only the server reports one.
 	{Dir: "radicale", Node: "apps-radicale-pimsync"},
-	{Dir: "seerr", Node: "apps-seerr"},
-	{Dir: "sonarr", Node: "apps-sonarr", Preseed: preseedServarr},
+	{Dir: "seerr", Node: "apps-seerr", PostStartException: "PostStart reads the live initialization state and reconciles PVR and Jellyfin coupling every pass"},
+	{Dir: "sonarr", Node: "apps-sonarr", Preseed: preseedServarr, PostStartException: "PostStart repairs external-auth drift a UI settings save can introduce, and reconciles root folders and the download client every pass"},
 	// The web node writes the env file both containers are created from and owns the
 	// account step. The worker needs only the recreate signal for its own container,
 	// and only the web node publishes the app port, so only it reports one.
 	{Dir: "terminus", Node: "apps-terminus", Preseed: preseedTerminus},
 	{Dir: "terminus", Node: "apps-terminus-worker", Preseed: preseedTerminus},
-	{Dir: "vaultwarden", Node: "apps-vaultwarden", WithSSO: true},
+	{Dir: "vaultwarden", Node: "apps-vaultwarden", WithSSO: true, PostStartException: "PostStart verifies the live SSO prevalidation and authorization redirect on every pass, because the provider can drift without an env-file change"},
 }
 
 // TestConformanceTableIsComplete pins the table against the registry, so a new
@@ -134,7 +139,29 @@ func TestConformanceTableIsComplete(t *testing.T) {
 	}
 }
 
-// TestConformance runs the shared harness over every user app.
+// providerVariant is one SSO-provider condition a conformance row runs under.
+// Rows for native-oidc and ldap apps run both variants: once with the provider
+// present and once with it absent, so the real wiring and the fallback are both
+// pinned.
+type providerVariant struct {
+	Name    string
+	Present bool
+}
+
+func providerVariants(md configtest.Metadata) []providerVariant {
+	switch md.SSO.Strategy {
+	case "native-oidc", "ldap":
+		return []providerVariant{
+			{Name: "with-provider", Present: true},
+			{Name: "without-provider", Present: false},
+		}
+	default:
+		return []providerVariant{{Present: false}}
+	}
+}
+
+// TestConformance runs the shared harness over every user app and over both
+// provider variants for every native-oidc or ldap app.
 func TestConformance(t *testing.T) {
 	RegisterAll()
 
@@ -142,51 +169,92 @@ func TestConformance(t *testing.T) {
 		spec := spec
 		t.Run(spec.Node, func(t *testing.T) {
 			md := configtest.LoadMetadata(t, spec.Dir)
-
-			// The harness builds the configurator from the global factory
-			// registry, so Cfg is resolved inside it; the table only has to
-			// say which node to build.
-			tc := configtest.Case{
-				Node:         spec.Node,
-				Metadata:     md,
-				State:        stateForSpec(spec),
-				Preseed:      spec.Preseed,
-				AllowRemover: spec.OwnsTeardown,
+			for _, variant := range providerVariants(md) {
+				variant := variant
+				run := func(t *testing.T) {
+					// The harness builds the configurator from the global factory
+					// registry, so Cfg is resolved inside it; the table only has to
+					// say which node to build.
+					state := stateForSpecVariant(spec, md, variant)
+					if variant.Name == "" {
+						state = stateForSpec(spec)
+					}
+					tc := configtest.Case{
+						Node:                spec.Node,
+						Metadata:            md,
+						State:               state,
+						Preseed:             spec.Preseed,
+						AllowRemover:        spec.OwnsTeardown,
+						AllowPostStartCalls: spec.PostStartException != "",
+					}
+					configtest.Run(t, tc)
+				}
+				if variant.Name == "" {
+					run(t)
+					return
+				}
+				t.Run(variant.Name, run)
 			}
-			configtest.Run(t, tc)
 		})
 	}
 }
 
-// stateFor builds the AppState the harness passes to PreStart. With SSO off
-// the configurator sees no provider, which is the shape it handles when
-// Authentik is not installed.
 // stateForSpec builds the AppState the harness passes to PreStart. With SSO off
 // the configurator sees no provider, which is the shape it handles when
 // Authentik is not installed.
 func stateForSpec(spec appSpec) func(dataDir, bloudDataDir string) *configurator.AppState {
+	return stateForSpecVariant(spec, configtest.Metadata{}, providerVariant{Present: spec.WithSSO || spec.WithLDAP})
+}
+
+// stateForSpecVariant builds the AppState for one provider variant of a row.
+// The metadata's SSO strategy decides which provider the present variant
+// carries: OIDC for native-oidc, LDAP for ldap. The absent variant carries
+// neither and leaves SSO off.
+func stateForSpecVariant(spec appSpec, md configtest.Metadata, variant providerVariant) func(dataDir, bloudDataDir string) *configurator.AppState {
 	return func(dataDir, bloudDataDir string) *configurator.AppState {
 		st := &configurator.AppState{
 			DataPath:      dataDir,
 			BloudDataPath: bloudDataDir,
 		}
-		if spec.WithSSO {
-			st.SSOEnabled = true
-			st.OIDC = &configurator.OIDCOutput{
-				ClientID:     "conformance-client",
-				ClientSecret: "conformance-secret",
-				IssuerURL:    "http://sso.localhost:8080/application/o/app/",
-				RedirectURI:  "http://app.localhost:8080/mCallback",
+		if variant.Present {
+			switch md.SSO.Strategy {
+			case "ldap":
+				st.SSOEnabled = true
+				st.LDAP = &configurator.LDAPOutput{
+					Host:         "apps-authentik-ldap",
+					Port:         3389,
+					BaseDN:       "dc=ldap,dc=goauthentik,dc=io",
+					BindUser:     "cn=ldap-service,ou=users,dc=ldap,dc=goauthentik,dc=io",
+					BindPassword: "conformance-ldap-reader-secret",
+				}
+			case "native-oidc":
+				st.SSOEnabled = true
+				st.OIDC = &configurator.OIDCOutput{
+					ClientID:     "conformance-client",
+					ClientSecret: "conformance-secret",
+					IssuerURL:    "http://sso.localhost:8080/application/o/app/",
+					RedirectURI:  "http://app.localhost:8080/mCallback",
+				}
+			default:
+				if spec.WithSSO {
+					st.SSOEnabled = true
+					st.OIDC = &configurator.OIDCOutput{
+						ClientID:     "conformance-client",
+						ClientSecret: "conformance-secret",
+						IssuerURL:    "http://sso.localhost:8080/application/o/app/",
+						RedirectURI:  "http://app.localhost:8080/mCallback",
+					}
+				}
 			}
-		}
-		if spec.WithLDAP {
-			st.SSOEnabled = true
-			st.LDAP = &configurator.LDAPOutput{
-				Host:         "apps-authentik-ldap",
-				Port:         3389,
-				BaseDN:       "dc=ldap,dc=goauthentik,dc=io",
-				BindUser:     "cn=ldap-service,ou=users,dc=ldap,dc=goauthentik,dc=io",
-				BindPassword: "conformance-ldap-reader-secret",
+			if md.SSO.Strategy == "" && spec.WithLDAP {
+				st.SSOEnabled = true
+				st.LDAP = &configurator.LDAPOutput{
+					Host:         "apps-authentik-ldap",
+					Port:         3389,
+					BaseDN:       "dc=ldap,dc=goauthentik,dc=io",
+					BindUser:     "cn=ldap-service,ou=users,dc=ldap,dc=goauthentik,dc=io",
+					BindPassword: "conformance-ldap-reader-secret",
+				}
 			}
 		}
 		if spec.WithAgent {

@@ -135,25 +135,25 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 
 // PostStart verifies against the running app that the configuration took
 // effect. Called on every reconciliation, so every check is a read or an
-// idempotent probe. Vaultwarden needs no bootstrap: there is no admin API
-// account (the admin panel stays disabled) and SSO users are created by the app
-// on their first sign-in.
+// idempotent probe. The SSO prevalidation and authorization redirect are the
+// live verification invariant 2 relies on: the running app or the provider can
+// drift without an env-file change. Vaultwarden needs no bootstrap: there is no
+// admin API account (the admin panel stays disabled) and SSO users are created
+// by the app on their first sign-in.
 func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppState) error {
 	if err := c.api.waitAlive(ctx); err != nil {
 		return fmt.Errorf("waiting for vaultwarden: %w", err)
 	}
-	if state.OIDC == nil {
-		return nil
+	if state.OIDC != nil {
+		token, err := c.api.ssoPrevalidate(ctx)
+		if err != nil {
+			return fmt.Errorf("verifying SSO is enabled in the running app: %w", err)
+		}
+		if err := c.api.probeAuthorize(ctx, state.AppExternalURL(appName), token); err != nil {
+			return fmt.Errorf("verifying OIDC authorization redirect: %w", err)
+		}
+		c.logger.Info("OIDC sign-in verified", "issuer", state.OIDC.IssuerURL)
 	}
-
-	token, err := c.api.ssoPrevalidate(ctx)
-	if err != nil {
-		return fmt.Errorf("verifying SSO is enabled in the running app: %w", err)
-	}
-	if err := c.api.probeAuthorize(ctx, state.AppExternalURL(appName), token); err != nil {
-		return fmt.Errorf("verifying OIDC authorization redirect: %w", err)
-	}
-	c.logger.Info("OIDC sign-in verified", "issuer", state.OIDC.IssuerURL)
 	return nil
 }
 

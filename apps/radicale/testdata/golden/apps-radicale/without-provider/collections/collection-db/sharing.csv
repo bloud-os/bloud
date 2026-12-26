@@ -1,0 +1,2 @@
+ShareType;PathOrToken;PathMapped;Conversion;Owner;User;Permissions;EnabledByOwner;EnabledByUser;HiddenByOwner;HiddenByUser;TimestampCreated;TimestampUpdated;Properties;Actions
+map;/caldav-service/family/;/calendar-service/family/;none;calendar-service;caldav-service;RWrw;True;True;False;False;0;0;{};{}
