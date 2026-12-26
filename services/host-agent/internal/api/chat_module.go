@@ -43,6 +43,8 @@ type chatModule struct {
 	// rather than failing.
 	containers containersvc.Service
 	logger     *slog.Logger
+	// settingsStore reads the MCP write capability. Nil fails closed.
+	settingsStore store.SettingsStoreInterface
 	// proxy holds the Hermes chat proxy state. It is built on first use so
 	// tests that construct chatModule directly keep working.
 	proxyOnce  sync.Once
@@ -59,8 +61,11 @@ func NewChatModule(
 	secrets configurator.AppSecretsProvider,
 	containers containersvc.Service,
 	logger *slog.Logger,
+	settings ...store.SettingsStoreInterface,
 ) *chatModule {
-	return &chatModule{ai: ai, apps: apps, catalog: cat, chat: chat, secrets: secrets, containers: containers, logger: logger}
+	settingsStore := firstSettings(settings)
+	return &chatModule{ai: ai, apps: apps, catalog: cat, chat: chat, secrets: secrets,
+		containers: containers, logger: logger, settingsStore: settingsStore}
 }
 
 // NewChatRouter registers the chat and session routes. The chat route streams;
@@ -72,6 +77,8 @@ func NewChatRouter(mod *chatModule, r chi.Router) {
 	r.Post("/chat/turns", mod.ChatTurnHandler())
 	r.Get("/chat/runs/{run_id}", mod.ChatRunStatusHandler())
 	r.Get("/chat/runs/{run_id}/events", mod.ChatRunEventsHandler())
+	r.Post("/chat/runs/{run_id}/approval", mod.ChatRunApprovalHandler())
+	r.Post("/chat/runs/{run_id}/stop", mod.ChatRunStopHandler())
 	r.Get("/chat/sessions", mod.ProxyListSessionsHandler())
 	r.Post("/chat/sessions", mod.ProxyCreateSessionHandler())
 	r.Get("/chat/sessions/{id}", mod.ProxyGetSessionHandler())

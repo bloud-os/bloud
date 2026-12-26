@@ -221,7 +221,7 @@ func (p *chatProxy) appendToolRow(
 		}
 		anchor.Status = status
 		anchor.Error = hasError
-		return appendToolApprovalBlocks(blocks, *anchor, baseID, callID, rawContent)
+		return p.appendToolApprovalBlocks(blocks, *anchor, baseID, callID, rawContent)
 	}
 	name := stringValue(row, "tool_name")
 	if name == "" {
@@ -231,7 +231,8 @@ func (p *chatProxy) appendToolRow(
 	anchor := chatTranscriptBlock{
 		Type: "tool", ID: callID, ToolCallID: callID, Name: name, Tool: identity.Tool,
 		Preview: text, App: identity.App, Display: identity.Display, Icon: identity.Icon,
-		Tier: identity.Tier, Effect: identity.Effect, Command: identity.Command, Status: status, Error: hasError,
+		Tier: identity.Tier, Title: identity.Title, Effect: identity.Effect, Command: identity.Command,
+		Status: status, Error: hasError,
 	}
 	if anchor.ID == "" {
 		anchor.ID = "tool-" + baseID
@@ -240,10 +241,10 @@ func (p *chatProxy) appendToolRow(
 	if callID != "" {
 		toolIndex[callID] = len(blocks) - 1
 	}
-	return appendToolApprovalBlocks(blocks, anchor, baseID, callID, rawContent)
+	return p.appendToolApprovalBlocks(blocks, anchor, baseID, callID, rawContent)
 }
 
-func appendToolApprovalBlocks(
+func (p *chatProxy) appendToolApprovalBlocks(
 	blocks []chatTranscriptBlock,
 	anchor chatTranscriptBlock,
 	baseID, callID, rawContent string,
@@ -256,19 +257,29 @@ func appendToolApprovalBlocks(
 	if requestID == "" {
 		requestID = baseID
 	}
+	capabilityOff := p.approvalCapabilityOff(anchor.App, anchor.Tier)
+	reason := ""
+	if capabilityOff {
+		reason = mcpWriteOffReason
+	}
 	blocks = append(blocks, chatTranscriptBlock{
-		Type:        "approval",
-		ID:          baseID + "-approval",
-		RequestID:   requestID,
-		Description: description,
-		Command:     anchor.Command,
-		App:         anchor.App,
-		Display:     anchor.Display,
-		Icon:        anchor.Icon,
-		Tool:        anchor.Tool,
-		Name:        anchor.Name,
-		Tier:        anchor.Tier,
-		Effect:      anchor.Effect,
+		Type:          "approval",
+		ID:            baseID + "-approval",
+		RequestID:     requestID,
+		Title:         anchor.Title,
+		Description:   description,
+		Preview:       anchor.Preview,
+		Command:       anchor.Command,
+		App:           anchor.App,
+		Display:       anchor.Display,
+		Icon:          anchor.Icon,
+		Tool:          anchor.Tool,
+		Name:          anchor.Name,
+		Tier:          anchor.Tier,
+		Effect:        anchor.Effect,
+		Choice:        choice,
+		CapabilityOff: capabilityOff,
+		Reason:        reason,
 	})
 	return append(blocks, chatTranscriptBlock{
 		Type:      "approval_answered",
@@ -292,6 +303,20 @@ func approvalDescriptionFromNote(note string) string {
 	return strings.TrimSpace(rest[:end])
 }
 
+func approvalDecisionChoice(note string) string {
+	// The parenthetical description can contain any word, so read only the
+	// decision suffix after it.
+	suffix := note
+	if idx := strings.LastIndex(suffix, ")"); idx >= 0 {
+		suffix = suffix[idx+1:]
+	}
+	lower := strings.ToLower(suffix)
+	if strings.Contains(lower, "session") || strings.Contains(lower, "for this chat") {
+		return "session"
+	}
+	return "once"
+}
+
 // approvalFromToolResult recovers the decision the pinned /messages projection
 // retains inside a tool result row. Hermes stores no separate approval row.
 func approvalFromToolResult(raw string) (choice, description string, ok bool) {
@@ -302,7 +327,7 @@ func approvalFromToolResult(raw string) (choice, description string, ok bool) {
 	var envelope map[string]any
 	if json.Unmarshal([]byte(text), &envelope) == nil {
 		if note := stringValue(envelope, "approval"); note != "" && strings.Contains(strings.ToLower(note), "approved") {
-			return "once", approvalDescriptionFromNote(note), true
+			return approvalDecisionChoice(note), approvalDescriptionFromNote(note), true
 		}
 		errorText := stringValue(envelope, "error")
 		summary := stringValue(envelope, "user_summary")
@@ -314,7 +339,7 @@ func approvalFromToolResult(raw string) (choice, description string, ok bool) {
 	}
 	lower := strings.ToLower(text)
 	if strings.Contains(lower, "approved by the user") {
-		return "once", approvalDescriptionFromNote(text), true
+		return approvalDecisionChoice(text), approvalDescriptionFromNote(text), true
 	}
 	if strings.Contains(lower, "did not approve") || strings.Contains(lower, "user denied") {
 		return "deny", "", true
@@ -389,7 +414,8 @@ func (p *chatProxy) appendToolCall(
 	block := chatTranscriptBlock{
 		Type: "tool", ID: callID, ToolCallID: callID, Name: name, Tool: identity.Tool,
 		Preview: preview, App: identity.App, Display: identity.Display, Icon: identity.Icon,
-		Tier: identity.Tier, Effect: identity.Effect, Command: identity.Command, Status: "started",
+		Tier: identity.Tier, Title: identity.Title, Effect: identity.Effect, Command: identity.Command,
+		Status: "started",
 	}
 	if block.Command == "" {
 		block.Command = stringValue(args, "command")

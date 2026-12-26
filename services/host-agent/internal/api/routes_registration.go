@@ -61,6 +61,8 @@ func appAndSystemHandlers(mods *routerModules) map[string]http.HandlerFunc {
 		routeKey(http.MethodPost, "/api/chat/turns"):                    mods.chat.ChatTurnHandler(),
 		routeKey(http.MethodGet, "/api/chat/runs/{run_id}"):             mods.chat.ChatRunStatusHandler(),
 		routeKey(http.MethodGet, "/api/chat/runs/{run_id}/events"):      mods.chat.ChatRunEventsHandler(),
+		routeKey(http.MethodPost, "/api/chat/runs/{run_id}/approval"):   mods.chat.ChatRunApprovalHandler(),
+		routeKey(http.MethodPost, "/api/chat/runs/{run_id}/stop"):       mods.chat.ChatRunStopHandler(),
 		routeKey(http.MethodGet, "/api/chat/sessions"):                  mods.chat.ProxyListSessionsHandler(),
 		routeKey(http.MethodPost, "/api/chat/sessions"):                 mods.chat.ProxyCreateSessionHandler(),
 		routeKey(http.MethodGet, "/api/chat/sessions/{id}"):             mods.chat.ProxyGetSessionHandler(),

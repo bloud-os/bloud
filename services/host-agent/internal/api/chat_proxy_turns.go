@@ -250,15 +250,31 @@ func reasoningAlreadyEmitted(emitted []hermesReasoning, next hermesReasoning) bo
 	return false
 }
 
-func (p *chatProxy) pipeHermesSessionStream(sink *turnSSESink, body io.Reader, onRunID func(string)) {
+func (p *chatProxy) pipeHermesSessionStream(
+	sink *turnSSESink,
+	body io.Reader,
+	onRunID func(string),
+	targets ...*proxyEventTarget,
+) {
+	var target *proxyEventTarget
+	if len(targets) > 0 {
+		target = targets[0]
+	}
+	var currentRunID string
 	var emittedReasoning []hermesReasoning
 	err := readHermesSSE(body, func(frame hermesSSEFrame) bool {
 		ev, ok := decodeSSEEvent(frame)
 		if !ok {
 			return true
 		}
-		if runID := stringValue(ev, "run_id"); runID != "" && onRunID != nil {
-			onRunID(runID)
+		if runID := stringValue(ev, "run_id"); runID != "" {
+			currentRunID = runID
+			if onRunID != nil {
+				onRunID(runID)
+			}
+		}
+		if currentRunID != "" && stringValue(ev, "run_id") == "" {
+			ev["run_id"] = currentRunID
 		}
 		name := stringValue(ev, "event")
 		if name == "done" {
@@ -277,6 +293,7 @@ func (p *chatProxy) pipeHermesSessionStream(sink *turnSSESink, body io.Reader, o
 			if reasoning, ok := translated.(chatReasoningEvent); ok && reasoning.Text != "" {
 				emittedReasoning = append(emittedReasoning, hermesReasoning{MessageID: reasoning.MessageID, Text: reasoning.Text})
 			}
+			translated = p.autoDenyApproval(translated, currentRunID, target)
 			sink.write(frame.id, translated)
 		}
 		return true
@@ -435,9 +452,10 @@ func (p *chatProxy) serveTurnStream(
 	p.mu.Unlock()
 	sink := &turnSSESink{w: w, run: run}
 	sink.write("", chatSessionEvent{ID: sessionID, Type: "session"})
+	target := &proxyEventTarget{ctx: r.Context(), binding: binding}
 	p.pipeHermesSessionStream(sink, resp.Body, func(runID string) {
 		p.setActiveRun(sessionID, token, runID)
-	})
+	}, target)
 }
 
 func (m *chatModule) ChatTurnHandler() http.HandlerFunc {
@@ -491,45 +509,9 @@ func (m *chatModule) ChatRunEventsHandler() http.HandlerFunc {
 			respondError(w, resp.StatusCode, hermesErrorText(raw, resp.StatusCode))
 			return
 		}
-		if err := proxy.streamHermesEvents(w, resp.Body); err != nil {
+		target := &proxyEventTarget{ctx: r.Context(), binding: binding}
+		if err := proxy.streamHermesEvents(w, resp.Body, target); err != nil {
 			respondError(w, http.StatusInternalServerError, err.Error())
 		}
-	}
-}
-
-func (m *chatModule) ChatRunStatusHandler() http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		proxy := m.proxy()
-		binding, ok := proxy.readyBinding(w, r)
-		if !ok {
-			return
-		}
-		runID := chi.URLParam(r, "run_id")
-		if runID == "" {
-			respondError(w, http.StatusBadRequest, "run id is required")
-			return
-		}
-		var status map[string]any
-		if _, err := proxy.doJSON(r.Context(), binding, http.MethodGet, "/v1/runs/"+runID, nil, &status); err != nil {
-			respondError(w, hermesStatusFor(err), chatErrorMessage(err))
-			return
-		}
-		if rawApproval, ok := status["approval"].(map[string]any); ok {
-			block := proxy.translateApproval(rawApproval)
-			status["approval"] = map[string]any{
-				"request_id":  block.RequestID,
-				"description": block.Description,
-				"command":     block.Command,
-				"effect":      block.Effect,
-				"choices":     block.Choices,
-				"app":         block.App,
-				"display":     block.Display,
-				"icon":        block.Icon,
-				"tool":        block.Tool,
-				"name":        block.Name,
-				"tier":        block.Tier,
-			}
-		}
-		respondJSON(w, http.StatusOK, status)
 	}
 }

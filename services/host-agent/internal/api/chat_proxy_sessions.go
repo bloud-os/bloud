@@ -143,16 +143,11 @@ func (m *chatModule) ProxyCreateSessionHandler() http.HandlerFunc {
 	}
 }
 
-func (p *chatProxy) fetchSessionDetail(ctx context.Context, binding agentAPIBinding, sessionID string) (chatSessionResponse, error) {
+func (p *chatProxy) fetchSessionRows(ctx context.Context, binding agentAPIBinding, sessionID string) ([]map[string]any, error) {
 	pathID := url.PathEscape(sessionID)
-	rawSession, err := p.callHermes(ctx, binding, http.MethodGet, "/api/sessions/"+pathID, nil)
-	if err != nil {
-		return chatSessionResponse{}, err
-	}
-	session := decodeSession(rawSession)
 	rawMessages, err := p.callHermes(ctx, binding, http.MethodGet, "/api/sessions/"+pathID+"/messages?limit=500&order=latest", nil)
 	if err != nil {
-		return chatSessionResponse{}, err
+		return nil, err
 	}
 	var rows []map[string]any
 	if arr := rawArrayFromEnvelope(rawMessages, "data"); arr != nil {
@@ -170,6 +165,20 @@ func (p *chatProxy) fetchSessionDetail(ctx context.Context, binding agentAPIBind
 				rows = append(rows, row)
 			}
 		}
+	}
+	return rows, nil
+}
+
+func (p *chatProxy) fetchSessionDetail(ctx context.Context, binding agentAPIBinding, sessionID string) (chatSessionResponse, error) {
+	pathID := url.PathEscape(sessionID)
+	rawSession, err := p.callHermes(ctx, binding, http.MethodGet, "/api/sessions/"+pathID, nil)
+	if err != nil {
+		return chatSessionResponse{}, err
+	}
+	session := decodeSession(rawSession)
+	rows, err := p.fetchSessionRows(ctx, binding, sessionID)
+	if err != nil {
+		return chatSessionResponse{}, err
 	}
 	blocks := p.transcriptBlocks(rows)
 	return chatSessionResponse{Session: session, Messages: blocks, Blocks: blocks}, nil

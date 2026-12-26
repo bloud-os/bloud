@@ -88,6 +88,14 @@ export function getChatRunsRun_id(run_id: string): Promise<Record<string, unknow
 	return get<Record<string, unknown>>(`/api/chat/runs/${encodeURIComponent(run_id)}`);
 }
 
+export function postChatRunsRun_idApproval(run_id: string, body: T.chatApprovalChoiceRequest): Promise<T.chatApprovalAnswerResponse> {
+	return post<T.chatApprovalAnswerResponse>(`/api/chat/runs/${encodeURIComponent(run_id)}/approval`, body);
+}
+
+export function postChatRunsRun_idStop(run_id: string): Promise<Record<string, unknown>> {
+	return post<Record<string, unknown>>(`/api/chat/runs/${encodeURIComponent(run_id)}/stop`);
+}
+
 export function getChatSessions(): Promise<T.ChatSession[]> {
 	return get<T.ChatSession[]>('/api/chat/sessions');
 }

@@ -10,6 +10,8 @@
 		value?: string;
 		/** A turn is in flight: the stop control stands in for send. */
 		pending: boolean;
+		/** A run waits for an approval answer; say so in the composer. */
+		waitingApproval?: boolean;
 		/** Incremented when the view asks for focus, for a query or a suggestion. */
 		focusRequest?: number;
 		/** Called with the trimmed message when the operator sends it. */
@@ -21,6 +23,7 @@
 	let {
 		value = $bindable(''),
 		pending,
+		waitingApproval = false,
 		focusRequest = 0,
 		onsend,
 		onstop
@@ -61,6 +64,10 @@
 		el.style.overflowY = cap > 0 && full > cap ? 'auto' : 'hidden';
 	});
 </script>
+
+{#if waitingApproval}
+	<p class="waiting-approval" role="status">Waiting for your approval</p>
+{/if}
 
 <form
 	class="composer-box"
@@ -174,5 +181,12 @@
 		.composer-box textarea {
 			min-height: 44px;
 		}
+	}
+
+	.waiting-approval {
+		margin: 0 0 var(--space-xs);
+		font-family: var(--font-sans);
+		font-size: 0.78rem;
+		color: var(--color-text-secondary);
 	}
 </style>

@@ -42,6 +42,8 @@ var hermesRequiredEndpoints = []hermesRequiredEndpoint{
 	{"GET", "/v1/capabilities"},
 	{"GET", "/v1/runs/{run_id}"},
 	{"GET", "/v1/runs/{run_id}/events"},
+	{"POST", "/v1/runs/{run_id}/approval"},
+	{"POST", "/v1/runs/{run_id}/stop"},
 	{"GET", "/api/sessions"},
 	{"POST", "/api/sessions"},
 	{"GET", "/api/sessions/{session_id}"},
@@ -77,6 +79,18 @@ type chatSessionRenameRequest struct {
 	Title string `json:"title"`
 }
 
+type chatApprovalChoiceRequest struct {
+	RequestID string `json:"request_id"`
+	Choice    string `json:"choice"`
+}
+
+type chatApprovalAnswerResponse struct {
+	RequestID     string `json:"request_id"`
+	Choice        string `json:"choice"`
+	CapabilityOff bool   `json:"capability_off,omitempty"`
+	Reason        string `json:"reason,omitempty"`
+}
+
 // ChatSession is the session shape the chat page uses. It mirrors the safe
 // fields Hermes returns from /api/sessions.
 type ChatSession struct {
@@ -92,28 +106,35 @@ type ChatSession struct {
 }
 
 type chatTranscriptBlock struct {
-	Type        string   `json:"type"`
-	ID          string   `json:"id,omitempty"`
-	Role        string   `json:"role,omitempty"`
-	Text        string   `json:"text,omitempty"`
-	ToolCallID  string   `json:"tool_call_id,omitempty"`
-	Name        string   `json:"name,omitempty"`
-	Tool        string   `json:"tool,omitempty"`
-	Preview     string   `json:"preview,omitempty"`
-	App         string   `json:"app,omitempty"`
-	Display     string   `json:"display,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
-	Tier        string   `json:"tier,omitempty"`
-	Effect      string   `json:"effect,omitempty"`
-	Command     string   `json:"command,omitempty"`
-	Status      string   `json:"status,omitempty"`
-	Error       bool     `json:"error,omitempty"`
-	Duration    *float64 `json:"duration,omitempty"`
-	RequestID   string   `json:"request_id,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Choices     []string `json:"choices,omitempty"`
-	Choice      string   `json:"choice,omitempty"`
-	Message     string   `json:"message,omitempty"`
+	Type          string   `json:"type"`
+	ID            string   `json:"id,omitempty"`
+	Role          string   `json:"role,omitempty"`
+	Text          string   `json:"text,omitempty"`
+	ToolCallID    string   `json:"tool_call_id,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	Tool          string   `json:"tool,omitempty"`
+	Preview       string   `json:"preview,omitempty"`
+	App           string   `json:"app,omitempty"`
+	Display       string   `json:"display,omitempty"`
+	Icon          string   `json:"icon,omitempty"`
+	Tier          string   `json:"tier,omitempty"`
+	Effect        string   `json:"effect,omitempty"`
+	Command       string   `json:"command,omitempty"`
+	Status        string   `json:"status,omitempty"`
+	Error         bool     `json:"error,omitempty"`
+	Duration      *float64 `json:"duration,omitempty"`
+	RequestID     string   `json:"request_id,omitempty"`
+	RunID         string   `json:"run_id,omitempty"`
+	Title         string   `json:"title,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	Choices       []string `json:"choices,omitempty"`
+	Choice        string   `json:"choice,omitempty"`
+	CapabilityOff bool     `json:"capability_off,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+	Cancelled     bool     `json:"cancelled,omitempty"`
+	Message       string   `json:"message,omitempty"`
+
+	executionGeneration any
 }
 
 type chatSessionResponse struct {
@@ -126,6 +147,7 @@ type chatSessionResponse struct {
 type chatRunStateEvent struct {
 	Type   string `json:"type"`
 	Status string `json:"status"`
+	RunID  string `json:"run_id,omitempty"`
 }
 
 type chatProxyDeltaEvent struct {
@@ -158,23 +180,31 @@ type chatProxyToolEvent struct {
 	Tier       string   `json:"tier,omitempty"`
 	Effect     string   `json:"effect,omitempty"`
 	Command    string   `json:"command,omitempty"`
+	Title      string   `json:"title,omitempty"`
 	Duration   *float64 `json:"duration,omitempty"`
 	Error      bool     `json:"error,omitempty"`
 }
 
 type chatApprovalEvent struct {
-	Type        string   `json:"type"`
-	RequestID   string   `json:"request_id,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Command     string   `json:"command,omitempty"`
-	Effect      string   `json:"effect,omitempty"`
-	Choices     []string `json:"choices,omitempty"`
-	App         string   `json:"app,omitempty"`
-	Display     string   `json:"display,omitempty"`
-	Icon        string   `json:"icon,omitempty"`
-	Tool        string   `json:"tool,omitempty"`
-	Name        string   `json:"name,omitempty"`
-	Tier        string   `json:"tier,omitempty"`
+	Type          string   `json:"type"`
+	RequestID     string   `json:"request_id,omitempty"`
+	RunID         string   `json:"run_id,omitempty"`
+	Title         string   `json:"title,omitempty"`
+	Description   string   `json:"description,omitempty"`
+	Command       string   `json:"command,omitempty"`
+	Preview       string   `json:"preview,omitempty"`
+	Effect        string   `json:"effect,omitempty"`
+	Choices       []string `json:"choices,omitempty"`
+	App           string   `json:"app,omitempty"`
+	Display       string   `json:"display,omitempty"`
+	Icon          string   `json:"icon,omitempty"`
+	Tool          string   `json:"tool,omitempty"`
+	Name          string   `json:"name,omitempty"`
+	Tier          string   `json:"tier,omitempty"`
+	CapabilityOff bool     `json:"capability_off,omitempty"`
+	Reason        string   `json:"reason,omitempty"`
+
+	executionGeneration any
 }
 
 type chatApprovalAnsweredEvent struct {

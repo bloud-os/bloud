@@ -17,9 +17,21 @@
 		onsuggest: (prompt: string) => void;
 		serviceState: chatStateResponse | null;
 		stateError?: string | null;
+		answeringRequestId?: string | null;
+		onanswer?: (requestId: string, choice: string) => void;
 	}
 
-	let { blocks, pending, copiedIndex, oncopied, onsuggest, serviceState, stateError = null }: Props = $props();
+	let {
+		blocks,
+		pending,
+		copiedIndex,
+		oncopied,
+		onsuggest,
+		serviceState,
+		stateError = null,
+		answeringRequestId = null,
+		onanswer
+	}: Props = $props();
 
 	const SUGGESTIONS = [
 		'What is installed?',
@@ -31,6 +43,11 @@
 	const ready = $derived(serviceState?.state === 'ready');
 	const streaming = $derived(blocks.some((block) => block.type === 'assistant' && block.streaming));
 	const toolRunning = $derived(blocks.some((block) => block.type === 'tool' && block.status === 'running'));
+	const waitingApproval = $derived(
+		blocks.some(
+			(block) => block.type === 'approval' && !block.choice && !block.cancelled && !block.capabilityOff
+		)
+	);
 
 	$effect(() => {
 		void blocks;
@@ -63,10 +80,17 @@
 			{/if}
 
 			{#each blocks as block, i (block.id)}
-				<ChatBlockView {block} index={i} {copiedIndex} {oncopied} />
+				<ChatBlockView
+					{block}
+					index={i}
+					{copiedIndex}
+					{oncopied}
+					{answeringRequestId}
+					{onanswer}
+				/>
 			{/each}
 
-			{#if pending && !streaming && !toolRunning}
+			{#if pending && !streaming && !toolRunning && !waitingApproval}
 				<div class="message assistant">
 					<div class="bubble bot thinking">
 						<span class="pulse" aria-hidden="true"></span>

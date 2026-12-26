@@ -74,7 +74,8 @@ func chatProxyFixture(t *testing.T, hermesURL string, inference bool) *chatModul
 	require.NoError(t, secrets.SetAppSecret("hermes", "apiKey", "secret-key"))
 	require.NoError(t, secrets.SetAppSecret("bloud-mcp", "httpToken", "bloud-token"))
 	require.NoError(t, secrets.SetAppSecret("immich-mcp", "httpToken", "immich-token"))
-	ai := endpoints.New(store.NewSettingsStore(db), store.NewExternalAppStore(db), secrets)
+	settingsStore := store.NewSettingsStore(db)
+	ai := endpoints.New(settingsStore, store.NewExternalAppStore(db), secrets)
 	if inference {
 		require.NoError(t, ai.Save(endpoints.Endpoint{ID: "ep", Name: "Test", BaseURL: "http://127.0.0.1:1/v1", Models: []string{"m"}}))
 		require.NoError(t, ai.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: "ep", Model: "m"}))
@@ -82,7 +83,8 @@ func chatProxyFixture(t *testing.T, hermesURL string, inference bool) *chatModul
 	apps := NewFakeAppStore()
 	apps.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: store.AppStatusRunning})
 	cat := chatProxyCatalog()
-	mod := NewChatModule(ai, apps, cat, nil, secrets, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mod := NewChatModule(ai, apps, cat, nil, secrets, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), settingsStore)
+	require.NoError(t, settingsStore.Set(store.SettingMCPWriteEnabled, "true"))
 	mod.SetProxyHosts(hostset.Static(hostset.New(hostset.PublicURL{Scheme: hostset.SchemeHTTP, Host: "localhost", Port: 8080}).WithServedPort(8080)))
 	// Redirect every host to the fake Hermes server so the resolved routed
 	// origin is still exercised without binding hermes.localhost:8080.
@@ -327,6 +329,40 @@ func TestChatProxyTranscriptFromPinnedProjectedResponse(t *testing.T) {
 	}
 	assert.True(t, deniedApproval)
 	assert.Equal(t, "deny", deniedChoice)
+}
+
+func TestChatProxyTranscriptApprovalDecisionIgnoresDescriptionSessionWord(t *testing.T) {
+	mod := chatProxyFixture(t, "http://127.0.0.1:1", true)
+	p := mod.proxy()
+	rows := []map[string]any{
+		{
+			"id": 1.0, "role": "assistant", "content": "",
+			"tool_calls": []any{map[string]any{
+				"id": "call-1", "function": map[string]any{"name": "terminal", "arguments": `{"command":"ls"}`},
+			}},
+		},
+		{
+			"id": 2.0, "role": "tool", "tool_call_id": "call-1", "tool_name": "terminal",
+			"content": `{"output":"","exit_code":0,"error":null,"approval":"Command required approval (start a session) and was approved by the user."}`,
+		},
+	}
+	blocks := p.transcriptBlocks(rows)
+	var choice string
+	for _, block := range blocks {
+		if block.Type == "approval_answered" {
+			choice = block.Choice
+		}
+	}
+	assert.Equal(t, "once", choice)
+
+	rows[1]["content"] = `{"output":"","exit_code":0,"error":null,"approval":"Command required approval (delete in root path) and was approved for this chat."}`
+	blocks = p.transcriptBlocks(rows)
+	for _, block := range blocks {
+		if block.Type == "approval_answered" {
+			choice = block.Choice
+		}
+	}
+	assert.Equal(t, "session", choice)
 }
 
 func TestChatProxyStateNeedsAI(t *testing.T) {

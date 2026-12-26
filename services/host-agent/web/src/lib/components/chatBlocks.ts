@@ -23,9 +23,14 @@ export interface ChatBlock {
 	error?: boolean;
 	duration?: number;
 	requestId?: string;
+	runId?: string;
+	title?: string;
 	description?: string;
 	choices?: string[];
 	choice?: string;
+	capabilityOff?: boolean;
+	reason?: string;
+	cancelled?: boolean;
 	message?: string;
 }
 
@@ -48,9 +53,13 @@ export interface ProxyEvent {
 	error?: boolean | string;
 	duration?: number;
 	request_id?: string;
+	run_id?: string;
+	title?: string;
 	description?: string;
 	choices?: string[];
 	choice?: string;
+	capability_off?: boolean;
+	reason?: string;
 	message?: string;
 	output?: string;
 	cancelled?: boolean;
@@ -75,9 +84,14 @@ export interface StoredBlock {
 	error?: boolean;
 	duration?: number;
 	request_id?: string;
+	run_id?: string;
+	title?: string;
 	description?: string;
 	choices?: string[];
 	choice?: string;
+	capability_off?: boolean;
+	reason?: string;
+	cancelled?: boolean;
 	message?: string;
 }
 
@@ -121,16 +135,23 @@ function storedApprovalBlock(id: string, block: StoredBlock): ChatBlock {
 		id,
 		type: 'approval',
 		requestId: block.request_id,
+		runId: block.run_id,
+		title: block.title,
 		description: block.description,
+		preview: block.preview,
 		command: block.command,
 		effect: block.effect,
 		choices: block.choices,
+		choice: block.choice,
 		app: block.app,
 		display: block.display,
 		icon: block.icon,
 		tool: block.tool,
 		name: block.name,
-		tier: block.tier
+		tier: block.tier,
+		capabilityOff: block.capability_off,
+		reason: block.reason,
+		cancelled: block.cancelled
 	};
 }
 
@@ -181,11 +202,36 @@ export function mergeToolPatch(
 	};
 }
 
+export function allowedApprovalChoices(choices?: string[], tier?: string): string[] {
+	const out: string[] = [];
+	for (const choice of choices ?? []) {
+		if (choice === 'always') continue;
+		if (choice !== 'once' && choice !== 'session' && choice !== 'deny') continue;
+		if (tier === 'destructive' && choice === 'session') continue;
+		if (!out.includes(choice)) out.push(choice);
+	}
+	return out;
+}
+
 export function storedBlockMap(blocks: StoredBlock[]): ChatBlock[] {
 	const mapped: ChatBlock[] = [];
+	const approvals = new Map<string, number>();
 	for (const block of blocks) {
 		const next = fromStoredBlock(block);
-		if (next) mapped.push(next);
+		if (!next) continue;
+		if (next.type === 'approval') {
+			if (next.requestId) approvals.set(next.requestId, mapped.length);
+			mapped.push(next);
+			continue;
+		}
+		if (next.type === 'approval_answered' && next.requestId) {
+			const index = approvals.get(next.requestId);
+			if (index !== undefined) {
+				mapped[index] = { ...mapped[index], choice: next.choice };
+				continue;
+			}
+		}
+		mapped.push(next);
 	}
 	return mapped;
 }

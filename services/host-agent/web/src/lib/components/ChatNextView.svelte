@@ -61,6 +61,8 @@
 				onsuggest={useSuggestion}
 				serviceState={chat.state}
 				stateError={chat.stateError}
+				answeringRequestId={chat.answeringRequestId}
+				onanswer={(requestId, choice) => void chat.answerApproval(requestId, choice)}
 			/>
 
 			<div class="chat-composer">
@@ -72,9 +74,10 @@
 					<ChatNextComposer
 						bind:value={draft}
 						pending={chat.pending}
+						waitingApproval={chat.waitingForApproval}
 						{focusRequest}
 						onsend={(text) => void chat.send(text)}
-						onstop={() => chat.stop()}
+						onstop={() => void chat.stop()}
 					/>
 				{/if}
 

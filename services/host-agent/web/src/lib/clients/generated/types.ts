@@ -538,14 +538,27 @@ export interface capabilityWriteRequest {
 	model: string;
 }
 
+export interface chatApprovalAnswerResponse {
+	capability_off?: boolean;
+	choice: string;
+	reason?: string;
+	request_id: string;
+}
+
 export interface chatApprovalAnsweredEvent {
 	choice: string;
 	request_id?: string;
 	type: string;
 }
 
+export interface chatApprovalChoiceRequest {
+	choice: string;
+	request_id: string;
+}
+
 export interface chatApprovalEvent {
 	app?: string;
+	capability_off?: boolean;
 	choices?: string[];
 	command?: string;
 	description?: string;
@@ -553,8 +566,12 @@ export interface chatApprovalEvent {
 	effect?: string;
 	icon?: string;
 	name?: string;
+	preview?: string;
+	reason?: string;
 	request_id?: string;
+	run_id?: string;
 	tier?: string;
+	title?: string;
 	tool?: string;
 	type: string;
 }
@@ -609,6 +626,7 @@ export interface chatProxyToolEvent {
 	name?: string;
 	preview?: string;
 	tier?: string;
+	title?: string;
 	tool?: string;
 	tool_call_id?: string;
 	type: string;
@@ -630,6 +648,7 @@ export interface chatResyncEvent {
 }
 
 export interface chatRunStateEvent {
+	run_id?: string;
 	status: string;
 	type: string;
 }
@@ -667,6 +686,8 @@ export interface chatToolEvent {
 
 export interface chatTranscriptBlock {
 	app?: string;
+	cancelled?: boolean;
+	capability_off?: boolean;
 	choice?: string;
 	choices?: string[];
 	command?: string;
@@ -680,11 +701,14 @@ export interface chatTranscriptBlock {
 	message?: string;
 	name?: string;
 	preview?: string;
+	reason?: string;
 	request_id?: string;
 	role?: string;
+	run_id?: string;
 	status?: string;
 	text?: string;
 	tier?: string;
+	title?: string;
 	tool?: string;
 	tool_call_id?: string;
 	type: string;
