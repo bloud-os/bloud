@@ -143,8 +143,11 @@ type Orchestrator struct {
 	positions store.PositionStoreInterface
 	// revisions stores durable integration edge and node config revisions. Nil
 	// disables the row reconcile step.
-	revisions     store.RevisionStoreInterface
-	revisionsMu   sync.Mutex
+	revisions   store.RevisionStoreInterface
+	revisionsMu sync.Mutex
+	// edgeSnapshots and nodeSnapshots name the input components that changed.
+	// They live in memory only, so a change made while host-agent is stopped
+	// reports the generic reason on the first pass after a restart.
 	edgeSnapshots map[store.EdgeKey]edgeSnapshot
 	nodeSnapshots map[string]nodeSnapshot
 	staleEdges    []StaleEdge

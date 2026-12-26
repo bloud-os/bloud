@@ -128,12 +128,6 @@ func (o *Orchestrator) refreshRevisions(appMap map[string]*store.InstalledApp) {
 	}
 	o.revisionsMu.Lock()
 	defer o.revisionsMu.Unlock()
-	if o.edgeSnapshots == nil {
-		o.edgeSnapshots = make(map[store.EdgeKey]edgeSnapshot)
-	}
-	if o.nodeSnapshots == nil {
-		o.nodeSnapshots = make(map[string]nodeSnapshot)
-	}
 
 	external := o.loadExternalRegistry()
 	installed := make(map[string]bool, len(appMap))
@@ -175,7 +169,24 @@ func (o *Orchestrator) refreshAppRevisions(
 	installed map[string]bool,
 	external externalRegistry,
 ) []StaleEdge {
-	state := o.buildAppState(appName)
+	return o.refreshAppRevisionsWithState(appName, catalogApp, o.buildAppState(appName), installed, external)
+}
+
+// refreshAppRevisionsWithState computes and stores the desired hashes for one
+// app from the given AppState. The caller holds revisionsMu.
+func (o *Orchestrator) refreshAppRevisionsWithState(
+	appName string,
+	catalogApp *catalog.App,
+	state *configurator.AppState,
+	installed map[string]bool,
+	external externalRegistry,
+) []StaleEdge {
+	if o.edgeSnapshots == nil {
+		o.edgeSnapshots = make(map[store.EdgeKey]edgeSnapshot)
+	}
+	if o.nodeSnapshots == nil {
+		o.nodeSnapshots = make(map[string]nodeSnapshot)
+	}
 	existing, err := o.revisions.GetByConsumer(appName)
 	if err != nil {
 		o.logger.Warn("failed to read integration revision rows", "consumer", appName, "error", err)
@@ -376,17 +387,48 @@ func nodeIDsForApp(appName string, catalogApp *catalog.App) []string {
 	return []string{appName}
 }
 
+// refreshOwnerRevisionsLocked recomputes the owning app's desired edge and
+// node hashes from the state the configurator received. Provider PostStart
+// may publish credentials earlier in the same pass, so the pass-start hash
+// can describe inputs older than the ones that actually landed. The caller
+// holds revisionsMu.
+func (o *Orchestrator) refreshOwnerRevisionsLocked(owner string, state *configurator.AppState) {
+	if o.catalog == nil {
+		return
+	}
+	catalogApp, err := o.catalog.Get(owner)
+	if err != nil || catalogApp == nil {
+		return
+	}
+	if state == nil {
+		state = o.buildAppState(owner)
+	}
+	installed := map[string]bool{}
+	if o.appStore != nil {
+		apps, err := o.appStore.GetAll()
+		if err != nil {
+			o.logger.Warn("failed to read installed apps for revision refresh", "consumer", owner, "error", err)
+		} else {
+			for _, app := range apps {
+				installed[app.CatalogID] = true
+			}
+		}
+	}
+	o.refreshAppRevisionsWithState(owner, catalogApp, state, installed, o.loadExternalRegistry())
+}
+
 // recordConfigApplied marks the node revision applied and, when applyEdges is
 // true, marks the owning app's integration edges applied. A multi-container
 // app's non-configurator node must not apply the shared edge rows: the
 // configurator node has not run its phases yet.
-func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool) {
+func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool, state *configurator.AppState) {
 	if o.revisions == nil {
 		return
 	}
 	o.revisionsMu.Lock()
 	defer o.revisionsMu.Unlock()
 	owner := o.ownerApp(nodeID)
+	o.refreshOwnerRevisionsLocked(owner, state)
 	now := time.Now().UTC().Format(time.RFC3339)
 	if applyEdges {
 		rows, err := o.revisions.GetByConsumer(owner)

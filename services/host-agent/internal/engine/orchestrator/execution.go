@@ -77,7 +77,7 @@ func (o *Orchestrator) runConfigurator(ctx context.Context, id string) bool {
 func (o *Orchestrator) runResync(ctx context.Context, id string) bool {
 	cfg := o.getConfigurator(id)
 	if cfg == nil {
-		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)))
+		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)), nil)
 		return false
 	}
 
@@ -125,7 +125,7 @@ func (o *Orchestrator) runResync(ctx context.Context, id string) bool {
 		// Nothing changed: the app converged, so any earlier signal is stale.
 		o.clearResyncWatch(id)
 		if o.runResyncPostStart(ctx, id, appID, cfg, state) {
-			o.recordConfigApplied(id, true)
+			o.recordConfigApplied(id, true, state)
 		}
 		return false
 	}
@@ -185,7 +185,7 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 		o.logger.Info("resync: PreStart asks for a restart but the node has no container def",
 			"app", id, "reason", prestart.Reason)
 		if o.runResyncPostStart(ctx, id, appID, cfg, state) {
-			o.recordConfigApplied(id, true)
+			o.recordConfigApplied(id, true, state)
 		}
 		return false
 	}
@@ -207,7 +207,7 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 	if !o.runPostStartPhase(ctx, id, appID, cfg, state) {
 		return false
 	}
-	o.recordConfigApplied(id, true)
+	o.recordConfigApplied(id, true, state)
 	return true
 }
 
@@ -582,7 +582,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 
 	if cfg == nil && def == nil {
 		o.logger.Info("no configurator registered, will mark RUNNING after route generation", "app", id)
-		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)))
+		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)), nil)
 		return true
 	}
 
@@ -623,7 +623,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 	}
 
 	o.recheckUpstreamHealth(owner)
-	o.recordConfigApplied(id, cfg != nil || o.singleNodeApp(owner))
+	o.recordConfigApplied(id, cfg != nil || o.singleNodeApp(owner), state)
 	o.logger.Info("lifecycle phases complete, will mark RUNNING after route generation", "app", id)
 	return true
 }

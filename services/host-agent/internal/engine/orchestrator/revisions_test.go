@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/bloud-os/bloud/pkg/bindings"
+	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/engine/graph"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
@@ -198,6 +199,118 @@ func TestRevisionSettingsChangeUpdatesNodeHash(t *testing.T) {
 	require.NotNil(t, after)
 	assert.NotEqual(t, before.Desired, after.Desired, "the pass reads the stored setting and updates the hash")
 	assert.Equal(t, after.Desired, after.Applied)
+}
+
+type publishingConfigurator struct {
+	node    string
+	publish func()
+}
+
+func (c *publishingConfigurator) Name() string { return c.node }
+
+func (c *publishingConfigurator) PreStart(_ context.Context, _ *configurator.AppState) (configurator.PreStartResult, error) {
+	return configurator.PreStartResult{}, nil
+}
+
+func (c *publishingConfigurator) PostStart(_ context.Context, _ *configurator.AppState) error {
+	c.publish()
+	return nil
+}
+
+func TestRevisionAppliedHashUsesStateHandedToConfigurator(t *testing.T) {
+	const (
+		providerNode = "apps-prowlarr"
+		consumerNode = "apps-sonarr"
+	)
+	g := graph.New(graph.NewMapRepository())
+	require.NoError(t, g.AddNode(providerNode))
+	require.NoError(t, g.AddNode(consumerNode))
+	require.NoError(t, g.AddEdge(consumerNode, providerNode))
+	require.NoError(t, g.SetTargetStatus(providerNode, graph.StatusRunning))
+	require.NoError(t, g.SetActualStatus(providerNode, graph.StatusRunning, ""))
+	require.NoError(t, g.SetTargetStatus(consumerNode, graph.StatusRunning))
+	require.NoError(t, g.SetActualStatus(consumerNode, graph.StatusRunning, ""))
+
+	apps := NewFakeAppStore()
+	install(t, apps, "sonarr", nil)
+	install(t, apps, "prowlarr", nil)
+	consumer := consumerApp("sonarr", "pvr", catalog.Integration{Requires: []string{"apiKey"}}, "prowlarr")
+	consumer.Containers = []catalog.ContainerDef{{Name: consumerNode, Image: "example/sonarr:1"}}
+	provider := providerApp("prowlarr", 9696, "pvr", catalog.ContractProvides{Secrets: []string{"apiKey"}})
+	cache := NewFakeCatalogCache()
+	cache.AddApp(consumer)
+	cache.AddApp(provider)
+
+	secrets := newFakeSecrets()
+	secrets.publish("prowlarr", "apiKey", "key-one")
+	published := false
+	providerCfg := &publishingConfigurator{
+		node: providerNode,
+		publish: func() {
+			if !published {
+				published = true
+				secrets.publish("prowlarr", "apiKey", "key-two")
+			}
+		},
+	}
+	consumerCfg := &switchableConfigurator{node: consumerNode}
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", providerNode).Return(providerCfg).Maybe()
+	registry.On("Get", consumerNode).Return(consumerCfg).Maybe()
+	revs := store.NewRevisionStore(testdb.SetupTestDB(t))
+	orch := NewOrchestrator(g, registry, cache, t.TempDir(), newTestLogger(), OrchestratorConfig{
+		Tuning: TuningConfig{HealthCheckTimeout: 100 * time.Millisecond},
+		Stores: StoresConfig{AppStore: apps, Secrets: secrets, Revisions: revs},
+	})
+	orch.registerContainerOwner(providerNode, "prowlarr")
+	orch.registerContainerOwner(consumerNode, "sonarr")
+
+	require.NoError(t, orch.Reconcile(context.Background()))
+	rows, err := revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, rows[0].Desired, rows[0].Applied)
+	node, err := revs.GetNode(consumerNode)
+	require.NoError(t, err)
+	require.NotNil(t, node)
+	assert.Equal(t, node.Desired, node.Applied)
+
+	consumerCfg.mu.Lock()
+	consumerCfg.postStartErr = errors.New("fail")
+	consumerCfg.mu.Unlock()
+	require.NoError(t, orch.Reconcile(context.Background()))
+	rows, err = revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, rows[0].Desired, rows[0].Applied,
+		"the first pass applied the published credential, so the next pass must not report a false stale edge")
+	assert.Empty(t, orch.Status().StaleIntegrations)
+	node, err = revs.GetNode(consumerNode)
+	require.NoError(t, err)
+	require.NotNil(t, node)
+	assert.Equal(t, node.Desired, node.Applied)
+}
+
+func TestStaleEdgeReasonIsBestEffortAcrossRestart(t *testing.T) {
+	h := newRevisionHarness(t)
+	h.pass(t)
+
+	h.secrets.publish("prowlarr", "apiKey", "key-two")
+	h.cfg.mu.Lock()
+	h.cfg.postStartErr = errors.New("fail")
+	h.cfg.mu.Unlock()
+	h.orch.revisionsMu.Lock()
+	h.orch.edgeSnapshots = nil
+	h.orch.nodeSnapshots = nil
+	h.orch.revisionsMu.Unlock()
+	h.pass(t)
+
+	rows, err := h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "catalog metadata changed", rows[0].Reason,
+		"component snapshots are in memory, so the first pass after a restart reports the generic reason")
+	assert.Equal(t, "catalog metadata changed", h.orch.Status().StaleIntegrations[0].Reason)
 }
 
 func TestReconcileIntegrationRevisions_DeletesExternalAppMissingFromCatalog(t *testing.T) {
