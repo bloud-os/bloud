@@ -60,7 +60,7 @@ func (o *Orchestrator) resolvedEdgeKeys(appMap map[string]*store.InstalledApp) [
 }
 
 // resolvedProviderKey turns one resolved provider source into its edge key. A
-// self-provider and a local provider missing from the catalog produce no edge.
+// self-provider and a provider missing from the catalog produce no edge.
 func (o *Orchestrator) resolvedProviderKey(consumer, contract string, src providerSource) (store.EdgeKey, bool) {
 	if src.isSetting() {
 		if src.external == nil {
@@ -68,13 +68,11 @@ func (o *Orchestrator) resolvedProviderKey(consumer, contract string, src provid
 		}
 		return store.EdgeKey{Consumer: consumer, Contract: contract, Provider: src.external.ID}, true
 	}
-	if !src.isExternal() {
-		if src.id == consumer {
-			return store.EdgeKey{}, false
-		}
-		if provider, err := o.catalog.Get(src.id); err != nil || provider == nil {
-			return store.EdgeKey{}, false
-		}
+	if !src.isExternal() && src.id == consumer {
+		return store.EdgeKey{}, false
+	}
+	if provider, err := o.catalog.Get(src.id); err != nil || provider == nil {
+		return store.EdgeKey{}, false
 	}
 	return store.EdgeKey{Consumer: consumer, Contract: contract, Provider: src.id}, true
 }

@@ -50,3 +50,34 @@ func TestReconcileIntegrationRevisions_DeletesOrphanRows(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, radarr)
 }
+
+func TestReconcileIntegrationRevisions_DeletesExternalAppMissingFromCatalog(t *testing.T) {
+	apps := NewFakeAppStore()
+	install(t, apps, "affine-mcp", nil)
+
+	orch, _ := bindingsOrchestrator(t, apps, affineMCPConsumer())
+	extStore := store.NewExternalAppStore(testdb.SetupTestDB(t))
+	require.NoError(t, extStore.Upsert(externalProviderRecord("ext-affine", "https://affine.example.com")))
+	orch.externalApps = extStore
+
+	revisions := store.NewRevisionStore(testdb.SetupTestDB(t))
+	orch.revisions = revisions
+	require.NoError(t, revisions.Upsert(&store.IntegrationRevision{
+		Consumer: "affine-mcp",
+		Contract: "appApi",
+		Provider: "affine",
+		Desired:  "stale",
+	}))
+
+	installed, err := apps.GetAll()
+	require.NoError(t, err)
+	appMap := make(map[string]*store.InstalledApp, len(installed))
+	for _, app := range installed {
+		appMap[app.CatalogID] = app
+	}
+	orch.reconcileIntegrationRevisions(appMap)
+
+	got, err := revisions.GetByConsumer("affine-mcp")
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
