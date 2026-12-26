@@ -120,3 +120,20 @@ export async function assertInstalledInCatalog(page: Page, label: string): Promi
     15_000,
   );
 }
+
+/** The Automatic group's row for the app whose display name is exactly `label`. */
+export function automaticAppRow(page: Page, label: string): Locator {
+  const group = page
+    .locator('.adv-card')
+    .filter({ has: page.locator('h2', { hasText: exactLabel('Automatic') }) });
+  return group
+    .locator('.app-row')
+    .filter({ has: page.locator('b', { hasText: exactLabel(label) }) })
+    .first();
+}
+
+/** Assert the Advanced page lists the app under the Automatic group. */
+export async function assertAutomaticApp(page: Page, label: string): Promise<void> {
+  await page.goto('/advanced');
+  await automaticAppRow(page, label).waitFor({ state: 'visible', timeout: 15_000 });
+}

@@ -151,3 +151,19 @@ describe('interactive primitives', () => {
 		}
 	);
 });
+
+describe('derived app presentation', () => {
+	const advancedList = readFileSync(join(SRC, 'lib/components/AdvancedAppList.svelte'), 'utf8');
+	const sheet = read('NextAppSheet.svelte');
+
+	it('shows the installed empty state only when every app list is empty', () => {
+		expect(advancedList).toContain('{#if apps.length === 0}');
+		expect(advancedList).toContain('{apps.length} {apps.length === 1');
+	});
+
+	it('does not offer a direct install retry for a derived app', () => {
+		expect(sheet).toMatch(
+			/\{#if admin\.current && !installed\?\.derived\}\s*<div class="foot-row">\s*<Button variant="accent" onclick=\{handleInstall\}>Try again<\/Button>/,
+		);
+	});
+});

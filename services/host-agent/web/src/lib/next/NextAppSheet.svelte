@@ -235,7 +235,11 @@
 						{@render stateIcon('warn')}
 						<div>
 							<b>Stopped</b>
-							<span>Something went wrong on the last restart. Try again to bring it back.</span>
+							<span>
+								{installed?.derived
+									? 'Bloud tries again automatically.'
+									: 'Something went wrong on the last restart. Try again to bring it back.'}
+							</span>
 						</div>
 					</div>
 				{:else if lifecycle === 'attention'}
@@ -245,7 +249,9 @@
 							<b>Needs attention</b>
 							<span>
 								{installed?.last_error ||
-									'Something went wrong on the last restart. Try again to bring it back.'}
+									(installed?.derived
+										? 'Bloud tries again automatically.'
+										: 'Something went wrong on the last restart. Try again to bring it back.')}
 							</span>
 						</div>
 					</div>
@@ -379,14 +385,12 @@
 			{:else if lifecycle === 'installing' || lifecycle === 'uninstalling'}
 				<Button variant="soft" block onclick={() => appSheet.close()}>Close</Button>
 			{:else if lifecycle === 'stopped' || lifecycle === 'attention'}
-				{#if admin.current}
+				{#if admin.current && !installed?.derived}
 					<div class="foot-row">
 						<Button variant="accent" onclick={handleInstall}>Try again</Button>
-						{#if !installed?.derived}
-							<button class="linkbtn" type="button" onclick={() => void askRemove()}>
-								Remove app
-							</button>
-						{/if}
+						<button class="linkbtn" type="button" onclick={() => void askRemove()}>
+							Remove app
+						</button>
 					</div>
 				{:else}
 					<Button variant="soft" block onclick={() => appSheet.close()}>Close</Button>

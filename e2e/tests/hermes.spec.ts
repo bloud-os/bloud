@@ -3,9 +3,20 @@ import { test, expect } from '../lib/fixtures';
 import type { BrowserContext, Page } from '@playwright/test';
 import { createSign, generateKeyPairSync } from 'node:crypto';
 import { describeApp } from '../lib/app-suite';
-import { LoginPage, appOrigin, appUrlPattern } from '@bloud/browser-harness';
+import {
+  LoginPage,
+  addAIEndpoint,
+  appOrigin,
+  appUrlPattern,
+  deleteAIEndpoint,
+  getAISettings,
+  setAICapability,
+} from '@bloud/browser-harness';
 
 const HERMES_ORIGIN = appOrigin('hermes');
+const INFERENCE_ENDPOINT = 'http://127.0.0.1:1/v1';
+let beforeInference: { endpointId?: string; model?: string } = {};
+let addedEndpointId = '';
 
 // One test case per observable behavior; serial mode (from describeApp)
 // means the first failure skips the rungs behind it.
@@ -25,6 +36,26 @@ const HERMES_ORIGIN = appOrigin('hermes');
 // dashboard's gate hands such a visitor straight through; only a session-less
 // context observes the sign-in prompt and exercises the credential exchange.
 describeApp('hermes', (app) => {
+  test.beforeAll(async () => {
+    const before = await getAISettings();
+    beforeInference = before.capabilities.inference ?? {};
+    const endpoint =
+      before.endpoints.find((e) => e.name === 'Hermes E2E') ??
+      (await addAIEndpoint({ name: 'Hermes E2E', baseUrl: INFERENCE_ENDPOINT }));
+    addedEndpointId = endpoint.id;
+    await setAICapability('inference', { endpointId: endpoint.id, model: 'e2e-model' });
+  });
+
+  test.afterAll(async () => {
+    await setAICapability('inference', {
+      endpointId: beforeInference.endpointId ?? '',
+      model: beforeInference.model ?? '',
+    }).catch(() => {});
+    if (addedEndpointId) {
+      await deleteAIEndpoint(addedEndpointId).catch(() => {});
+    }
+  });
+
   test('the auth gate is on: a session-less visitor is handed to sign-in', async () => {
     test.setTimeout(120_000);
     const ctx = await newIsolatedContext(app);
@@ -125,7 +156,7 @@ describeApp('hermes', (app) => {
       await ctx.close();
     }
   });
-}, { label: 'Hermes' });
+}, { label: 'Hermes', derived: true });
 
 /**
  * A Hermes session token that Hermes' identity provider cannot vouch for.

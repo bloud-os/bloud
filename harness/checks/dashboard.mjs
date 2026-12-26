@@ -37,7 +37,7 @@ export default async function ({ page, api, check, note, shot, newPage, harness 
   // installed list, so a count taken the moment the document lands reads zero.
   await check.appears('.app-card', 'the catalog paints its cards', 30_000);
 
-  for (const app of grid) {
+  for (const app of grid.filter((app) => !app.derived)) {
     try {
       await harness.assertInstalledInCatalog(page, app.display_name);
       check.ok(true, `the catalog marks ${app.display_name} installed`);

@@ -27,9 +27,10 @@ reference).
   the Authentik login reaches the dashboard with the session authenticating
   the app's API.
 - **Hermes**: converges to running (as a native-oidc *public* PKCE client),
-  appears in catalog/home, has its own auth gate on (an unauthenticated
-  visitor is handed to a sign-in surface, never the dashboard), and completes
-  the Authentik round-trip to land back authenticated on the Hermes origin.
+  appears on the home screen and under Automatic on Advanced, has its own auth
+  gate on (an unauthenticated visitor is handed to a sign-in surface, never the
+  dashboard), and completes the Authentik round-trip to land back authenticated
+  on the Hermes origin.
 - **Vaultwarden**: converges to running, appears in catalog/home, offers only
   "Use single sign-on" on its sign-in page (`SSO_ONLY`), and signs in through
   OIDC to the vault (setting or entering the master password). The web vault

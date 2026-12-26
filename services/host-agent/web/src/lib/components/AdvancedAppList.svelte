@@ -24,28 +24,30 @@
 <section class="soft-card adv-card">
 	<div class="ac-head compact">
 		<h2>Installed apps</h2>
-		<span class="sub">{manualApps.length} {manualApps.length === 1 ? 'app' : 'apps'}</span>
+		<span class="sub">{apps.length} {apps.length === 1 ? 'app' : 'apps'}</span>
 	</div>
-	{#if manualApps.length === 0}
+	{#if apps.length === 0}
 		<EmptyState title="No apps installed" description="Add an app from the catalog to see it here." />
 	{:else}
-		<div class="app-list">
-			{#each manualApps as app (app.id)}
-				{@render appRow(app)}
-			{/each}
-		</div>
-	{/if}
-	{#if automaticApps.length > 0}
-		<div class="ac-head compact automatic-head">
-			<h2>Automatic</h2>
-			<span class="sub">{automaticApps.length} {automaticApps.length === 1 ? 'app' : 'apps'}</span>
-		</div>
-		<p class="automatic-note">Bloud adds and removes these apps from your settings.</p>
-		<div class="app-list">
-			{#each automaticApps as app (app.id)}
-				{@render appRow(app)}
-			{/each}
-		</div>
+		{#if manualApps.length > 0}
+			<div class="app-list">
+				{#each manualApps as app (app.id)}
+					{@render appRow(app)}
+				{/each}
+			</div>
+		{/if}
+		{#if automaticApps.length > 0}
+			<div class="ac-head compact automatic-head">
+				<h2>Automatic</h2>
+				<span class="sub">{automaticApps.length} {automaticApps.length === 1 ? 'app' : 'apps'}</span>
+			</div>
+			<p class="automatic-note">Bloud adds and removes these apps from your settings.</p>
+			<div class="app-list">
+				{#each automaticApps as app (app.id)}
+					{@render appRow(app)}
+				{/each}
+			</div>
+		{/if}
 	{/if}
 </section>
 
