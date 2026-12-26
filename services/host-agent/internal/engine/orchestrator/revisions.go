@@ -418,9 +418,11 @@ func (o *Orchestrator) refreshOwnerRevisionsLocked(owner string, state *configur
 }
 
 // recordConfigApplied marks the node revision applied and, when applyEdges is
-// true, marks the owning app's integration edges applied. A multi-container
-// app's non-configurator node must not apply the shared edge rows: the
-// configurator node has not run its phases yet.
+// true, records that this node completed its config phases in the pass. The
+// pass applies the owner's shared edge rows only after every configuration-
+// bearing node of the owner succeeds, so one node cannot clear another node's
+// failed edge. A multi-container app's non-configurator node must not apply
+// the shared edge rows: the configurator node has not run its phases yet.
 func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool, state *configurator.AppState) {
 	if o.revisions == nil {
 		return
@@ -431,23 +433,13 @@ func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool, state
 	o.refreshOwnerRevisionsLocked(owner, state)
 	now := time.Now().UTC().Format(time.RFC3339)
 	if applyEdges {
-		rows, err := o.revisions.GetByConsumer(owner)
-		if err != nil {
-			o.logger.Warn("failed to read integration revisions for apply", "consumer", owner, "error", err)
+		if o.configSuccess == nil {
+			o.configSuccess = make(map[string]map[string]bool)
 		}
-		for _, row := range rows {
-			if row.Desired == "" || revisionApplied(row) {
-				continue
-			}
-			row.Applied = row.Desired
-			row.AppliedAt = now
-			row.Reason = ""
-			row.VerifyMismatch = false
-			row.LastError = ""
-			if err := o.revisions.Upsert(row); err != nil {
-				o.logger.Warn("failed to record applied integration revision", "consumer", row.Consumer, "error", err)
-			}
+		if o.configSuccess[owner] == nil {
+			o.configSuccess[owner] = make(map[string]bool)
 		}
+		o.configSuccess[owner][nodeID] = true
 	}
 	rev, err := o.revisions.GetNode(nodeID)
 	if err != nil || rev == nil || rev.Desired == "" || revisionAppliedNode(rev) {

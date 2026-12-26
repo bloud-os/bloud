@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"time"
 
 	"github.com/bloud-os/bloud/pkg/bindings"
 )
@@ -141,7 +142,6 @@ func canonicalSlice(v reflect.Value) any {
 		for i := 0; i < v.Len(); i++ {
 			items[i] = v.Index(i).String()
 		}
-		sort.Strings(items)
 		return items
 	}
 	out := make([]any, 0, v.Len())
@@ -236,6 +236,70 @@ func payloadFields(payload any, match func(reflect.StructField) bool) []any {
 		out = append(out, sf.Name, canonicalValue(v.Field(i)))
 	}
 	return out
+}
+
+// applyPassEdges marks the integration edges of each owner applied only when
+// every configuration-bearing node of that owner succeeded in this pass. A
+// multi-container app shares one edge row set across its configurator nodes,
+// so one node succeeding cannot mark another node's failed edge applied.
+func (o *Orchestrator) applyPassEdges() {
+	if o.revisions == nil || o.catalog == nil {
+		return
+	}
+	o.revisionsMu.Lock()
+	defer o.revisionsMu.Unlock()
+	results := o.configSuccess
+	o.configSuccess = nil
+	owners := make([]string, 0, len(results))
+	for owner := range results {
+		owners = append(owners, owner)
+	}
+	sort.Strings(owners)
+	now := time.Now().UTC().Format(time.RFC3339)
+	for _, owner := range owners {
+		succeeded := results[owner]
+		if len(succeeded) == 0 || !o.allConfigNodesSucceeded(owner, succeeded) {
+			continue
+		}
+		o.applyOwnerEdgesLocked(owner, now)
+	}
+}
+
+func (o *Orchestrator) allConfigNodesSucceeded(owner string, succeeded map[string]bool) bool {
+	catalogApp, err := o.catalog.Get(owner)
+	if err != nil || catalogApp == nil {
+		return true
+	}
+	for _, nodeID := range nodeIDsForApp(owner, catalogApp) {
+		if o.getConfigurator(nodeID) == nil {
+			continue
+		}
+		if !succeeded[nodeID] {
+			return false
+		}
+	}
+	return true
+}
+
+func (o *Orchestrator) applyOwnerEdgesLocked(owner, now string) {
+	rows, err := o.revisions.GetByConsumer(owner)
+	if err != nil {
+		o.logger.Warn("failed to read integration revisions for apply", "consumer", owner, "error", err)
+		return
+	}
+	for _, row := range rows {
+		if row.Desired == "" || revisionApplied(row) {
+			continue
+		}
+		row.Applied = row.Desired
+		row.AppliedAt = now
+		row.Reason = ""
+		row.VerifyMismatch = false
+		row.LastError = ""
+		if err := o.revisions.Upsert(row); err != nil {
+			o.logger.Warn("failed to record applied integration revision", "consumer", row.Consumer, "error", err)
+		}
+	}
 }
 
 func staleEdgeReason(prev, cur edgeSnapshot, hasPrev bool) string {

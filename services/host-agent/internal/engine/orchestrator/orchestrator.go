@@ -151,6 +151,10 @@ type Orchestrator struct {
 	edgeSnapshots map[store.EdgeKey]edgeSnapshot
 	nodeSnapshots map[string]nodeSnapshot
 	staleEdges    []StaleEdge
+	// configSuccess tracks the nodes that completed their config phases in the
+	// current pass, keyed by owner. Shared edge rows apply only after every
+	// configuration-bearing node of the owner succeeds.
+	configSuccess map[string]map[string]bool
 	// ai is the endpoint pool and the capability selections that point at it. It
 	// reads the two stores above and the secrets manager, so it is built here
 	// rather than passed in: there is exactly one correct wiring and a second
@@ -445,6 +449,11 @@ func intentCount(n int) string {
 // Returns an error only for infrastructure failures (e.g. corrupt graph);
 // individual app lifecycle errors are recorded as ERROR status on the node.
 func (o *Orchestrator) Reconcile(ctx context.Context) error {
+	if o.revisions != nil {
+		o.revisionsMu.Lock()
+		o.configSuccess = make(map[string]map[string]bool)
+		o.revisionsMu.Unlock()
+	}
 	if o.revisions != nil && o.appStore != nil {
 		if apps, err := o.appStore.GetAll(); err == nil {
 			appMap := make(map[string]*store.InstalledApp, len(apps))
@@ -467,6 +476,8 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 			return err
 		}
 	}
+
+	o.applyPassEdges()
 
 	// Sync routes now that all lifecycle phases are complete, so the UI never
 	// shows an app as "installed" before its Traefik routes are live. A

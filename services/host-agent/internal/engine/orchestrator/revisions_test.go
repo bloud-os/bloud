@@ -93,6 +93,13 @@ func TestDesiredEdgeHash_DeterministicAndInputSensitive(t *testing.T) {
 	installedChanged := base
 	installedChanged.Ref.Installed = false
 	assert.NotEqual(t, hash, desiredEdgeHash(installedChanged), "a changed Installed flag changes the hash")
+
+	modelsA := base
+	modelsA.Payload = bindings.InferenceBinding{ProviderRef: ref, Models: []string{"b", "a"}}
+	modelsB := base
+	modelsB.Payload = bindings.InferenceBinding{ProviderRef: ref, Models: []string{"a", "b"}}
+	assert.NotEqual(t, desiredEdgeHash(modelsA), desiredEdgeHash(modelsB),
+		"an ordered payload string list changes the hash")
 }
 
 type revisionHarness struct {
@@ -382,7 +389,8 @@ func TestCanonicalHashHandlesValueKinds(t *testing.T) {
 	s := &sample{Enabled: true, Count: -2, Size: 3, Ratio: 1.5, Name: "x", Values: map[string]int{"b": 2, "a": 1}}
 	hash := canonicalHash(s, nil, []string{"b", "a"}, []byte("bytes"), []any{true, int64(1), uint64(2), 1.25})
 	assert.Len(t, hash, 64)
-	assert.Equal(t, hash, canonicalHash(s, nil, []string{"a", "b"}, []byte("bytes"), []any{true, int64(1), uint64(2), 1.25}))
+	assert.NotEqual(t, hash, canonicalHash(s, nil, []string{"a", "b"}, []byte("bytes"), []any{true, int64(1), uint64(2), 1.25}))
+	assert.Equal(t, hash, canonicalHash(s, nil, []string{"b", "a"}, []byte("bytes"), []any{true, int64(1), uint64(2), 1.25}))
 	assert.Equal(t, "public URL changed", nodeStaleReason(nodeSnapshot{PublicURL: "http://old"}, nodeSnapshot{PublicURL: "http://new"}, true))
 	assert.Equal(t, "catalog metadata changed", nodeStaleReason(nodeSnapshot{PublicURL: "http://same"}, nodeSnapshot{PublicURL: "http://same"}, true))
 }
@@ -488,6 +496,57 @@ func TestRevisionMultiContainerNonConfigNodeDoesNotApplyEdges(t *testing.T) {
 	assert.NotEmpty(t, rows[0].Desired)
 	assert.NotEqual(t, rows[0].Desired, rows[0].Applied,
 		"a non-configurator node finishing before the configurator node must not mark the shared edge applied")
+	assert.NotEmpty(t, rows[0].Reason)
+}
+
+func TestRevisionMultiConfigNodeFailureLeavesEdgeStale(t *testing.T) {
+	const (
+		goodNode = "apps-harness-server"
+		badNode  = "apps-harness-worker"
+	)
+	g := graph.New(graph.NewMapRepository())
+	require.NoError(t, g.AddNode(goodNode))
+	require.NoError(t, g.AddNode(badNode))
+	require.NoError(t, g.SetTargetStatus(goodNode, graph.StatusRunning))
+	require.NoError(t, g.SetTargetStatus(badNode, graph.StatusRunning))
+
+	apps := NewFakeAppStore()
+	install(t, apps, "harness", nil)
+	install(t, apps, "prowlarr", nil)
+	consumer := consumerApp("harness", "pvr", catalog.Integration{Requires: []string{"apiKey"}}, "prowlarr")
+	consumer.Containers = []catalog.ContainerDef{
+		{Name: goodNode, Image: "example/server:1"},
+		{Name: badNode, Image: "example/worker:1"},
+	}
+	provider := providerApp("prowlarr", 9696, "pvr", catalog.ContractProvides{Secrets: []string{"apiKey"}})
+	cache := NewFakeCatalogCache()
+	cache.AddApp(consumer)
+	cache.AddApp(provider)
+
+	secrets := newFakeSecrets()
+	secrets.publish("prowlarr", "apiKey", "key-one")
+	goodCfg := &switchableConfigurator{node: goodNode}
+	badCfg := &switchableConfigurator{node: badNode, postStartErr: errors.New("poststart failed")}
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", goodNode).Return(goodCfg)
+	registry.On("Get", badNode).Return(badCfg)
+	revs := store.NewRevisionStore(testdb.SetupTestDB(t))
+
+	orch := NewOrchestrator(g, registry, cache, t.TempDir(), newTestLogger(), OrchestratorConfig{
+		Tuning:  TuningConfig{HealthCheckTimeout: 100 * time.Millisecond},
+		Runtime: RuntimeConfig{Containers: newLiveRuntime()},
+		Stores:  StoresConfig{AppStore: apps, Secrets: secrets, Revisions: revs},
+	})
+	orch.registerContainerOwner(goodNode, "harness")
+	orch.registerContainerOwner(badNode, "harness")
+
+	require.NoError(t, orch.Reconcile(context.Background()))
+	rows, err := revs.GetByConsumer("harness")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.NotEmpty(t, rows[0].Desired)
+	assert.NotEqual(t, rows[0].Desired, rows[0].Applied,
+		"a successful configurator node must not mark the shared edge applied while another configurator node failed")
 	assert.NotEmpty(t, rows[0].Reason)
 }
 
