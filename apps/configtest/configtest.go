@@ -18,14 +18,18 @@ package configtest
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"os"
 	"path/filepath"
+	"sort"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/pkg/configurator"
@@ -243,6 +247,9 @@ func Run(t *testing.T, tc Case) {
 	t.Run("prestart is idempotent", func(t *testing.T) {
 		AssertPreStartIdempotent(t, tc)
 	})
+	t.Run("prestart leaves the data tree unchanged", func(t *testing.T) {
+		AssertPreStartLeavesTreeUnchanged(t, tc)
+	})
 	t.Run("survives empty deps", func(t *testing.T) {
 		AssertNilDepsSafe(t, tc)
 	})
@@ -331,6 +338,134 @@ func AssertPreStartIdempotent(t *testing.T, tc Case) {
 	if second.RestartNeeded {
 		t.Errorf("second PreStart still asks for a recreate (reason %q); PreStart must converge", second.Reason)
 	}
+}
+
+// AssertPreStartLeavesTreeUnchanged checks that a second PreStart pass leaves
+// the data tree unchanged. PreStart runs on every reconciliation pass, so a
+// configurator that rewrites a file every pass costs a write each time even
+// when it returns NoRestart.
+func AssertPreStartLeavesTreeUnchanged(t *testing.T, tc Case) {
+	t.Helper()
+	if err := preStartLeavesTreeUnchanged(t, tc); err != nil {
+		t.Error(err)
+	}
+}
+
+func preStartLeavesTreeUnchanged(t *testing.T, tc Case) error {
+	t.Helper()
+	cfg := tc.Cfg
+	if cfg == nil {
+		deps, _ := OfflineDeps(t)
+		var err error
+		cfg, err = buildConfigurator(tc.Node, deps)
+		if err != nil {
+			return fmt.Errorf("%s: %v", tc.Node, err)
+		}
+	}
+
+	dir := t.TempDir()
+	bloud := t.TempDir()
+	if tc.Preseed != nil {
+		if err := tc.Preseed(dir); err != nil {
+			return fmt.Errorf("preseed %s: %w", tc.Node, err)
+		}
+	}
+
+	if _, err := cfg.PreStart(context.Background(), tc.State(dir, bloud)); err != nil {
+		return fmt.Errorf("%s: first PreStart: %w", tc.Node, err)
+	}
+	before, err := snapshotTree(dir, bloud)
+	if err != nil {
+		return fmt.Errorf("%s: snapshot before second PreStart: %w", tc.Node, err)
+	}
+
+	// Give an in-place rewrite a later timestamp even when the filesystem
+	// timestamps have coarse granularity.
+	time.Sleep(20 * time.Millisecond)
+
+	if _, err := cfg.PreStart(context.Background(), tc.State(dir, bloud)); err != nil {
+		return fmt.Errorf("%s: second PreStart: %w", tc.Node, err)
+	}
+	after, err := snapshotTree(dir, bloud)
+	if err != nil {
+		return fmt.Errorf("%s: snapshot after second PreStart: %w", tc.Node, err)
+	}
+	return treeDiff(tc.Node, before, after)
+}
+
+// treeEntry is one node's entry in the data-tree manifest. ModTime catches a
+// second pass that rewrites identical bytes in place, which the content hash
+// and mode cannot see.
+type treeEntry struct {
+	mode    os.FileMode
+	modTime int64
+	hash    string
+}
+
+func snapshotTree(dataDir, bloudDir string) (map[string]treeEntry, error) {
+	manifest := map[string]treeEntry{}
+	for _, root := range []struct{ prefix, path string }{
+		{"data", dataDir},
+		{"bloud", bloudDir},
+	} {
+		entries, err := treeManifest(root.path)
+		if err != nil {
+			return nil, err
+		}
+		for rel, entry := range entries {
+			manifest[root.prefix+"/"+rel] = entry
+		}
+	}
+	return manifest, nil
+}
+
+func treeManifest(root string) (map[string]treeEntry, error) {
+	manifest := map[string]treeEntry{}
+	err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(root, path)
+		if err != nil {
+			return err
+		}
+		entry := treeEntry{mode: info.Mode(), modTime: info.ModTime().UnixNano()}
+		if info.Mode().IsRegular() {
+			raw, err := os.ReadFile(path)
+			if err != nil {
+				return err
+			}
+			entry.hash = fmt.Sprintf("%x", sha256.Sum256(raw))
+		}
+		manifest[rel] = entry
+		return nil
+	})
+	return manifest, err
+}
+
+func treeDiff(node string, before, after map[string]treeEntry) error {
+	var changed []string
+	for path, was := range before {
+		now, ok := after[path]
+		if !ok {
+			changed = append(changed, "removed "+path)
+			continue
+		}
+		if was != now {
+			changed = append(changed, "rewrote "+path)
+		}
+	}
+	for path := range after {
+		if _, ok := before[path]; !ok {
+			changed = append(changed, "added "+path)
+		}
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	sort.Strings(changed)
+	return fmt.Errorf("%s: second PreStart changed the data tree (%s); PreStart must read first and write only on a difference",
+		node, strings.Join(changed, ", "))
 }
 
 // AssertNilDepsSafe checks that a configurator built with a zero Deps does not

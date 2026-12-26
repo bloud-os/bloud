@@ -93,8 +93,8 @@ Three checks, none of them a full VM run for the classification:
   `TestResync_NoChangeLeavesContainerAlone` in
   `services/host-agent/internal/engine/orchestrator/resync_test.go`, which
   already asserts a no-change pass performs no `Ensure` and no `Remove`.
-- **Classification.** A table in this plan names each node's no-op mode. A
-  later change can move that table into a generated doc or a per-app
+- **Classification.** The table below names each node's no-op mode. A later
+  change can move that table into a generated doc or a per-app
   `INTEGRATION.md`, but the plan does not require a generated artifact now.
 
 ### Read-back shortlist
@@ -133,6 +133,60 @@ passwords (`ensureServiceAccounts` in `apps/authentik/server_configurator.go`).
 Authentik exposes no endpoint that answers "does this account already hold that
 password", so the diff is a write and each one costs a server-side hash. That
 is ledger item 51 and phase 3 below.
+
+### Node no-op classification
+
+Each node has one no-op mode:
+
+- **read-first**: the configurator reads the app or a saved witness, and it
+  writes only when the value differs.
+- **file-diff-sufficient**: the configurator writes a boot-read config file
+  through `managedfile`, and the recreate is the verification.
+- **write-without-read**: the configurator writes an app-side value with no
+  read before the write.
+
+| Node | Mode | What the no-op pass reads |
+|---|---|---|
+| `apps-affine` | file-diff-sufficient | compares `config.json` bytes |
+| `apps-affine-mcp` | file-diff-sufficient | compares config file bytes through `mcpwrapper` |
+| `apps-arr-mcp` | file-diff-sufficient | compares rendered config bytes |
+| `apps-cinny` | file-diff-sufficient | compares `config.json` bytes |
+| `apps-coder` | file-diff-sufficient | compares env file bytes |
+| `apps-dav-mcp` | file-diff-sufficient | compares env file bytes through `mcpwrapper` |
+| `apps-forgejo` | file-diff-sufficient | compares rendered config bytes |
+| `apps-ha-mcp` | file-diff-sufficient | compares env file bytes |
+| `apps-ha-mcp-gate` | file-diff-sufficient | compares nginx config bytes through `mcpwrapper` |
+| `apps-hermes` | file-diff-sufficient | compares config file bytes |
+| `apps-hermes-webui` | file-diff-sufficient | compares env file bytes |
+| `apps-hindsight` | file-diff-sufficient | compares env file bytes |
+| `apps-hindsight-gate` | file-diff-sufficient | compares nginx config bytes |
+| `apps-homeassistant` | read-first | patches proxy trust on change and probes the running process |
+| `apps-immich-mcp` | file-diff-sufficient | compares env file bytes |
+| `apps-immich-mcp-gate` | file-diff-sufficient | compares nginx config bytes |
+| `apps-immich-server` | file-diff-sufficient | compares config file bytes; the recreate is the verification |
+| `apps-jellyfin` | read-first | compares `network.xml`, library lists, and LDAP config before a write |
+| `apps-lidarr` | read-first | compares external auth values and reads back the app API |
+| `apps-tuwunel` | file-diff-sufficient | compares config file bytes |
+| `apps-navidrome` | read-first | lists users and creates only missing accounts |
+| `apps-navidrome-mcp` | file-diff-sufficient | compares env file bytes through `mcpwrapper` |
+| `apps-paperless-ngx` | read-first | compares config file bytes and verifies OIDC sign-in through the app |
+| `apps-penpot-backend` | file-diff-sufficient | compares env file bytes |
+| `apps-penpot-frontend` | file-diff-sufficient | compares env file bytes |
+| `apps-podly` | read-first | compares env file bytes and reads digest witnesses before an API write |
+| `apps-prowlarr` | read-first | compares external auth values and reads back the app API |
+| `apps-qbittorrent` | read-first | compares conf keys and reads `queueing_enabled` through the API |
+| `apps-radarr` | read-first | compares external auth values and reads back the app API |
+| `apps-radicale` | file-diff-sufficient | compares config and `sharing.csv` bytes; the restart is the verification |
+| `apps-radicale-pimsync` | file-diff-sufficient | compares config bytes; the restart is the verification |
+| `apps-seerr` | read-first | reads API initialization state and existing DVR entries before a write |
+| `apps-sonarr` | read-first | compares external auth values and reads back the app API |
+| `apps-terminus` | file-diff-sufficient | compares env file bytes and the env stamp |
+| `apps-terminus-worker` | file-diff-sufficient | compares env file bytes and the env stamp |
+| `apps-vaultwarden` | file-diff-sufficient | compares env file bytes |
+
+No node in `NodeNames()` uses `write-without-read`. The one write-without-read
+edge is Authentik's service-account passwords, a system node outside
+`NodeNames()`, as phase 3 describes.
 
 ### Reporting a read-back
 
@@ -225,11 +279,10 @@ pass writes nothing and the assertion still passes.
 
 ### Phase 2: classification record
 
-Add a table to this plan (and later to `docs/guides/contributing-apps.md` or
-per-app `INTEGRATION.md`) that names each node's no-op mode: read-first,
-file-diff-sufficient, or write-without-read. The classification is the
-artifact, not a new test. `TestConformanceTableIsComplete` already guarantees
-every node is covered.
+The classification table above records the no-op mode of each node in
+`NodeNames()`: read-first, file-diff-sufficient, or write-without-read. The
+classification is the artifact, not a new test. `TestConformanceTableIsComplete`
+already guarantees every node is covered.
 
 ### Phase 3: a witness for the one write-without-read
 
