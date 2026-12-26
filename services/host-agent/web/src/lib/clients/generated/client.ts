@@ -80,10 +80,6 @@ export function getAuthMe(): Promise<T.CurrentUserResponse> {
 	return get<T.CurrentUserResponse>('/api/auth/me');
 }
 
-export function postChat(body: T.chatRequest, signal?: AbortSignal): Promise<Response> {
-	return postStream('/api/chat', body, signal);
-}
-
 export function getChatRunsRun_id(run_id: string): Promise<Record<string, unknown>> {
 	return get<Record<string, unknown>>(`/api/chat/runs/${encodeURIComponent(run_id)}`);
 }
@@ -114,10 +110,6 @@ export function getChatSessionsId(id: string): Promise<T.chatSessionResponse> {
 
 export function patchChatSessionsId(id: string, body: T.chatSessionRenameRequest): Promise<T.chatSessionResponse> {
 	return patch<T.chatSessionResponse>(`/api/chat/sessions/${encodeURIComponent(id)}`, body);
-}
-
-export function postChatSessionsIdRegenerate(id: string, signal?: AbortSignal): Promise<Response> {
-	return postStream(`/api/chat/sessions/${encodeURIComponent(id)}/regenerate`, {}, signal);
 }
 
 export function getChatState(): Promise<T.chatStateResponse> {

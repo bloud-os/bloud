@@ -582,20 +582,6 @@ export interface chatCommentaryEvent {
 	type: string;
 }
 
-export interface chatDeltaEvent {
-	text: string;
-	type: string;
-}
-
-export interface chatDoneEvent {
-	type: string;
-}
-
-export interface chatErrorEvent {
-	message: string;
-	type: string;
-}
-
 export interface chatProxyDeltaEvent {
 	message_id?: string;
 	text: string;
@@ -638,11 +624,6 @@ export interface chatReasoningEvent {
 	type: string;
 }
 
-export interface chatRequest {
-	message: string;
-	session_id: string;
-}
-
 export interface chatResyncEvent {
 	type: string;
 }
@@ -674,14 +655,6 @@ export interface chatStateResponse {
 	model?: string;
 	state: string;
 	status?: string;
-}
-
-export interface chatToolEvent {
-	app?: string;
-	display?: string;
-	name: string;
-	tool?: string;
-	type: string;
 }
 
 export interface chatTranscriptBlock {

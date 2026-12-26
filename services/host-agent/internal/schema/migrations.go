@@ -124,6 +124,7 @@ var Migrations = []Migration{
 		)`)
 		return err
 	}},
+	{20, "remove chat tables", dropChatSchema},
 }
 
 // retiredChange is the body of a ledger entry whose subject no longer
@@ -170,6 +171,25 @@ func dropSharingSchema(tx *sql.Tx) error {
 	}
 	if _, err := tx.Exec(`ALTER TABLE apps DROP COLUMN tailnet_id`); err != nil {
 		return fmt.Errorf("drop apps.tailnet_id: %w", err)
+	}
+	return nil
+}
+
+// dropChatSchema removes the old host-agent chat store. The chat page now
+// proxies Hermes, so old conversations are not migrated. Tables are dropped
+// only when they exist, so a fresh database takes this migration as a no-op.
+func dropChatSchema(tx *sql.Tx) error {
+	for _, table := range []string{"chat_messages", "chat_sessions"} {
+		ok, err := tableExists(tx, table)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		if _, err := tx.Exec(fmt.Sprintf(`DROP TABLE %s`, table)); err != nil {
+			return fmt.Errorf("drop %s: %w", table, err)
+		}
 	}
 	return nil
 }

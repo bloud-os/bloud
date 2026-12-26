@@ -46,9 +46,9 @@ type routerOptions struct {
 	sessionStore  store.SessionStoreInterface
 	externalApps  store.ExternalAppStoreInterface
 	revisions     EdgeRevisionStoreInterface
-	// containers substitutes the container service the chat log tool and the
-	// terminal sessions read through. Tests hand over a fake; production
-	// builds the podman-backed default.
+	// containers substitutes the container service the terminal sessions and
+	// MCP tools read through. Tests hand over a fake; production builds the
+	// podman-backed default.
 	containers containersvc.Service
 	// terminalIdleTimeout overrides the terminal session idle timeout. It
 	// exists so a test can use a short duration; production keeps the
@@ -77,8 +77,7 @@ type routerDeps struct {
 	realOrch      *orchestrator.Orchestrator
 	secrets       configurator.AppSecretsProvider
 	settingsStore store.SettingsStoreInterface
-	chatStore     store.ChatStoreInterface
-	// containers serves the chat log tool and the terminal sessions.
+	// containers serves the terminal sessions and MCP tools.
 	containers containersvc.Service
 	// terminalIdleTimeout carries the router option of the same name into
 	// the module build; zero keeps the module default.
@@ -115,9 +114,6 @@ func buildStoreDeps(d *routerDeps, db *sql.DB, cfg ServerConfig, options *router
 	d.appStore = options.appStore
 	if d.appStore == nil {
 		d.appStore = store.NewAppStore(db)
-	}
-	if d.chatStore == nil {
-		d.chatStore = store.NewChatStore(db)
 	}
 
 	// Event bus: broadcasts app-store changes and orchestrator events to the
@@ -265,9 +261,8 @@ type routerModules struct {
 	// store, and it is the only surface in the API whose whole job is to hand
 	// out a secret under a policy.
 	clientCreds *clientCredentialsModule
-	// chat is the built-in assistant: a chat route that runs the agent loop
-	// against the instance's inference endpoint. It is read-only in this
-	// version, and it reads the endpoint pool, the app store, and the catalog.
+	// chat proxies the chat page over Hermes. It reads the endpoint pool,
+	// the app store, the catalog, and the published Hermes secret.
 	chat *chatModule
 	// terminal is the admin-only exec session manager: one WebSocket
 	// session per request against a running app container.
@@ -296,10 +291,10 @@ func imageSizer(c *podman.Client) func(ctx context.Context, image string) (int64
 	}
 }
 
-// defaultContainerService builds the container service the chat log tool
-// and the terminal sessions read through. Nil when the podman socket is
-// absent: the log tool then reports that logs are unavailable, and the
-// terminal route reports that the container runtime is unavailable.
+// defaultContainerService builds the container service the MCP tools and
+// the terminal sessions read through. Nil when the podman socket is absent:
+// the MCP tools then report that logs are unavailable, and the terminal
+// route reports that the container runtime is unavailable.
 func defaultContainerService() containersvc.Service {
 	client, err := podman.NewClient()
 	if err != nil {
@@ -384,7 +379,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		system:   systemMod,
 		chat: NewChatModule(
 			endpoints.New(cfg.Settings, deps.externalApps, deps.secrets),
-			deps.appStore, deps.catalogCache, deps.chatStore, deps.secrets, deps.containers, logger, cfg.Settings),
+			deps.appStore, deps.catalogCache, deps.secrets, cfg.Settings),
 		terminal: buildTerminalModule(deps, logger),
 		clientCreds: NewClientCredentialsModule(deps.catalogCache, deps.secrets,
 			cfg.Settings, cfg.Hosts, deps.orchCaller, logger),

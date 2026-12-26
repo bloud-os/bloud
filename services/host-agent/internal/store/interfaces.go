@@ -105,20 +105,3 @@ type RevisionStoreInterface interface {
 
 // Compile-time assertion that RevisionStore implements RevisionStoreInterface
 var _ RevisionStoreInterface = (*RevisionStore)(nil)
-
-// ChatStoreInterface is the read/write surface the chat API needs. It lives
-// behind an interface so the router can be handed a fake in tests.
-type ChatStoreInterface interface {
-	CreateSession(id, title string) (*ChatSession, error)
-	ListSessions() ([]*ChatSession, error)
-	GetSession(id string) (*ChatSession, error)
-	DeleteSession(id string) error
-	SetTitle(id, title string) error
-	Touch(id string) error
-	AddMessage(sessionID, role, content string) (*ChatMessage, error)
-	GetMessages(sessionID string) ([]*ChatMessage, error)
-	DeleteMessage(id int64) error
-}
-
-// Compile-time assertion that ChatStore implements ChatStoreInterface
-var _ ChatStoreInterface = (*ChatStore)(nil)

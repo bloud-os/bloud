@@ -53,7 +53,7 @@ type mcpModule struct {
 	// settingsStore is the settings KV the write gate reads. Nil fails the
 	// write tools closed: the gate cannot be proven open without it.
 	settingsStore store.SettingsStoreInterface
-	// containers serves the exec tool: the same service the chat log tool
+	// containers serves the exec tool: the same service the MCP log tool
 	// and the terminal sessions use. Nil refuses the exec tool.
 	containers containersvc.Service
 }

@@ -37,9 +37,8 @@ superseded plans is a place where stale documents go unread.
 |---|---|---|
 | [plans/configurator-executables.md](plans/configurator-executables.md) | draft | Configurators as signed out-of-process executables: the RPC boundary, signing, permissions. A proof of concept works. |
 | [plans/native-mcp-endpoint.md](plans/native-mcp-endpoint.md) | draft | A native MCP endpoint: read-only diagnostics, a control plane that mirrors the dashboard, and a per-app target config the reconciler holds. |
-| [plans/core-mcp-surface.md](plans/core-mcp-surface.md) | draft | The boundary of the native MCP surface: bloud-mcp owns tools about Bloud only, chat and core share one implementation, child apps keep their own tools, and no aggregating gateway. |
+| [plans/core-mcp-surface.md](plans/core-mcp-surface.md) | draft | The boundary of the native MCP surface: bloud-mcp owns tools about Bloud only, child apps keep their own tools, and no aggregating gateway. |
 | [plans/app-shell.md](plans/app-shell.md) | draft | A terminal for each app in the dashboard: admin-only, over the streaming exec backend the MCP exec tool shares. |
-| [plans/hermes-assistant.md](plans/hermes-assistant.md) | draft | The assistant runs on Hermes: derived installs for Hermes and MCP wrappers, `bloud-mcp` tool tiers and approvals, and a chat proxy over Hermes. |
 
 ### Dashboard and install experience
 

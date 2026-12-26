@@ -86,19 +86,19 @@ prefix: a plain-http instance must keep signing visitors in, and a browser drops
 ## Clients are adapters
 
 The surfaces that talk to the instance are clients of the same internal
-services: this HTTP API, the MCP endpoint, the chat tools, and the app
+services: this HTTP API, the MCP endpoint, the chat proxy, and the app
 terminal handler. Each client calls an internal service. A client never
 calls a raw infrastructure client such as `podman.Client`, and it never
 reaches into another module's internals. The service owns the operation.
 The module that presents it keeps its own guards: the terminal module
 enforces the session cap and records start and end events, and the MCP
 module enforces the write gate, publishes tool annotations, and records tool calls.
+The chat proxy forwards the browser to Hermes and keeps no agent loop.
 
 Container logs and exec use one internal service,
-`internal/containersvc`. The chat log tool, the MCP log and exec tools,
-the app terminal handler, and the orchestrator health check call it. The
-image-size reader in the API router still takes a `podman.Client` for
-image sizes.
+`internal/containersvc`. The MCP log and exec tools, the app terminal
+handler, and the orchestrator health check call it. The image-size reader
+in the API router still takes a `podman.Client` for image sizes.
 
 A service is extracted when a second consumer appears, not before. Stores
 already serve state. Do not add a layer a change did not earn.

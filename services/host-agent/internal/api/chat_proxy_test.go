@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -67,6 +66,25 @@ func chatProxyCatalog() *FakeCatalogCache {
 	return cat
 }
 
+// sseEvents parses a server-sent-events body into one map per event.
+func sseEvents(t *testing.T, body string) []map[string]any {
+	t.Helper()
+	var events []map[string]any
+	for _, line := range strings.Split(body, "\n") {
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		payload := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if payload == "[DONE]" {
+			continue
+		}
+		var evt map[string]any
+		require.NoError(t, json.Unmarshal([]byte(payload), &evt))
+		events = append(events, evt)
+	}
+	return events
+}
+
 func chatProxyFixture(t *testing.T, hermesURL string, inference bool) *chatModule {
 	t.Helper()
 	db := testdb.SetupTestDB(t)
@@ -83,7 +101,7 @@ func chatProxyFixture(t *testing.T, hermesURL string, inference bool) *chatModul
 	apps := NewFakeAppStore()
 	apps.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: store.AppStatusRunning})
 	cat := chatProxyCatalog()
-	mod := NewChatModule(ai, apps, cat, nil, secrets, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), settingsStore)
+	mod := NewChatModule(ai, apps, cat, secrets, settingsStore)
 	require.NoError(t, settingsStore.Set(store.SettingMCPWriteEnabled, "true"))
 	mod.SetProxyHosts(hostset.Static(hostset.New(hostset.PublicURL{Scheme: hostset.SchemeHTTP, Host: "localhost", Port: 8080}).WithServedPort(8080)))
 	// Redirect every host to the fake Hermes server so the resolved routed
@@ -1342,4 +1360,13 @@ func TestChatProxyRunEventsReportTruncatedHermesStream(t *testing.T) {
 	out := rec.Body.String()
 	assert.Contains(t, out, `"type":"run_state"`)
 	assert.Contains(t, out, `"type":"error"`)
+}
+
+func TestTitleFromMessage(t *testing.T) {
+	assert.Equal(t, "hello world next", titleFromMessage("  hello world \n next "))
+
+	long := strings.Repeat("x", 60)
+	got := titleFromMessage(long)
+	assert.Len(t, []rune(got), 49, "title must truncate to 48 runes plus an ellipsis")
+	assert.Equal(t, strings.Repeat("x", 48)+"…", got)
 }

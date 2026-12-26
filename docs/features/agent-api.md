@@ -112,6 +112,21 @@ reason, and `agentApi` has no `SatisfiedBy`: standing `inference` or
 for an agent, and it could not tell until it sent a tool call and got a
 completion back.
 
+## The chat page consumes `agentApi`
+
+Host-agent resolves the `agentApi` binding of Hermes for the chat proxy. The
+browser holds only a session cookie. It never receives the Hermes `apiKey`, and
+it never dials Hermes. The proxy sends `/v1/*` calls to the routed origin and
+sends `/api/*` calls to the gateway loopback listener on `127.0.0.1:8642`,
+because the routed origin forwards only the `/v1` prefix. The loopback listener
+serves the whole agent API.
+
+The proxy reads `/v1/capabilities` before it reports the chat page as ready. It
+requires `run_events_sse`, `run_approval_response`, `session_resources`, and
+`session_chat_streaming`. A missing flag names the Hermes version and fails the
+state check instead of falling back to another path. The chat feature page is
+[chat.md](chat.md).
+
 ## Adding a second surface to your app
 
 1. Declare it under `extraPorts:` with a name, a port, and a path prefix.

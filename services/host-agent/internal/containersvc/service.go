@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 
 // Package containersvc is the internal service for container logs and
-// one-shot exec. The chat log tool and the orchestrator container health check
-// use it today; the MCP log and exec tools and the dashboard terminal will use
-// it when they land. No log or exec caller holds a raw podman client.
+// one-shot exec. The MCP log and exec tools, the app terminal handler, and the
+// orchestrator container health check use it. No log or exec caller holds a
+// raw podman client.
 package containersvc
 
 import (

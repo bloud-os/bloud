@@ -2041,47 +2041,6 @@
         ],
         "type": "object"
       },
-      "chatDeltaEvent": {
-        "properties": {
-          "text": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "text",
-          "type"
-        ],
-        "type": "object"
-      },
-      "chatDoneEvent": {
-        "properties": {
-          "type": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "type"
-        ],
-        "type": "object"
-      },
-      "chatErrorEvent": {
-        "properties": {
-          "message": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "message",
-          "type"
-        ],
-        "type": "object"
-      },
       "chatProxyDeltaEvent": {
         "properties": {
           "message_id": {
@@ -2207,21 +2166,6 @@
         ],
         "type": "object"
       },
-      "chatRequest": {
-        "properties": {
-          "message": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "message",
-          "session_id"
-        ],
-        "type": "object"
-      },
       "chatResyncEvent": {
         "properties": {
           "type": {
@@ -2322,30 +2266,6 @@
         },
         "required": [
           "state"
-        ],
-        "type": "object"
-      },
-      "chatToolEvent": {
-        "properties": {
-          "app": {
-            "type": "string"
-          },
-          "display": {
-            "type": "string"
-          },
-          "name": {
-            "type": "string"
-          },
-          "tool": {
-            "type": "string"
-          },
-          "type": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "name",
-          "type"
         ],
         "type": "object"
       },
@@ -4801,107 +4721,6 @@
         "x-auth-tier": "public"
       }
     },
-    "/api/chat": {
-      "post": {
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/chatRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Bad Request"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "x-auth-tier": "session",
-        "x-sse-events": [
-          {
-            "event": "message",
-            "schema": {
-              "discriminator": {
-                "mapping": {
-                  "delta": "#/components/schemas/chatDeltaEvent",
-                  "done": "#/components/schemas/chatDoneEvent",
-                  "error": "#/components/schemas/chatErrorEvent",
-                  "session": "#/components/schemas/chatSessionEvent",
-                  "tool": "#/components/schemas/chatToolEvent"
-                },
-                "propertyName": "type"
-              },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/chatSessionEvent"
-                },
-                {
-                  "$ref": "#/components/schemas/chatToolEvent"
-                },
-                {
-                  "$ref": "#/components/schemas/chatDeltaEvent"
-                },
-                {
-                  "$ref": "#/components/schemas/chatDoneEvent"
-                },
-                {
-                  "$ref": "#/components/schemas/chatErrorEvent"
-                }
-              ]
-            }
-          }
-        ]
-      }
-    },
     "/api/chat/runs/{run_id}": {
       "get": {
         "parameters": [
@@ -5674,117 +5493,6 @@
           }
         },
         "x-auth-tier": "session"
-      }
-    },
-    "/api/chat/sessions/{id}/regenerate": {
-      "post": {
-        "parameters": [
-          {
-            "in": "path",
-            "name": "id",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "text/event-stream": {
-                "schema": {
-                  "type": "string"
-                }
-              }
-            },
-            "description": "OK"
-          },
-          "401": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Unauthorized"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Not Found"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Conflict"
-          },
-          "500": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Internal Server Error"
-          },
-          "503": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorResponse"
-                }
-              }
-            },
-            "description": "Service Unavailable"
-          }
-        },
-        "x-auth-tier": "session",
-        "x-sse-events": [
-          {
-            "event": "message",
-            "schema": {
-              "discriminator": {
-                "mapping": {
-                  "delta": "#/components/schemas/chatDeltaEvent",
-                  "done": "#/components/schemas/chatDoneEvent",
-                  "error": "#/components/schemas/chatErrorEvent",
-                  "session": "#/components/schemas/chatSessionEvent",
-                  "tool": "#/components/schemas/chatToolEvent"
-                },
-                "propertyName": "type"
-              },
-              "oneOf": [
-                {
-                  "$ref": "#/components/schemas/chatSessionEvent"
-                },
-                {
-                  "$ref": "#/components/schemas/chatToolEvent"
-                },
-                {
-                  "$ref": "#/components/schemas/chatDeltaEvent"
-                },
-                {
-                  "$ref": "#/components/schemas/chatDoneEvent"
-                },
-                {
-                  "$ref": "#/components/schemas/chatErrorEvent"
-                }
-              ]
-            }
-          }
-        ]
       }
     },
     "/api/chat/state": {

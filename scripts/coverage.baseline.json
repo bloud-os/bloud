@@ -46,7 +46,6 @@
   },
   "host-agent": {
     "cmd/host-agent": 25.61,
-    "internal/agent": 81.2,
     "internal/api": 78.09,
     "internal/appconfig": 34.92,
     "internal/catalog": 91.66,
