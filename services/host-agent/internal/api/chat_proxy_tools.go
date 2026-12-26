@@ -166,7 +166,7 @@ func (p *chatProxy) resolveAppArg(value string) string {
 	return value
 }
 
-func (p *chatProxy) enrichTool(name string, args map[string]any, preview string) hermesToolIdentity {
+func (p *chatProxy) enrichTool(name string, args map[string]any) hermesToolIdentity {
 	id := hermesToolIdentity{Name: name, Tool: name}
 	server, bare, isMCP := splitHermesToolName(name)
 	if !isMCP {
@@ -191,17 +191,14 @@ func (p *chatProxy) enrichTool(name string, args map[string]any, preview string)
 		return id
 	}
 	id.Tier = string(spec.Tier)
-	id.Effect = p.renderEffect(spec, args, preview)
+	id.Effect = p.renderEffect(spec, args)
 	if bare == "bloud_app_exec" {
 		id.Command = stringValue(args, "command")
-		if id.Command == "" && preview != "" {
-			id.Command = preview
-		}
 	}
 	return id
 }
 
-func (p *chatProxy) renderEffect(spec mcp.ToolSpec, args map[string]any, preview string) string {
+func (p *chatProxy) renderEffect(spec mcp.ToolSpec, args map[string]any) string {
 	template := spec.Effect
 	if spec.EffectClearData != "" && jsonBool(args, "clearData") {
 		template = spec.EffectClearData
@@ -217,41 +214,19 @@ func (p *chatProxy) renderEffect(spec mcp.ToolSpec, args map[string]any, preview
 	if values["app"] != "" {
 		values["app"] = p.resolveAppArg(values["app"])
 	}
-	if key, ok := singlePlaceholder(template); ok && preview != "" && values[key] == "" {
-		if key == "app" {
-			values[key] = p.resolveAppArg(preview)
-		} else {
-			values[key] = preview
+	for key, value := range values {
+		if value == "" && strings.Contains(template, "{{"+key+"}}") {
+			return ""
 		}
 	}
 	out := template
 	for key, value := range values {
 		out = strings.ReplaceAll(out, "{{"+key+"}}", value)
 	}
+	if strings.Contains(out, "{{") {
+		return ""
+	}
 	return out
-}
-
-func singlePlaceholder(template string) (string, bool) {
-	found := ""
-	count := 0
-	for _, part := range strings.Split(template, "{{") {
-		idx := strings.Index(part, "}}")
-		if idx < 0 {
-			continue
-		}
-		key := strings.TrimSpace(part[:idx])
-		if key == "" || key == "instance" {
-			continue
-		}
-		if key != found {
-			found = key
-			count++
-		}
-	}
-	if count == 1 {
-		return found, true
-	}
-	return "", false
 }
 
 func previewFromArgs(args map[string]any) string {

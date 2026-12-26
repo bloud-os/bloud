@@ -129,6 +129,30 @@ describe('chatController.send', () => {
 		expect(tool?.status).toBe('completed');
 		expect(tool?.duration).toBe(0.4);
 	});
+
+});
+
+describe('chatController commentary reconciliation', () => {
+	it('turns already-streamed commentary into one commentary block', async () => {
+		const fetchMock = vi.fn(async (url: string) => {
+			if (url === '/api/chat/turns') {
+				return sseResponse([
+					'data: {"type":"session","id":"s1"}\n\n',
+					'data: {"type":"delta","text":"Looking it up"}\n\n',
+					'data: {"type":"commentary","text":"Looking it up"}\n\n',
+					'data: {"type":"done"}\n\n'
+				]);
+			}
+			return jsonResponse([]);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const chat = createChatController();
+
+		await chat.send('look');
+
+		expect(chat.blocks.map((block) => block.type)).toEqual(['user', 'commentary']);
+		expect(chat.blocks[1].text).toBe('Looking it up');
+	});
 });
 
 describe('chatController pending guard', () => {

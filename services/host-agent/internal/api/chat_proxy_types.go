@@ -15,23 +15,22 @@ var hermesRequiredCapabilities = []string{
 	"run_events_sse",
 	"run_approval_response",
 	"session_resources",
+	"session_chat_streaming",
 }
 
 var hermesRequiredEvents = []string{
 	"run.started",
-	"run.queued",
-	"message.delta",
-	"message.interim",
+	"assistant.delta",
+	"assistant.commentary",
+	"tool.progress",
 	"tool.started",
 	"tool.completed",
-	"reasoning.available",
+	"tool.failed",
 	"approval.request",
-	"approval.responded",
+	"assistant.completed",
 	"run.completed",
-	"run.failed",
-	"run.cancelled",
-	"run.interrupted",
-	"replay.truncated",
+	"error",
+	"done",
 }
 
 type hermesRequiredEndpoint struct {
@@ -41,7 +40,6 @@ type hermesRequiredEndpoint struct {
 
 var hermesRequiredEndpoints = []hermesRequiredEndpoint{
 	{"GET", "/v1/capabilities"},
-	{"POST", "/v1/runs"},
 	{"GET", "/v1/runs/{run_id}"},
 	{"GET", "/v1/runs/{run_id}/events"},
 	{"GET", "/api/sessions"},
@@ -50,6 +48,7 @@ var hermesRequiredEndpoints = []hermesRequiredEndpoint{
 	{"PATCH", "/api/sessions/{session_id}"},
 	{"DELETE", "/api/sessions/{session_id}"},
 	{"GET", "/api/sessions/{session_id}/messages"},
+	{"POST", "/api/sessions/{session_id}/chat/stream"},
 }
 
 // Chat state values the page understands.

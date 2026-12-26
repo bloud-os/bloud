@@ -85,40 +85,6 @@ func stringsFromAny(raw any) []string {
 	return nil
 }
 
-func commentaryFromCodexItems(raw any) []string {
-	var items []any
-	switch v := raw.(type) {
-	case []any:
-		items = v
-	case string:
-		_ = json.Unmarshal([]byte(v), &items)
-	}
-	var out []string
-	for _, rawItem := range items {
-		item, ok := rawItem.(map[string]any)
-		if !ok || jsonString(item, "type") != "message" || jsonString(item, "role") != "assistant" {
-			continue
-		}
-		if !strings.EqualFold(strings.TrimSpace(jsonString(item, "phase")), "commentary") {
-			continue
-		}
-		if text := strings.TrimSpace(contentText(item["content"])); text != "" {
-			out = append(out, text)
-		}
-	}
-	return out
-}
-
-func commentaryFromMessage(m map[string]any) []string {
-	if parts := stringsFromAny(m["display_commentary"]); len(parts) > 0 {
-		return parts
-	}
-	if parts := stringsFromAny(m["commentary"]); len(parts) > 0 {
-		return parts
-	}
-	return commentaryFromCodexItems(m["codex_message_items"])
-}
-
 func removeExactSegments(text string, segments []string) string {
 	out := text
 	for _, seg := range segments {
@@ -160,77 +126,153 @@ func (p *chatProxy) transcriptBlocks(rows []map[string]any) []chatTranscriptBloc
 		case "assistant":
 			blocks = p.appendAssistantBlocks(blocks, row, baseID, toolIndex, nextID)
 		case "tool", "function":
-			blocks = p.appendToolRow(blocks, row, toolIndex)
+			blocks = p.appendToolRow(blocks, row, baseID, toolIndex)
 		}
-		blocks = p.appendStoredApproval(blocks, row, baseID)
 	}
 	return blocks
 }
 
 func (p *chatProxy) appendUserBlock(blocks []chatTranscriptBlock, row map[string]any, baseID string) []chatTranscriptBlock {
 	text := contentText(row["content"])
-	if display := jsonString(row, "display_content"); display != "" {
-		text = display
-	}
 	if text == "" {
 		return blocks
 	}
 	return append(blocks, chatTranscriptBlock{Type: "user", ID: baseID, Role: "user", Text: text})
 }
 
-func (p *chatProxy) appendToolRow(blocks []chatTranscriptBlock, row map[string]any, toolIndex map[string]int) []chatTranscriptBlock {
+func (p *chatProxy) appendToolRow(
+	blocks []chatTranscriptBlock,
+	row map[string]any,
+	baseID string,
+	toolIndex map[string]int,
+) []chatTranscriptBlock {
 	callID := stringValue(row, "tool_call_id")
-	text := truncatePreview(contentText(row["content"]), 500)
+	rawContent := contentText(row["content"])
+	text := truncatePreview(rawContent, 500)
+	var anchor chatTranscriptBlock
 	if idx, ok := toolIndex[callID]; ok && callID != "" {
 		blocks[idx].Preview = text
 		blocks[idx].Status = "completed"
+		anchor = blocks[idx]
+	} else {
+		name := stringValue(row, "tool_name")
+		if name == "" {
+			name = stringValue(row, "name")
+		}
+		identity := p.enrichTool(name, nil)
+		anchor = chatTranscriptBlock{
+			Type: "tool", ID: callID, ToolCallID: callID, Name: name, Tool: identity.Tool,
+			Preview: text, App: identity.App, Display: identity.Display, Icon: identity.Icon,
+			Tier: identity.Tier, Effect: identity.Effect, Command: identity.Command, Status: "completed",
+		}
+		if anchor.ID == "" {
+			anchor.ID = "tool-" + baseID
+		}
+		blocks = append(blocks, anchor)
+		if callID != "" {
+			toolIndex[callID] = len(blocks) - 1
+		}
+	}
+	return appendToolApprovalBlocks(blocks, anchor, baseID, callID, rawContent)
+}
+
+func appendToolApprovalBlocks(
+	blocks []chatTranscriptBlock,
+	anchor chatTranscriptBlock,
+	baseID, callID, rawContent string,
+) []chatTranscriptBlock {
+	choice, description, ok := approvalFromToolResult(rawContent)
+	if !ok {
 		return blocks
 	}
-	name := stringValue(row, "tool_name")
-	if name == "" {
-		name = stringValue(row, "name")
+	requestID := callID
+	if requestID == "" {
+		requestID = baseID
 	}
-	identity := p.enrichTool(name, nil, "")
-	block := chatTranscriptBlock{
-		Type: "tool", ID: callID, ToolCallID: callID, Name: name, Tool: identity.Tool,
-		Preview: text, App: identity.App, Display: identity.Display, Icon: identity.Icon,
-		Tier: identity.Tier, Effect: identity.Effect, Command: identity.Command, Status: "completed",
+	blocks = append(blocks, chatTranscriptBlock{
+		Type:        "approval",
+		ID:          baseID + "-approval",
+		RequestID:   requestID,
+		Description: description,
+		Command:     anchor.Command,
+		App:         anchor.App,
+		Display:     anchor.Display,
+		Icon:        anchor.Icon,
+		Tool:        anchor.Tool,
+		Name:        anchor.Name,
+		Tier:        anchor.Tier,
+		Effect:      anchor.Effect,
+	})
+	return append(blocks, chatTranscriptBlock{
+		Type:      "approval_answered",
+		ID:        baseID + "-approval-answer",
+		RequestID: requestID,
+		Choice:    choice,
+	})
+}
+
+func approvalDescriptionFromNote(note string) string {
+	lower := strings.ToLower(note)
+	start := strings.Index(lower, "approval (")
+	if start < 0 {
+		return ""
 	}
-	if block.ID == "" {
-		block.ID = "tool-" + messageIDString(row)
+	rest := note[start+len("approval ("):]
+	end := strings.Index(rest, ")")
+	if end < 0 {
+		return ""
 	}
-	blocks = append(blocks, block)
-	if callID != "" {
-		toolIndex[callID] = len(blocks) - 1
+	return strings.TrimSpace(rest[:end])
+}
+
+// approvalFromToolResult recovers the decision the pinned /messages projection
+// retains inside a tool result row. Hermes stores no separate approval row.
+func approvalFromToolResult(raw string) (choice, description string, ok bool) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return "", "", false
 	}
-	return blocks
+	var envelope map[string]any
+	if json.Unmarshal([]byte(text), &envelope) == nil {
+		if note := stringValue(envelope, "approval"); note != "" && strings.Contains(strings.ToLower(note), "approved") {
+			return "once", approvalDescriptionFromNote(note), true
+		}
+		errorText := stringValue(envelope, "error")
+		summary := stringValue(envelope, "user_summary")
+		status := strings.ToLower(stringValue(envelope, "status"))
+		combined := strings.ToLower(errorText + " " + summary)
+		if status == "blocked" || strings.Contains(combined, "denied") || strings.Contains(combined, "did not approve") {
+			return "deny", "", true
+		}
+	}
+	lower := strings.ToLower(text)
+	if strings.Contains(lower, "approved by the user") {
+		return "once", approvalDescriptionFromNote(text), true
+	}
+	if strings.Contains(lower, "did not approve") || strings.Contains(lower, "user denied") {
+		return "deny", "", true
+	}
+	return "", "", false
 }
 
 func assistantContent(row map[string]any) string {
-	if display := jsonString(row, "display_content"); display != "" {
-		return display
-	}
 	return contentText(row["content"])
 }
 
 func assistantCommentaries(row map[string]any, content string, toolCalls int) []string {
-	commentaries := commentaryFromMessage(row)
-	if len(commentaries) == 0 && toolCalls > 0 && strings.TrimSpace(content) != "" {
-		commentaries = []string{strings.TrimSpace(content)}
+	if strings.TrimSpace(content) == "" {
+		return nil
 	}
-	if jsonString(row, "display_kind") == "commentary" && strings.TrimSpace(content) != "" {
-		commentaries = append(commentaries, strings.TrimSpace(content))
+	if toolCalls > 0 || jsonString(row, "display_kind") == "commentary" {
+		return []string{strings.TrimSpace(content)}
 	}
-	return commentaries
+	return nil
 }
 
 func assistantReasoning(row map[string]any, commentaries []string) string {
-	reasoning := jsonString(row, "display_reasoning")
+	reasoning := stringValue(row, "reasoning")
 	if reasoning == "" {
-		reasoning = jsonString(row, "reasoning")
-	}
-	if reasoning == "" {
-		reasoning = jsonString(row, "reasoning_content")
+		reasoning = stringValue(row, "reasoning_content")
 	}
 	if reasoning == "" {
 		return ""
@@ -276,11 +318,14 @@ func (p *chatProxy) appendToolCall(
 ) []chatTranscriptBlock {
 	callID, name, args := toolCallParts(call)
 	preview := previewFromArgs(args)
-	identity := p.enrichTool(name, args, preview)
+	identity := p.enrichTool(name, args)
 	block := chatTranscriptBlock{
 		Type: "tool", ID: callID, ToolCallID: callID, Name: name, Tool: identity.Tool,
 		Preview: preview, App: identity.App, Display: identity.Display, Icon: identity.Icon,
 		Tier: identity.Tier, Effect: identity.Effect, Command: identity.Command, Status: "started",
+	}
+	if block.Command == "" {
+		block.Command = stringValue(args, "command")
 	}
 	if block.ID == "" {
 		block.ID = nextID("tool")
@@ -288,26 +333,6 @@ func (p *chatProxy) appendToolCall(
 	blocks = append(blocks, block)
 	if callID != "" {
 		toolIndex[callID] = len(blocks) - 1
-	}
-	return blocks
-}
-
-func (p *chatProxy) appendStoredApproval(blocks []chatTranscriptBlock, row map[string]any, baseID string) []chatTranscriptBlock {
-	rawApproval, ok := row["approval"].(map[string]any)
-	if !ok {
-		rawApproval, ok = row["approval_request"].(map[string]any)
-	}
-	if !ok {
-		return blocks
-	}
-	evt := p.translateApproval(rawApproval)
-	evt.ID = baseID + "-approval"
-	blocks = append(blocks, evt)
-	if choice := stringValue(row, "choice"); choice != "" {
-		blocks = append(blocks, chatTranscriptBlock{
-			Type: "approval_answered", ID: baseID + "-approval-answer",
-			RequestID: evt.RequestID, Choice: choice,
-		})
 	}
 	return blocks
 }

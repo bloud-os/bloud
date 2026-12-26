@@ -29,6 +29,15 @@ function onDelta(host: ChatEventHost, evt: ProxyEvent) {
 }
 
 function onTextBlock(host: ChatEventHost, type: 'commentary' | 'reasoning', evt: ProxyEvent) {
+	if (type === 'commentary') {
+		const streamed = [...host.allBlocks()]
+			.reverse()
+			.find((block) => block.type === 'assistant' && block.streaming);
+		if (streamed && (streamed.text ?? '') === (evt.text ?? '')) {
+			host.updateBlock(streamed.id, { type: 'commentary', streaming: false });
+			return;
+		}
+	}
 	host.finishStreaming();
 	host.appendBlock({ id: host.nextId(type), type, text: evt.text ?? '' });
 }

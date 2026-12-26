@@ -3,7 +3,11 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"strings"
 )
 
@@ -19,7 +23,7 @@ func (p *chatProxy) translateApproval(ev map[string]any) chatTranscriptBlock {
 	if toolName == "" {
 		toolName = stringValue(ev, "name")
 	}
-	identity := p.enrichTool(toolName, args, stringValue(ev, "preview"))
+	identity := p.enrichTool(toolName, args)
 	choices := stringsFromAny(ev["choices"])
 	block := chatTranscriptBlock{
 		Type:        "approval",
@@ -95,10 +99,17 @@ func (p *chatProxy) translateRunLifecycle(ev map[string]any) any {
 		if status == "" {
 			status = "completed"
 		}
-		return chatProxyDoneEvent{Type: "done", Output: stringValue(ev, "output"), Usage: mapAny(ev["usage"]), Status: status}
+		output := stringValue(ev, "output")
+		if output == "" {
+			output = stringValue(ev, "content")
+		}
+		if output == "" {
+			output = lastAssistantContent(ev["messages"])
+		}
+		return chatProxyDoneEvent{Type: "done", Output: output, Usage: mapAny(ev["usage"]), Status: status}
 	case "run.cancelled", "run.interrupted":
 		return chatProxyDoneEvent{Type: "done", Status: strings.TrimPrefix(name, "run."), Cancelled: true}
-	case "run.failed":
+	case "run.failed", "error":
 		message := stringValue(ev, "error")
 		if message == "" {
 			message = stringValue(ev, "message")
@@ -113,18 +124,46 @@ func (p *chatProxy) translateRunLifecycle(ev map[string]any) any {
 	return nil
 }
 
+func lastAssistantContent(raw any) string {
+	rows, ok := raw.([]any)
+	if !ok {
+		return ""
+	}
+	for i := len(rows) - 1; i >= 0; i-- {
+		row, ok := rows[i].(map[string]any)
+		if !ok || jsonString(row, "role") != "assistant" {
+			continue
+		}
+		if calls := parseToolCalls(row["tool_calls"]); len(calls) > 0 {
+			continue
+		}
+		if text := strings.TrimSpace(contentText(row["content"])); text != "" {
+			return text
+		}
+	}
+	return ""
+}
+
 func (p *chatProxy) translateMessageEvent(ev map[string]any) any {
 	switch stringValue(ev, "event") {
-	case "message.delta":
+	case "message.delta", "assistant.delta":
 		text := stringValue(ev, "delta")
 		if text == "" {
 			text = stringValue(ev, "text")
 		}
 		return chatProxyDeltaEvent{Type: "delta", Text: text, MessageID: stringValue(ev, "message_id")}
-	case "message.interim":
+	case "message.interim", "assistant.commentary":
 		return chatCommentaryEvent{Type: "commentary", Text: stringValue(ev, "text"), MessageID: stringValue(ev, "message_id")}
 	case "reasoning.available":
 		return chatReasoningEvent{Type: "reasoning", Text: stringValue(ev, "text"), MessageID: stringValue(ev, "message_id")}
+	case "tool.progress":
+		if stringValue(ev, "tool_name") == "_thinking" {
+			text := stringValue(ev, "delta")
+			if text == "" {
+				text = stringValue(ev, "text")
+			}
+			return chatReasoningEvent{Type: "reasoning", Text: text, MessageID: stringValue(ev, "message_id")}
+		}
 	}
 	return nil
 }
@@ -166,7 +205,7 @@ func (p *chatProxy) translateToolProgress(name string, ev map[string]any) chatPr
 		toolName = stringValue(ev, "tool_name")
 	}
 	preview := stringValue(ev, "preview")
-	identity := p.enrichTool(toolName, eventArguments(ev), preview)
+	identity := p.enrichTool(toolName, eventArguments(ev))
 	out := chatProxyToolEvent{
 		Type:       "tool_" + strings.TrimPrefix(name, "tool."),
 		ToolCallID: stringValue(ev, "tool_call_id"),
@@ -189,4 +228,37 @@ func (p *chatProxy) translateToolProgress(name string, ev map[string]any) chatPr
 		out.Error = out.Error || jsonBool(ev, "error")
 	}
 	return out
+}
+
+func (p *chatProxy) openRunEvents(ctx context.Context, binding agentAPIBinding, runID, lastEventID string) (*http.Response, error) {
+	req, err := p.request(ctx, binding, http.MethodGet, "/v1/runs/"+runID+"/events", nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "text/event-stream")
+	if lastEventID != "" {
+		req.Header.Set("Last-Event-ID", lastEventID)
+	}
+	return p.httpClient().Do(req)
+}
+
+func (p *chatProxy) pipeHermesFrames(w http.ResponseWriter, body io.Reader) {
+	_ = readHermesSSE(body, func(frame hermesSSEFrame) bool {
+		ev, ok := decodeSSEEvent(frame)
+		if !ok {
+			return true
+		}
+		if translated := p.translateEvent(ev); translated != nil {
+			writeChatSSE(w, frame.id, translated)
+		}
+		return true
+	})
+}
+
+func (p *chatProxy) streamHermesEvents(w http.ResponseWriter, body io.Reader) error {
+	if !setSSEHeaders(w) {
+		return fmt.Errorf("streaming unsupported")
+	}
+	p.pipeHermesFrames(w, body)
+	return nil
 }

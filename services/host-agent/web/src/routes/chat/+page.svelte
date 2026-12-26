@@ -45,7 +45,7 @@
 	$effect(() => {
 		if (!pendingPrompt || autoSent) return;
 		const state = chat.state?.state ?? '';
-		if (state === 'starting') return;
+		if (state === '' || state === 'starting') return;
 		if (state !== 'ready') {
 			pendingPrompt = '';
 			return;

@@ -33,10 +33,10 @@ func mintIdempotencyKey() string {
 }
 
 // reserveTurn enforces one active turn per session. A retry with the same
-// Idempotency-Key is allowed through so Hermes can replay its run.
-func (p *chatProxy) reserveTurn(sessionID, key string) (string, bool) {
+// Idempotency-Key attaches to the active stream instead of starting a new run.
+func (p *chatProxy) reserveTurn(sessionID, key string) (string, *activeChatRun, bool) {
 	if sessionID == "" {
-		return mintTurnToken(), true
+		return mintTurnToken(), nil, true
 	}
 	activeKey := key
 	if activeKey == "" {
@@ -45,28 +45,27 @@ func (p *chatProxy) reserveTurn(sessionID, key string) (string, bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.activeRuns == nil {
-		p.activeRuns = map[string]activeChatRun{}
+		p.activeRuns = map[string]*activeChatRun{}
 	}
 	if current, ok := p.activeRuns[sessionID]; ok {
-		if activeKey != "" && current.key == activeKey {
-			return "", true
+		if key != "" && current.key == key {
+			return "", current, true
 		}
-		return "", false
+		return "", nil, false
 	}
 	token := mintTurnToken()
-	p.activeRuns[sessionID] = activeChatRun{key: activeKey, token: token}
-	return token, true
+	p.activeRuns[sessionID] = &activeChatRun{key: activeKey, token: token, changed: make(chan struct{})}
+	return token, nil, true
 }
 
 func (p *chatProxy) setActiveRun(sessionID, token, runID string) {
-	if sessionID == "" || token == "" {
+	if sessionID == "" || token == "" || runID == "" {
 		return
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if current, ok := p.activeRuns[sessionID]; ok && current.token == token {
 		current.runID = runID
-		p.activeRuns[sessionID] = current
 	}
 }
 
@@ -75,42 +74,79 @@ func (p *chatProxy) releaseTurn(sessionID, token string) {
 		return
 	}
 	p.mu.Lock()
-	defer p.mu.Unlock()
+	var run *activeChatRun
 	if current, ok := p.activeRuns[sessionID]; ok && current.token == token {
+		run = current
 		delete(p.activeRuns, sessionID)
+	}
+	p.mu.Unlock()
+	if run != nil {
+		run.finish()
 	}
 }
 
-func writeChatSSE(w http.ResponseWriter, id string, value any) {
-	payload, err := json.Marshal(value)
-	if err != nil {
+func (r *activeChatRun) publish(frame string) {
+	r.mu.Lock()
+	if r.done {
+		r.mu.Unlock()
 		return
 	}
-	if id != "" {
-		_, _ = fmt.Fprintf(w, "id: %s\n", id)
+	r.frames = append(r.frames, frame)
+	close(r.changed)
+	r.changed = make(chan struct{})
+	r.mu.Unlock()
+}
+
+func (r *activeChatRun) finish() {
+	r.mu.Lock()
+	if !r.done {
+		r.done = true
+		close(r.changed)
 	}
-	_, _ = fmt.Fprintf(w, "data: %s\n\n", payload)
+	r.mu.Unlock()
+}
+
+func formatChatSSE(id string, value any) string {
+	payload, err := json.Marshal(value)
+	if err != nil {
+		return ""
+	}
+	if id != "" {
+		return fmt.Sprintf("id: %s\ndata: %s\n\n", id, payload)
+	}
+	return fmt.Sprintf("data: %s\n\n", payload)
+}
+
+func writeChatSSE(w http.ResponseWriter, id string, value any) {
+	frame := formatChatSSE(id, value)
+	if frame == "" {
+		return
+	}
+	_, _ = io.WriteString(w, frame)
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}
 }
 
 type hermesSSEFrame struct {
-	id   string
-	data string
+	id    string
+	event string
+	data  string
 }
 
 func readHermesSSE(r io.Reader, emit func(hermesSSEFrame) bool) error {
 	scanner := bufio.NewScanner(r)
 	scanner.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
 	var id string
+	var event string
 	var data []string
 	flush := func() bool {
-		if len(data) == 0 && id == "" {
+		if len(data) == 0 && id == "" && event == "" {
 			return true
 		}
-		frame := hermesSSEFrame{id: id, data: strings.Join(data, "\n")}
+		frame := hermesSSEFrame{id: id, event: event, data: strings.Join(data, "\n")}
 		id = ""
+		event = ""
 		data = nil
 		return emit(frame)
 	}
@@ -128,6 +164,8 @@ func readHermesSSE(r io.Reader, emit func(hermesSSEFrame) bool) error {
 		switch {
 		case strings.HasPrefix(line, "id:"):
 			id = strings.TrimSpace(strings.TrimPrefix(line, "id:"))
+		case strings.HasPrefix(line, "event:"):
+			event = strings.TrimSpace(strings.TrimPrefix(line, "event:"))
 		case strings.HasPrefix(line, "data:"):
 			data = append(data, strings.TrimSpace(strings.TrimPrefix(line, "data:")))
 		}
@@ -139,40 +177,114 @@ func readHermesSSE(r io.Reader, emit func(hermesSSEFrame) bool) error {
 	return nil
 }
 
-func (p *chatProxy) openRunEvents(ctx context.Context, binding agentAPIBinding, runID, lastEventID string) (*http.Response, error) {
-	req, err := p.request(ctx, binding, http.MethodGet, "/v1/runs/"+runID+"/events", nil)
+func decodeSSEEvent(frame hermesSSEFrame) (map[string]any, bool) {
+	if strings.TrimSpace(frame.data) == "" || frame.data == "[DONE]" {
+		return nil, false
+	}
+	var ev map[string]any
+	if json.Unmarshal([]byte(frame.data), &ev) != nil {
+		return nil, false
+	}
+	if frame.event != "" && stringValue(ev, "event") == "" {
+		ev["event"] = frame.event
+	}
+	return ev, true
+}
+
+func (p *chatProxy) openSessionStream(ctx context.Context, binding agentAPIBinding, sessionID, message string) (*http.Response, error) {
+	req, err := p.request(ctx, binding, http.MethodPost, "/api/sessions/"+sessionID+"/chat/stream", map[string]any{
+		"message": message,
+	})
 	if err != nil {
 		return nil, err
 	}
 	req.Header.Set("Accept", "text/event-stream")
-	if lastEventID != "" {
-		req.Header.Set("Last-Event-ID", lastEventID)
-	}
 	return p.httpClient().Do(req)
 }
 
-func (p *chatProxy) pipeHermesFrames(w http.ResponseWriter, body io.Reader) {
-	_ = readHermesSSE(body, func(frame hermesSSEFrame) bool {
-		if strings.TrimSpace(frame.data) == "" || frame.data == "[DONE]" {
+type turnSSESink struct {
+	w   http.ResponseWriter
+	run *activeChatRun
+}
+
+func (s *turnSSESink) write(id string, value any) {
+	frame := formatChatSSE(id, value)
+	if frame == "" {
+		return
+	}
+	if s.run != nil {
+		s.run.publish(frame)
+	}
+	if s.w != nil {
+		_, _ = io.WriteString(s.w, frame)
+		if flusher, ok := s.w.(http.Flusher); ok {
+			flusher.Flush()
+		}
+	}
+}
+
+func reasoningFromMessages(raw any) []string {
+	rows, ok := raw.([]any)
+	if !ok {
+		return nil
+	}
+	var out []string
+	for _, rawRow := range rows {
+		row, ok := rawRow.(map[string]any)
+		if !ok || jsonString(row, "role") != "assistant" {
+			continue
+		}
+		text := stringValue(row, "reasoning")
+		if text == "" {
+			text = stringValue(row, "reasoning_content")
+		}
+		if text != "" {
+			out = append(out, text)
+		}
+	}
+	return out
+}
+
+func reasoningAlreadyEmitted(emitted []string, text string) bool {
+	for _, prev := range emitted {
+		if prev == text || strings.Contains(prev, text) || strings.Contains(text, prev) {
 			return true
 		}
-		var ev map[string]any
-		if json.Unmarshal([]byte(frame.data), &ev) != nil {
+	}
+	return false
+}
+
+func (p *chatProxy) pipeHermesSessionStream(sink *turnSSESink, body io.Reader, onRunID func(string)) {
+	var emittedReasoning []string
+	_ = readHermesSSE(body, func(frame hermesSSEFrame) bool {
+		ev, ok := decodeSSEEvent(frame)
+		if !ok {
 			return true
+		}
+		if runID := stringValue(ev, "run_id"); runID != "" && onRunID != nil {
+			onRunID(runID)
+		}
+		name := stringValue(ev, "event")
+		if name == "done" {
+			return true
+		}
+		if name == "run.completed" {
+			for _, text := range reasoningFromMessages(ev["messages"]) {
+				if reasoningAlreadyEmitted(emittedReasoning, text) {
+					continue
+				}
+				emittedReasoning = append(emittedReasoning, text)
+				sink.write(frame.id, chatReasoningEvent{Type: "reasoning", Text: text})
+			}
 		}
 		if translated := p.translateEvent(ev); translated != nil {
-			writeChatSSE(w, frame.id, translated)
+			if reasoning, ok := translated.(chatReasoningEvent); ok && reasoning.Text != "" {
+				emittedReasoning = append(emittedReasoning, reasoning.Text)
+			}
+			sink.write(frame.id, translated)
 		}
 		return true
 	})
-}
-
-func (p *chatProxy) streamHermesEvents(w http.ResponseWriter, body io.Reader) error {
-	if !setSSEHeaders(w) {
-		return fmt.Errorf("streaming unsupported")
-	}
-	p.pipeHermesFrames(w, body)
-	return nil
 }
 
 func (p *chatProxy) createHermesSession(ctx context.Context, binding agentAPIBinding, title string) (ChatSession, error) {
@@ -187,41 +299,6 @@ func (p *chatProxy) createHermesSession(ctx context.Context, binding agentAPIBin
 		return ChatSession{}, err
 	}
 	return created.Session, nil
-}
-
-func (p *chatProxy) startHermesRun(ctx context.Context, binding agentAPIBinding, sessionID, message, key string) (string, error) {
-	req, err := p.request(ctx, binding, http.MethodPost, "/v1/runs", map[string]any{
-		"input":      message,
-		"session_id": sessionID,
-	})
-	if err != nil {
-		return "", err
-	}
-	if key != "" {
-		req.Header.Set("Idempotency-Key", key)
-	}
-	resp, err := p.httpClient().Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(resp.Body)
-	if err != nil {
-		return "", err
-	}
-	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return "", &hermesHTTPError{Status: resp.StatusCode, Message: hermesErrorText(raw, resp.StatusCode)}
-	}
-	var accepted struct {
-		RunID string `json:"run_id"`
-	}
-	if err := json.Unmarshal(raw, &accepted); err != nil {
-		return "", fmt.Errorf("decode Hermes run admission: %w", err)
-	}
-	if accepted.RunID == "" {
-		return "", fmt.Errorf("hermes admitted no run_id")
-	}
-	return accepted.RunID, nil
 }
 
 type hermesHTTPError struct {
@@ -274,12 +351,12 @@ func (p *chatProxy) beginTurn(
 	r *http.Request,
 	binding agentAPIBinding,
 	sessionID, message string,
-) (string, string, string, bool) {
+) (string, string, string, *activeChatRun, bool) {
 	if sessionID == "" {
 		created, err := p.createHermesSession(r.Context(), binding, titleFromMessage(message))
 		if err != nil {
 			respondError(w, hermesStatusFor(err), chatErrorMessage(err))
-			return "", "", "", false
+			return "", "", "", nil, false
 		}
 		sessionID = created.ID
 	}
@@ -287,21 +364,51 @@ func (p *chatProxy) beginTurn(
 	if key == "" {
 		key = mintIdempotencyKey()
 	}
-	token, reserved := p.reserveTurn(sessionID, key)
+	token, attached, reserved := p.reserveTurn(sessionID, key)
 	if !reserved {
 		respondError(w, http.StatusConflict, "this session already has an active run")
-		return "", "", "", false
+		return "", "", "", nil, false
 	}
-	return sessionID, key, token, true
+	return sessionID, key, token, attached, true
+}
+
+func (p *chatProxy) serveAttachedTurn(w http.ResponseWriter, r *http.Request, run *activeChatRun) {
+	if !setSSEHeaders(w) {
+		respondError(w, http.StatusInternalServerError, "streaming unsupported")
+		return
+	}
+	idx := 0
+	for {
+		run.mu.Lock()
+		frames := append([]string(nil), run.frames[idx:]...)
+		idx += len(frames)
+		done := run.done
+		changed := run.changed
+		run.mu.Unlock()
+		for _, frame := range frames {
+			_, _ = io.WriteString(w, frame)
+			if flusher, ok := w.(http.Flusher); ok {
+				flusher.Flush()
+			}
+		}
+		if done {
+			return
+		}
+		select {
+		case <-changed:
+		case <-r.Context().Done():
+			return
+		}
+	}
 }
 
 func (p *chatProxy) serveTurnStream(
 	w http.ResponseWriter,
 	r *http.Request,
 	binding agentAPIBinding,
-	sessionID, runID string,
+	sessionID, message, token string,
 ) {
-	resp, err := p.openRunEvents(r.Context(), binding, runID, "")
+	resp, err := p.openSessionStream(r.Context(), binding, sessionID, message)
 	if err != nil {
 		respondError(w, http.StatusBadGateway, "could not open the Hermes run stream: "+err.Error())
 		return
@@ -316,8 +423,17 @@ func (p *chatProxy) serveTurnStream(
 		respondError(w, http.StatusInternalServerError, "streaming unsupported")
 		return
 	}
-	writeChatSSE(w, "", chatSessionEvent{ID: sessionID, Type: "session"})
-	p.pipeHermesFrames(w, resp.Body)
+	p.mu.Lock()
+	run := p.activeRuns[sessionID]
+	if run != nil && run.token != token {
+		run = nil
+	}
+	p.mu.Unlock()
+	sink := &turnSSESink{w: w, run: run}
+	sink.write("", chatSessionEvent{ID: sessionID, Type: "session"})
+	p.pipeHermesSessionStream(sink, resp.Body, func(runID string) {
+		p.setActiveRun(sessionID, token, runID)
+	})
 }
 
 func (m *chatModule) ChatTurnHandler() http.HandlerFunc {
@@ -331,19 +447,16 @@ func (m *chatModule) ChatTurnHandler() http.HandlerFunc {
 		if !ok {
 			return
 		}
-		sessionID, key, token, ok := proxy.beginTurn(w, r, binding, sessionID, message)
+		sessionID, _, token, attached, ok := proxy.beginTurn(w, r, binding, sessionID, message)
 		if !ok {
 			return
 		}
-		defer proxy.releaseTurn(sessionID, token)
-
-		runID, err := proxy.startHermesRun(r.Context(), binding, sessionID, message, key)
-		if err != nil {
-			respondError(w, hermesStatusFor(err), chatErrorMessage(err))
+		if attached != nil {
+			proxy.serveAttachedTurn(w, r, attached)
 			return
 		}
-		proxy.setActiveRun(sessionID, token, runID)
-		proxy.serveTurnStream(w, r, binding, sessionID, runID)
+		defer proxy.releaseTurn(sessionID, token)
+		proxy.serveTurnStream(w, r, binding, sessionID, message, token)
 	}
 }
 

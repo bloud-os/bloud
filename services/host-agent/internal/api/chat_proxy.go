@@ -28,13 +28,18 @@ type chatProxy struct {
 	mu         sync.Mutex
 	caps       *hermesCapabilities
 	capsErr    string
-	activeRuns map[string]activeChatRun
+	activeRuns map[string]*activeChatRun
 }
 
 type activeChatRun struct {
 	runID string
 	key   string
 	token string
+
+	mu      sync.Mutex
+	frames  []string
+	done    bool
+	changed chan struct{}
 }
 
 type hermesCapabilities struct {
@@ -42,10 +47,13 @@ type hermesCapabilities struct {
 }
 
 type agentAPIBinding struct {
-	Endpoint  string
-	APIKey    string
-	ModelName string
-	Version   string
+	Endpoint string
+	// GatewayURL is the loopback origin of the agent API listener. Its root serves
+	// /api/*, while the routed Endpoint only forwards the /v1 prefix.
+	GatewayURL string
+	APIKey     string
+	ModelName  string
+	Version    string
 }
 
 // proxy returns the module's proxy state, building it on first use.
@@ -54,7 +62,7 @@ func (m *chatModule) proxy() *chatProxy {
 		m.proxyState = &chatProxy{
 			mod:        m,
 			client:     &http.Client{},
-			activeRuns: map[string]activeChatRun{},
+			activeRuns: map[string]*activeChatRun{},
 		}
 	})
 	return m.proxyState
@@ -155,12 +163,14 @@ func (p *chatProxy) resolveAgentBinding() (agentAPIBinding, bool) {
 		return agentAPIBinding{}, false
 	}
 	prefix := ""
+	gatewayURL := ""
 	if offer.Port != "" {
 		ep := app.ExtraPort(offer.Port)
 		if ep == nil {
 			return agentAPIBinding{}, false
 		}
 		prefix = ep.PathPrefix
+		gatewayURL = fmt.Sprintf("http://127.0.0.1:%d", ep.Port)
 	}
 	endpoint := buildAppSubdomainURL(p.publicBaseURL(), app.CatalogID) + prefix
 	modelName := offer.Values["modelName"]
@@ -170,10 +180,11 @@ func (p *chatProxy) resolveAgentBinding() (agentAPIBinding, bool) {
 		}
 	}
 	return agentAPIBinding{
-		Endpoint:  endpoint,
-		APIKey:    key,
-		ModelName: modelName,
-		Version:   p.hermesVersion(),
+		Endpoint:   endpoint,
+		GatewayURL: gatewayURL,
+		APIKey:     key,
+		ModelName:  modelName,
+		Version:    p.hermesVersion(),
 	}, true
 }
 
@@ -187,18 +198,10 @@ func sliceContainsString(list []string, want string) bool {
 }
 
 func (p *chatProxy) apiURL(binding agentAPIBinding, path string) string {
-	base := strings.TrimRight(binding.Endpoint, "/")
-	if strings.HasPrefix(path, "/api/") {
-		rel, err := url.Parse(path)
-		if err != nil {
-			return base
-		}
-		if parsed, err := url.Parse(base); err == nil {
-			parsed.Path = rel.Path
-			parsed.RawQuery = rel.RawQuery
-			return parsed.String()
-		}
+	if strings.HasPrefix(path, "/api/") || path == "/api" {
+		return strings.TrimRight(binding.GatewayURL, "/") + path
 	}
+	base := strings.TrimRight(binding.Endpoint, "/")
 	if strings.HasPrefix(path, "/v1/") {
 		path = strings.TrimPrefix(path, "/v1")
 	}
