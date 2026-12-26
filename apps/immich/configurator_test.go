@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/bloud-os/bloud/pkg/configurator"
 
@@ -38,6 +39,21 @@ func TestEnsureMountMarkers_CreatesAllFoldersAndMarkers(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotEmpty(t, content, "marker for %s must carry content", folder)
 	}
+}
+
+func TestEnsureMountMarkers_ContentIsDeterministic(t *testing.T) {
+	firstDir := t.TempDir()
+	require.NoError(t, ensureMountMarkers(firstDir, quietLogger()))
+	first, err := os.ReadFile(filepath.Join(firstDir, "upload", mountFolders[0], ".immich"))
+	require.NoError(t, err)
+
+	time.Sleep(2 * time.Millisecond)
+	secondDir := t.TempDir()
+	require.NoError(t, ensureMountMarkers(secondDir, quietLogger()))
+	second, err := os.ReadFile(filepath.Join(secondDir, "upload", mountFolders[0], ".immich"))
+	require.NoError(t, err)
+
+	assert.Equal(t, first, second, "fresh mount markers must carry deterministic content")
 }
 
 func TestEnsureMountMarkers_IsIdempotent(t *testing.T) {

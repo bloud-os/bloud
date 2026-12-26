@@ -153,6 +153,10 @@ type Case struct {
 	// configurator that implements Remover without being listed here is
 	// advertising teardown it does not perform.
 	AllowRemover bool
+
+	// GoldenNode is this node's golden snapshot directory, relative to the
+	// test working directory or absolute.
+	GoldenNode string
 }
 
 // buildConfigurator instantiates the configurator registered for node from

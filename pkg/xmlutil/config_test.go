@@ -279,6 +279,39 @@ func TestSetStringArray_EmptyArray(t *testing.T) {
 	}
 }
 
+func TestApplyConfigWritesKeysInStableOrder(t *testing.T) {
+	values := ConfigValues{
+		"KeyC": "ValueC",
+		"KeyA": "ValueA",
+		"KeyB": "ValueB",
+		"KeyD": "ValueD",
+	}
+	for i := 0; i < 20; i++ {
+		path := filepath.Join(t.TempDir(), "config.xml")
+		cfg, err := Open(path, "Config")
+		if err != nil {
+			t.Fatalf("Open() error = %v", err)
+		}
+		cfg.ApplyConfig(values)
+		if _, err := cfg.Save(); err != nil {
+			t.Fatalf("Save() error = %v", err)
+		}
+		content, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("ReadFile() error = %v", err)
+		}
+		order := []string{"<KeyA>", "<KeyB>", "<KeyC>", "<KeyD>"}
+		last := -1
+		for _, element := range order {
+			index := strings.Index(string(content), element)
+			if index <= last {
+				t.Fatalf("ApplyConfig order is not stable: %s", content)
+			}
+			last = index
+		}
+	}
+}
+
 // Both entry points share one parser, so both reject malformed XML and a
 // document with no root element with the same errors.
 func TestOpen_RejectsBadDocumentsThroughBothEntryPoints(t *testing.T) {

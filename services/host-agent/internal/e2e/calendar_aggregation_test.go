@@ -105,10 +105,9 @@ func assertSharedWithASecondUser(t *testing.T) {
 	waitForShareRows(t, fellow)
 
 	// A new recipient changes sharing.csv, and a changed sharing.csv restarts
-	// Radicale. The app row says running before the container is answering
-	// again, so the first DAV call after a share change lands on a socket that
-	// is mid-teardown. Wait for the server rather than the row.
-	waitForDAVReady(t, "/"+fellow+"/", fellow, fellowPass)
+	// Radicale. The old process still answers before the restart tears it
+	// down, so wait for the listing that only the restarted process serves.
+	waitForDAVReady(t, "/"+fellow+"/", fellow, fellowPass, fellow+"/family", fellow+"/Movies", fellow+"/Shows", fellow+"/Music")
 
 	// The recipient's own home listing is exactly what a calendar client reads.
 	// Depth 1 on /<user>/ must show the family calendar and every feed, which
@@ -164,23 +163,27 @@ func davTry(method, path, user, pass, body string) (int, string, error) {
 	return res.StatusCode, string(raw), nil
 }
 
-// waitForDAVReady blocks until Radicale answers a request at path instead of
-// resetting the connection. It exists because the thing a test can check
-// first (the app row) is not the thing that is ready first (the socket): a
-// share or config change restarts the container while the orchestrator has
-// already promoted the node.
-func waitForDAVReady(t *testing.T, path, user, pass string) {
+// waitForDAVReady blocks until Radicale answers a request at path with a 207
+// listing that contains want. It exists because the old process answers before
+// a share or config change restarts the container, so any response can be a
+// socket that the restart tears down next.
+func waitForDAVReady(t *testing.T, path, user, pass string, want ...string) {
 	t.Helper()
 	deadline := time.Now().Add(4 * time.Minute)
 	var lastErr error
+	var lastStatus int
+	var lastBody string
 	for {
-		status, _, err := davTry("PROPFIND", path, user, pass, "")
-		if err == nil && status != 0 {
-			return
+		status, body, err := davTry("PROPFIND", path, user, pass, "")
+		if err == nil {
+			lastStatus, lastBody = status, body
+			if status == http.StatusMultiStatus && containsAll(body, want) {
+				return
+			}
 		}
 		lastErr = err
 		if time.Now().After(deadline) {
-			t.Fatalf("Radicale never started answering %s: %v", path, lastErr)
+			t.Fatalf("Radicale never served %s (last status %d, last error %v):\n%s", path, lastStatus, lastErr, lastBody)
 		}
 		time.Sleep(5 * time.Second)
 	}
@@ -526,6 +529,15 @@ func contains(haystack []string, needle string) bool {
 		}
 	}
 	return false
+}
+
+func containsAll(body string, want []string) bool {
+	for _, w := range want {
+		if !strings.Contains(body, w) {
+			return false
+		}
+	}
+	return true
 }
 
 // waitForSyncedCollections polls the recipient's DAV tree until the synced

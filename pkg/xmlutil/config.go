@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 
 	"github.com/beevik/etree"
 	"github.com/bloud-os/bloud/pkg/managedfile"
@@ -108,10 +109,16 @@ func (c *ConfigFile) HasConfig(values ConfigValues) bool {
 	return true
 }
 
-// ApplyConfig writes all values in the ConfigValues to the file.
+// ApplyConfig writes all values in the ConfigValues to the file in key order,
+// so a fresh document has the same byte layout on every run.
 func (c *ConfigFile) ApplyConfig(values ConfigValues) {
-	for name, value := range values {
-		switch v := value.(type) {
+	names := make([]string, 0, len(values))
+	for name := range values {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		switch v := values[name].(type) {
 		case string:
 			c.SetElement(name, v)
 		case []string:

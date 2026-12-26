@@ -8,8 +8,6 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
-	"strconv"
-	"time"
 
 	"github.com/bloud-os/bloud/pkg/bootstrap"
 	"github.com/bloud-os/bloud/pkg/configurator"
@@ -175,8 +173,8 @@ func (c *Configurator) PostStart(ctx context.Context, _ *configurator.AppState) 
 }
 
 // ensureMountMarkers creates the upload subfolders and .immich marker files
-// when absent (Immich writes the current timestamp into the marker; any
-// content satisfies its read-back verification).
+// when absent. Immich accepts any non-empty content in the marker, so Bloud
+// writes a fixed value instead of the current time.
 func ensureMountMarkers(dataPath string, logger *slog.Logger) error {
 	for _, folder := range mountFolders {
 		dir := filepath.Join(dataPath, "upload", folder)
@@ -191,7 +189,7 @@ func ensureMountMarkers(dataPath string, logger *slog.Logger) error {
 		}
 		//nolint:forbidigo // create-only-if-absent marker; managedfile.Write
 		// compares content and would rewrite (and report a change) every pass.
-		if err := os.WriteFile(marker, []byte(strconv.FormatInt(time.Now().UnixMilli(), 10)), 0644); err != nil {
+		if err := os.WriteFile(marker, []byte("bloud"), 0644); err != nil {
 			return fmt.Errorf("writing mount marker %s: %w", marker, err)
 		}
 		logger.Info("created Immich mount marker", "folder", folder, "path", marker)

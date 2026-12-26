@@ -1,0 +1,21 @@
+# Written by Bloud on every reconciliation pass. Edits here are overwritten.
+[global]
+server_name = "tuwunel.localhost"
+database_path = "/var/lib/tuwunel"
+address = "0.0.0.0"
+port = 8008
+allow_registration = false
+registration_shared_secret_file = "/etc/tuwunel/.reg_shared_secret"
+new_user_displayname_suffix = ""
+
+[[global.identity_provider]]
+brand = "Authentik"
+name = "Bloud"
+client_id = "conformance-client"
+client_secret_file = "/etc/tuwunel/.oidc_secret"
+issuer_url = "http://sso.localhost:8080/application/o/app/"
+callback_url = "http://app.localhost:8080/mCallback"
+userid_claims = ["preferred_username"]
+unique_id_fallbacks = false
+trusted = true
+registration = true

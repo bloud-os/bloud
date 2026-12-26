@@ -1,0 +1,4 @@
+CODER_ACCESS_URL=http://coder.localhost:8080
+CODER_OIDC_ISSUER_URL=http://sso.localhost:8080/application/o/app/
+CODER_OIDC_CLIENT_ID=conformance-client
+CODER_OIDC_CLIENT_SECRET=conformance-secret
