@@ -208,6 +208,12 @@ revision row. Nothing here adds a second identity.
   assertion.
 - `apps/authentik/server_configurator.go`: the one write-without-read edge
   (phase 3).
+- `pkg/configurator/interface.go`: the optional `ReadBacks` interface (phase 5).
+  `NodeLifecycle` does not change.
+- `services/host-agent/internal/engine/orchestrator/execution.go`: writes
+  `verified_at` and clears `verify_mismatch` on the matching
+  `integration_revisions` rows after a successful PostStart, and writes
+  `last_error` on a failed one (phase 5).
 
 ## Phases
 
@@ -250,6 +256,19 @@ inside a tight budget. `TestResync_NoChangeLeavesContainerAlone` already
 covers the first three; add the budget assertion so a regression that makes the
 no-op expensive fails the unit tier instead of waiting for the runtime watch.
 
+### Phase 5: report the read-backs
+
+Add the optional `ReadBacks` interface to `pkg/configurator` and implement it on
+the shortlist configurators: qBittorrent, Paperless-ngx, Home Assistant, and
+Authentik. The orchestrator reads it after a successful PostStart and writes
+`verified_at` on the matching `integration_revisions` rows (migration 18,
+`docs/plans/edge-revisions.md`). It clears `verify_mismatch` on the same row. A
+failed PostStart writes `last_error` and leaves `verified_at` alone.
+
+Validation: an orchestrator test proves that a successful PostStart stamps
+`verified_at` and a failed one does not. Each shortlist app has a unit test that
+`ReadBacks` names the contract its probe confirms.
+
 ## Tests and observables
 
 - `apps/configtest/configtest.go`: `AssertPreStartLeavesTreeUnchanged`
@@ -261,6 +280,11 @@ no-op expensive fails the unit tier instead of waiting for the runtime watch.
 - `services/host-agent/internal/engine/orchestrator/resync_test.go`:
   `TestResync_NoChangeLeavesContainerAlone` (existing) and the new budget
   regression in phase 4.
+- `pkg/configurator`: a unit test that each shortlist app's `ReadBacks` names
+  the contract its probe confirms (phase 5).
+- `services/host-agent/internal/engine/orchestrator`: a test that a successful
+  PostStart stamps `verified_at` on the matching revision rows and a failed one
+  leaves it alone (phase 5).
 - Runtime observables: `ResyncCostSignals` and `ResyncRestartSignals` stay the
   signal a slow no-op or a recreate loop raises. The cost watch is the proof
   the no-op path is cheap on a live instance.
