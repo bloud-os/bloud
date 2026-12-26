@@ -143,7 +143,7 @@ func (p *chatProxy) fetchSessionDetail(ctx context.Context, binding agentAPIBind
 		return chatSessionResponse{}, err
 	}
 	session := decodeSession(rawSession)
-	rawMessages, err := p.callHermes(ctx, binding, http.MethodGet, "/api/sessions/"+sessionID+"/messages?limit=500&order=oldest", nil)
+	rawMessages, err := p.callHermes(ctx, binding, http.MethodGet, "/api/sessions/"+sessionID+"/messages?limit=500&order=latest", nil)
 	if err != nil {
 		return chatSessionResponse{}, err
 	}

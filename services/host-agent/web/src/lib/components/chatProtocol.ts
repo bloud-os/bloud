@@ -19,16 +19,45 @@ export interface ChatEventHost {
 	nextId(prefix: string): string;
 }
 
+interface TurnTracker {
+	start: number;
+	active: boolean;
+}
+
+const turnTrackers = new WeakMap<ChatEventHost, TurnTracker>();
+
+function turnTracker(host: ChatEventHost): TurnTracker {
+	let tracker = turnTrackers.get(host);
+	if (!tracker) {
+		tracker = { start: 0, active: false };
+		turnTrackers.set(host, tracker);
+	}
+	return tracker;
+}
+
+function startTurn(host: ChatEventHost) {
+	const tracker = turnTracker(host);
+	if (!tracker.active) {
+		tracker.start = host.allBlocks().length;
+		tracker.active = true;
+	}
+}
+
 function onSession(host: ChatEventHost, evt: ProxyEvent) {
 	if (evt.id) host.adoptSession(evt.id);
+	const tracker = turnTracker(host);
+	tracker.start = host.allBlocks().length;
+	tracker.active = true;
 }
 
 function onDelta(host: ChatEventHost, evt: ProxyEvent) {
+	startTurn(host);
 	const block = host.streamingAssistant();
 	host.updateBlock(block.id, { text: (block.text ?? '') + (evt.text ?? '') });
 }
 
 function onTextBlock(host: ChatEventHost, type: 'commentary' | 'reasoning', evt: ProxyEvent) {
+	startTurn(host);
 	if (type === 'commentary') {
 		const streamed = [...host.allBlocks()]
 			.reverse()
@@ -43,11 +72,13 @@ function onTextBlock(host: ChatEventHost, type: 'commentary' | 'reasoning', evt:
 }
 
 function onToolStarted(host: ChatEventHost, evt: ProxyEvent) {
+	startTurn(host);
 	host.finishStreaming();
 	applyTool(host, evt, 'running');
 }
 
 function onToolCompleted(host: ChatEventHost, evt: ProxyEvent) {
+	startTurn(host);
 	applyTool(host, evt, evt.error ? 'error' : 'completed');
 }
 
@@ -62,6 +93,7 @@ function applyTool(host: ChatEventHost, evt: ProxyEvent, status: string) {
 }
 
 function onApproval(host: ChatEventHost, evt: ProxyEvent) {
+	startTurn(host);
 	host.finishStreaming();
 	host.appendBlock({
 		id: `approval-${evt.request_id ?? host.nextId('approval')}`,
@@ -81,6 +113,7 @@ function onApproval(host: ChatEventHost, evt: ProxyEvent) {
 }
 
 function onApprovalAnswered(host: ChatEventHost, evt: ProxyEvent) {
+	startTurn(host);
 	const target = host.allBlocks().find(
 		(block) => block.type === 'approval' && block.requestId === evt.request_id
 	);
@@ -89,14 +122,24 @@ function onApprovalAnswered(host: ChatEventHost, evt: ProxyEvent) {
 
 function onDone(host: ChatEventHost, evt: ProxyEvent) {
 	host.finishStreaming();
-	const hasText = host.allBlocks().some((block) => block.type === 'assistant' && block.text);
+	const tracker = turnTracker(host);
+	if (!tracker.active) {
+		tracker.start = host.allBlocks().length;
+	}
+	const hasText = host
+		.allBlocks()
+		.slice(tracker.start)
+		.some((block) => block.type === 'assistant' && block.text);
 	if (evt.output && !hasText) {
 		host.appendBlock({ id: host.nextId('assistant'), type: 'assistant', text: evt.output });
 	}
+	tracker.active = false;
+	tracker.start = host.allBlocks().length;
 	host.refreshSessions();
 }
 
 function onError(host: ChatEventHost, evt: ProxyEvent) {
+	startTurn(host);
 	host.finishStreaming();
 	host.setError(evt.message ?? 'The assistant failed to answer.');
 }

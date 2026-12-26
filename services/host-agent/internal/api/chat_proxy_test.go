@@ -118,7 +118,7 @@ func TestChatProxyURLSelectionRoutesAPIAndV1ToTheirListeners(t *testing.T) {
 	assert.Equal(t, "http://hermes.localhost:8080/v1/capabilities", p.apiURL(binding, "/v1/capabilities"))
 	assert.Equal(t, "http://hermes.localhost:8080/v1/runs/run-1/events", p.apiURL(binding, "/v1/runs/run-1/events"))
 	assert.Equal(t, "http://127.0.0.1:8642/api/sessions", p.apiURL(binding, "/api/sessions"))
-	assert.Equal(t, "http://127.0.0.1:8642/api/sessions/s1/messages?limit=500&order=oldest", p.apiURL(binding, "/api/sessions/s1/messages?limit=500&order=oldest"))
+	assert.Equal(t, "http://127.0.0.1:8642/api/sessions/s1/messages?limit=500&order=latest", p.apiURL(binding, "/api/sessions/s1/messages?limit=500&order=latest"))
 	assert.Equal(t, "http://127.0.0.1:8642/api/sessions/s1/chat/stream", p.apiURL(binding, "/api/sessions/s1/chat/stream"))
 }
 
@@ -658,8 +658,10 @@ func TestChatProxyRunEventsAndStatus(t *testing.T) {
 			_ = json.NewEncoder(w).Encode(map[string]any{
 				"run_id": "run-1", "status": "waiting_for_approval",
 				"approval": map[string]any{
-					"request_id": "req-1", "tool": "mcp__bloud__bloud_uninstall_app",
-					"arguments": map[string]any{"app": "immich"}, "choices": []any{"once", "deny"},
+					"event": "approval.request", "run_id": "run-1",
+					"request_id": "req-1", "description": "run", "command": "ls",
+					"pattern_key": "dangerous", "pattern_keys": []any{"dangerous"},
+					"choices": []any{"once", "deny"},
 				},
 			})
 		case "/v1/runs/missing":
@@ -698,8 +700,9 @@ func TestChatProxyRunEventsAndStatus(t *testing.T) {
 	_ = resp.Body.Close()
 	approval, ok := status["approval"].(map[string]any)
 	require.True(t, ok)
-	assert.Equal(t, "bloud-mcp", approval["app"])
-	assert.Equal(t, "Removes Immich and its containers. Its data stays on disk.", approval["effect"])
+	assert.Equal(t, "immich-mcp", approval["app"])
+	assert.Equal(t, "Immich MCP", approval["display"])
+	assert.Equal(t, "search_photos", approval["tool"])
 
 	resp, err = http.Get(host.URL + "/chat/runs/missing")
 	require.NoError(t, err)
@@ -893,6 +896,157 @@ func TestChatProxySessionErrorPaths(t *testing.T) {
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+}
+
+func TestChatProxyStateRecoversFromCapabilitiesFailure(t *testing.T) {
+	var mu sync.Mutex
+	calls := 0
+	var auths []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		calls++
+		call := calls
+		auths = append(auths, r.Header.Get("Authorization"))
+		mu.Unlock()
+		if call == 1 {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": "starting"}})
+			return
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"features": map[string]any{
+			"run_events_sse": true, "run_approval_response": true, "session_resources": true, "session_chat_streaming": true,
+		}})
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	state := mod.proxy().state(context.Background())
+	assert.Equal(t, chatStateError, state.State)
+	assert.Contains(t, state.Error, "v0.23.6")
+
+	state = mod.proxy().state(context.Background())
+	assert.Equal(t, chatStateReady, state.State)
+	mu.Lock()
+	assert.Equal(t, 2, calls)
+	mu.Unlock()
+
+	require.NoError(t, mod.secrets.(*fakeSecrets).SetAppSecret("hermes", "apiKey", "rotated-key"))
+	state = mod.proxy().state(context.Background())
+	assert.Equal(t, chatStateReady, state.State)
+	mu.Lock()
+	assert.Equal(t, 3, calls)
+	assert.Equal(t, "Bearer rotated-key", auths[len(auths)-1])
+	mu.Unlock()
+}
+
+func TestChatProxyIdempotencyKeyReservesBeforeSessionAndAfterCompletion(t *testing.T) {
+	var mu sync.Mutex
+	sessionCreates, streamCalls := 0, 0
+	releaseFirst := make(chan struct{})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/v1/capabilities":
+			_ = json.NewEncoder(w).Encode(map[string]any{"features": map[string]any{
+				"run_events_sse": true, "run_approval_response": true, "session_resources": true, "session_chat_streaming": true,
+			}})
+		case r.URL.Path == "/api/sessions" && r.Method == http.MethodPost:
+			mu.Lock()
+			sessionCreates++
+			id := fmt.Sprintf("sess-%d", sessionCreates)
+			mu.Unlock()
+			w.WriteHeader(http.StatusCreated)
+			_ = json.NewEncoder(w).Encode(map[string]any{"session": map[string]any{"id": id}})
+		case r.URL.Path == "/api/sessions/sess-1/chat/stream" && r.Method == http.MethodPost:
+			mu.Lock()
+			streamCalls++
+			call := streamCalls
+			mu.Unlock()
+			w.Header().Set("Content-Type", "text/event-stream")
+			w.WriteHeader(http.StatusOK)
+			flusher, _ := w.(http.Flusher)
+			_, _ = fmt.Fprint(w, "event: run.started\ndata: {\"session_id\":\"sess-1\",\"run_id\":\"run-1\"}\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+			if call == 1 {
+				select {
+				case <-releaseFirst:
+				case <-r.Context().Done():
+					return
+				}
+			}
+			_, _ = fmt.Fprint(w, "event: assistant.delta\ndata: {\"delta\":\"hello\"}\n\n")
+			_, _ = fmt.Fprint(w, "event: run.completed\ndata: {\"output\":\"hello\"}\n\n")
+			if flusher != nil {
+				flusher.Flush()
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	router := chi.NewRouter()
+	NewChatRouter(mod, router)
+	host := httptest.NewServer(router)
+	defer host.Close()
+
+	firstDone := make(chan turnRetryResult, 1)
+	go func() { firstDone <- readTurnResponse(host.URL, "", "hi", "key-empty") }()
+	require.Eventually(t, func() bool {
+		mod.proxy().mu.Lock()
+		defer mod.proxy().mu.Unlock()
+		run, ok := mod.proxy().activeRuns["sess-1"]
+		return ok && run.runID == "run-1"
+	}, 2*time.Second, 10*time.Millisecond)
+
+	retryDone := make(chan turnRetryResult, 1)
+	go func() { retryDone <- readTurnResponse(host.URL, "", "hi", "key-empty") }()
+	time.Sleep(50 * time.Millisecond)
+	mu.Lock()
+	createsWhileActive := sessionCreates
+	callsWhileActive := streamCalls
+	mu.Unlock()
+	assert.Equal(t, 1, createsWhileActive, "a retried turn with an empty session does not create another session")
+	assert.Equal(t, 1, callsWhileActive, "a retried turn with the same key does not start another run")
+	close(releaseFirst)
+	assert.Equal(t, http.StatusOK, (<-firstDone).status)
+	assert.Equal(t, http.StatusOK, (<-retryDone).status)
+
+	resp, err := postTurn(host.URL, "", "hi", "key-empty")
+	require.NoError(t, err)
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Contains(t, string(raw), "\"id\":\"sess-1\"")
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, 1, sessionCreates, "a retry after completion reuses the stored result")
+	assert.Equal(t, 1, streamCalls)
+}
+
+func TestChatProxyApprovalDerivesIdentityFromPrecedingToolStarted(t *testing.T) {
+	mod := chatProxyFixture(t, "http://127.0.0.1:1", true)
+	p := mod.proxy()
+	p.translateEvent(map[string]any{
+		"event": "tool.started", "run_id": "run-1",
+		"tool_name": "mcp__bloud__bloud_app_exec", "preview": "ls -la",
+		"args": map[string]any{"app": "immich", "command": "ls -la"},
+	})
+	got := p.translateEvent(map[string]any{
+		"event": "approval.request", "run_id": "run-1",
+		"request_id": "req-1", "description": "run a command", "command": "ls -la",
+		"pattern_key": "dangerous", "pattern_keys": []any{"dangerous"},
+		"choices": []any{"once", "session", "deny"},
+	}).(chatApprovalEvent)
+	assert.Equal(t, "req-1", got.RequestID)
+	assert.Equal(t, "bloud-mcp", got.App)
+	assert.Equal(t, "Bloud MCP", got.Display)
+	assert.Equal(t, "bloud_app_exec", got.Tool)
+	assert.Equal(t, "mcp__bloud__bloud_app_exec", got.Name)
+	assert.Equal(t, "destructive", got.Tier)
+	assert.Equal(t, "Runs one command in the container for Immich.", got.Effect)
+	assert.Equal(t, "ls -la", got.Command)
 }
 
 func TestChatProxyHelpers(t *testing.T) {

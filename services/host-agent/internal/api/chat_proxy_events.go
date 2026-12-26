@@ -11,6 +11,28 @@ import (
 	"strings"
 )
 
+func (p *chatProxy) rememberRunTool(runID string, identity hermesToolIdentity) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.runTools == nil {
+		p.runTools = map[string]hermesToolIdentity{}
+	}
+	if len(p.runTools) >= 512 {
+		p.runTools = map[string]hermesToolIdentity{}
+	}
+	p.runTools[runID] = identity
+}
+
+func (p *chatProxy) lastRunTool(runID string) (hermesToolIdentity, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if identity, ok := p.runTools[runID]; ok {
+		return identity, true
+	}
+	identity, ok := p.runTools[""]
+	return identity, ok
+}
+
 func (p *chatProxy) translateApproval(ev map[string]any) chatTranscriptBlock {
 	args := eventArguments(ev)
 	if args == nil {
@@ -23,7 +45,13 @@ func (p *chatProxy) translateApproval(ev map[string]any) chatTranscriptBlock {
 	if toolName == "" {
 		toolName = stringValue(ev, "name")
 	}
-	identity := p.enrichTool(toolName, args)
+	identity := hermesToolIdentity{}
+	if toolName != "" {
+		identity = p.enrichTool(toolName, args)
+	} else if stored, ok := p.lastRunTool(stringValue(ev, "run_id")); ok {
+		identity = stored
+		toolName = stored.Name
+	}
 	choices := stringsFromAny(ev["choices"])
 	block := chatTranscriptBlock{
 		Type:        "approval",
@@ -206,6 +234,9 @@ func (p *chatProxy) translateToolProgress(name string, ev map[string]any) chatPr
 	}
 	preview := stringValue(ev, "preview")
 	identity := p.enrichTool(toolName, eventArguments(ev))
+	if name == "tool.started" {
+		p.rememberRunTool(stringValue(ev, "run_id"), identity)
+	}
 	out := chatProxyToolEvent{
 		Type:       "tool_" + strings.TrimPrefix(name, "tool."),
 		ToolCallID: stringValue(ev, "tool_call_id"),

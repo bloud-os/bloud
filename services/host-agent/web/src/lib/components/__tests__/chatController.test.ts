@@ -132,6 +132,79 @@ describe('chatController.send', () => {
 
 });
 
+describe('chatController multi-turn done output', () => {
+	it('keeps done output for a later turn after an earlier assistant answer', async () => {
+		let turns = 0;
+		const fetchMock = vi.fn(async (url: string) => {
+			if (url === '/api/chat/turns') {
+				turns++;
+				if (turns === 1) {
+					return sseResponse([
+						'data: {"type":"session","id":"s1"}\n\n',
+						'data: {"type":"delta","text":"First answer"}\n\n',
+						'data: {"type":"done"}\n\n'
+					]);
+				}
+				return sseResponse([
+					'data: {"type":"session","id":"s1"}\n\n',
+					'data: {"type":"commentary","text":"Checking"}\n\n',
+					'data: {"type":"tool_started","tool_call_id":"c1",' +
+						'"tool":"mcp__immich-mcp__search_photos","name":"mcp__immich-mcp__search_photos",' +
+						'"app":"immich-mcp","display":"Immich MCP"}\n\n',
+					'data: {"type":"done","output":"Second answer"}\n\n'
+				]);
+			}
+			return jsonResponse([]);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const chat = createChatController();
+
+		await chat.send('one');
+		await chat.send('two');
+
+		expect(
+			chat.blocks.filter((block) => block.type === 'assistant').map((block) => block.text)
+		).toEqual(['First answer', 'Second answer']);
+	});
+});
+
+describe('chatController session refresh on ready', () => {
+	it('refreshes sessions when refreshState first observes ready', async () => {
+		let stateCalls = 0;
+		let sessionCalls = 0;
+		const fetchMock = vi.fn(async (url: string) => {
+			if (url === '/api/chat/state') {
+				stateCalls++;
+				return jsonResponse(stateCalls === 1 ? { state: 'starting' } : { state: 'ready' });
+			}
+			if (url === '/api/chat/sessions') {
+				sessionCalls++;
+				if (sessionCalls === 1) {
+					return new Response(JSON.stringify({ error: 'starting' }), {
+						status: 503,
+						headers: { 'content-type': 'application/json' }
+					});
+				}
+				return jsonResponse([{ id: 's1', title: 'Saved' }]);
+			}
+			throw new Error(`unexpected request ${url}`);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const chat = createChatController();
+		try {
+			await chat.start();
+			expect(chat.sessions).toEqual([]);
+
+			await chat.refreshState();
+
+			expect(chat.state?.state).toBe('ready');
+			expect(chat.sessions.map((session) => session.id)).toEqual(['s1']);
+		} finally {
+			chat.dispose();
+		}
+	});
+});
+
 describe('chatController commentary reconciliation', () => {
 	it('turns already-streamed commentary into one commentary block', async () => {
 		const fetchMock = vi.fn(async (url: string) => {

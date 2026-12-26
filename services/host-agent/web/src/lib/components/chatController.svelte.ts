@@ -77,6 +77,7 @@ class ChatState implements ChatController {
 	private blockSeq = 0;
 	private stateTimer: ReturnType<typeof setTimeout> | null = null;
 	private liveRequest: AbortController | null = null;
+	private sessionsReady = false;
 
 	get blocks(): ChatBlock[] {
 		return this.blocksState;
@@ -135,7 +136,8 @@ class ChatState implements ChatController {
 	}
 
 	async start() {
-		await Promise.all([this.refreshState(), this.refreshSessions()]);
+		await this.refreshState();
+		if (!this.sessionsReady) await this.refreshSessions();
 		await this.maybeRestoreSession();
 	}
 
@@ -157,7 +159,11 @@ class ChatState implements ChatController {
 			if (next.state === 'starting') {
 				this.stateTimer = setTimeout(() => void this.refreshState(), 2000);
 			}
-			if (next.state === 'ready') await this.maybeRestoreSession();
+			if (next.state === 'ready') {
+				if (!this.sessionsReady) await this.refreshSessions();
+				this.sessionsReady = true;
+				await this.maybeRestoreSession();
+			} else this.sessionsReady = false;
 		} catch (e) {
 			this.stateErrorValue = errorMessage(e);
 			this.stateValue = { state: 'error', error: this.stateErrorValue };

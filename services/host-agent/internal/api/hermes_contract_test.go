@@ -27,7 +27,8 @@ type hermesContractFixture struct {
 		Method string `json:"method"`
 		Path   string `json:"path"`
 	} `json:"endpoints"`
-	SessionStreamEvents []string `json:"session_stream_events"`
+	SessionStreamEvents []string       `json:"session_stream_events"`
+	ApprovalRequest     map[string]any `json:"approval_request_event"`
 }
 
 func readHermesContractFixture(t *testing.T) hermesContractFixture {
@@ -62,6 +63,14 @@ func TestHermesContractMatchesPinnedFixture(t *testing.T) {
 	fixture := readHermesContractFixture(t)
 	assert.Subset(t, fixture.Features, hermesRequiredCapabilities)
 	assert.Subset(t, fixture.SessionStreamEvents, hermesRequiredEvents)
+	for _, key := range []string{
+		"event", "run_id", "command", "description", "request_id",
+		"pattern_key", "pattern_keys", "choices",
+	} {
+		assert.Contains(t, fixture.ApprovalRequest, key, "pinned approval event is missing %s", key)
+	}
+	assert.NotContains(t, fixture.ApprovalRequest, "tool")
+	assert.NotContains(t, fixture.ApprovalRequest, "arguments")
 
 	endpoints := map[string]bool{}
 	for _, ep := range fixture.Endpoints {

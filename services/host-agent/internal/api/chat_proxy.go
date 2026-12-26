@@ -25,16 +25,21 @@ type chatProxy struct {
 	// client is the HTTP client used for Hermes calls. Tests can replace it.
 	client *http.Client
 
-	mu         sync.Mutex
-	caps       *hermesCapabilities
-	capsErr    string
-	activeRuns map[string]*activeChatRun
+	mu              sync.Mutex
+	caps            *hermesCapabilities
+	capsFingerprint string
+	capsErr         string
+	activeRuns      map[string]*activeChatRun
+	idempotent      map[string]*activeChatRun
+	runTools        map[string]hermesToolIdentity
 }
 
 type activeChatRun struct {
-	runID string
-	key   string
-	token string
+	runID     string
+	key       string
+	token     string
+	sessionID string
+	expires   time.Time
 
 	mu      sync.Mutex
 	frames  []string
@@ -63,6 +68,8 @@ func (m *chatModule) proxy() *chatProxy {
 			mod:        m,
 			client:     &http.Client{},
 			activeRuns: map[string]*activeChatRun{},
+			idempotent: map[string]*activeChatRun{},
+			runTools:   map[string]hermesToolIdentity{},
 		}
 	})
 	return m.proxyState
@@ -281,34 +288,31 @@ func hermesErrorText(raw []byte, status int) string {
 	return "Hermes request failed"
 }
 
-// capabilities fetches and caches /v1/capabilities. A missing required flag is
-// remembered as an error naming the Hermes version.
+func capabilitiesFingerprint(binding agentAPIBinding) string {
+	return binding.Version + "\x00" + binding.APIKey + "\x00" + binding.Endpoint + "\x00" + binding.GatewayURL
+}
+
+// capabilities fetches /v1/capabilities and caches only a successful response. A
+// failed request is retried on the next state check, and a cached response is
+// dropped when the Hermes version or binding changes.
 func (p *chatProxy) capabilities(ctx context.Context, binding agentAPIBinding) error {
+	fingerprint := capabilitiesFingerprint(binding)
 	p.mu.Lock()
-	if p.caps != nil {
-		if err := p.missingCapabilityError(p.caps); err != nil {
-			p.mu.Unlock()
-			return err
-		}
+	if p.caps != nil && p.capsFingerprint == fingerprint {
+		caps := p.caps
 		p.mu.Unlock()
-		return nil
+		return p.finishCapabilities(caps)
 	}
-	if p.capsErr != "" {
-		err := errors.New(p.capsErr)
-		p.mu.Unlock()
-		return err
+	if p.caps != nil && p.capsFingerprint != fingerprint {
+		p.caps = nil
+		p.capsFingerprint = ""
 	}
+	p.capsErr = ""
 	p.mu.Unlock()
 
-	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	var caps hermesCapabilities
-	status, err := p.doJSON(callCtx, binding, http.MethodGet, "/v1/capabilities", nil, &caps)
+	caps, status, err := p.fetchCapabilities(ctx, binding)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
-			return err
-		}
-		if status == 0 {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || status == 0 {
 			return err
 		}
 		text := fmt.Sprintf("Hermes %s capabilities failed: %v", binding.Version, err)
@@ -317,17 +321,34 @@ func (p *chatProxy) capabilities(ctx context.Context, binding agentAPIBinding) e
 		p.mu.Unlock()
 		return errors.New(text)
 	}
-	if err := p.missingCapabilityError(&caps); err != nil {
-		p.mu.Lock()
-		p.capsErr = err.Error()
-		p.mu.Unlock()
-		return err
-	}
 	p.mu.Lock()
-	p.caps = &caps
-	p.capsErr = ""
+	p.caps = caps
+	p.capsFingerprint = fingerprint
 	p.mu.Unlock()
-	return nil
+	return p.finishCapabilities(caps)
+}
+
+func (p *chatProxy) fetchCapabilities(ctx context.Context, binding agentAPIBinding) (*hermesCapabilities, int, error) {
+	callCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	var caps hermesCapabilities
+	status, err := p.doJSON(callCtx, binding, http.MethodGet, "/v1/capabilities", nil, &caps)
+	if err != nil {
+		return nil, status, err
+	}
+	return &caps, status, nil
+}
+
+func (p *chatProxy) finishCapabilities(caps *hermesCapabilities) error {
+	err := p.missingCapabilityError(caps)
+	p.mu.Lock()
+	if err != nil {
+		p.capsErr = err.Error()
+	} else {
+		p.capsErr = ""
+	}
+	p.mu.Unlock()
+	return err
 }
 
 func (p *chatProxy) missingCapabilityError(caps *hermesCapabilities) error {
@@ -399,4 +420,77 @@ func (m *chatModule) ChatStateHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		respondJSON(w, http.StatusOK, m.proxy().state(r.Context()))
 	}
+}
+
+func (p *chatProxy) pruneIdempotencyLocked(now time.Time) {
+	if p.idempotent == nil {
+		p.idempotent = map[string]*activeChatRun{}
+		return
+	}
+	for key, run := range p.idempotent {
+		if !run.expires.IsZero() && now.After(run.expires) {
+			delete(p.idempotent, key)
+		}
+	}
+}
+
+func (p *chatProxy) reserveTurn(sessionID, key string) (*activeChatRun, bool, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.activeRuns == nil {
+		p.activeRuns = map[string]*activeChatRun{}
+	}
+	p.pruneIdempotencyLocked(time.Now())
+	if key != "" {
+		if existing, ok := p.idempotent[key]; ok {
+			return existing, true, true
+		}
+	}
+	if sessionID != "" {
+		if current, ok := p.activeRuns[sessionID]; ok {
+			if key != "" && current.key == key {
+				return current, true, true
+			}
+			return nil, false, false
+		}
+	}
+	activeKey := key
+	if activeKey == "" {
+		activeKey = mintIdempotencyKey()
+	}
+	run := &activeChatRun{key: activeKey, token: mintTurnToken(), sessionID: sessionID, changed: make(chan struct{})}
+	if key != "" {
+		p.idempotent[key] = run
+	}
+	if sessionID != "" {
+		p.activeRuns[sessionID] = run
+	}
+	return run, false, true
+}
+
+func (p *chatProxy) bindTurnSession(run *activeChatRun, sessionID string) bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if current, exists := p.activeRuns[sessionID]; exists && current != run {
+		if p.idempotent[run.key] == run {
+			delete(p.idempotent, run.key)
+		}
+		run.finish()
+		return false
+	}
+	run.sessionID = sessionID
+	p.activeRuns[sessionID] = run
+	return true
+}
+
+func (p *chatProxy) cancelTurnReservation(run *activeChatRun) {
+	p.mu.Lock()
+	if p.idempotent[run.key] == run {
+		delete(p.idempotent, run.key)
+	}
+	if run.sessionID != "" && p.activeRuns[run.sessionID] == run {
+		delete(p.activeRuns, run.sessionID)
+	}
+	p.mu.Unlock()
+	run.finish()
 }

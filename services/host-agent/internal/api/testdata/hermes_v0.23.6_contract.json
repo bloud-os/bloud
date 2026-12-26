@@ -220,5 +220,27 @@
     "run.completed",
     "error",
     "done"
-  ]
+  ],
+  "approval_request_event": {
+    "event": "approval.request",
+    "run_id": "run_example",
+    "timestamp": 1798256547.5,
+    "command": "rm -rf /tmp/bloud-hermes-approval-test",
+    "pattern_key": "recursive_delete",
+    "pattern_keys": [
+      "recursive_delete"
+    ],
+    "description": "delete in root path",
+    "allow_permanent": true,
+    "allow_session": true,
+    "request_id": "req_example",
+    "timeout_s": 300,
+    "message_id": "msg_example",
+    "choices": [
+      "once",
+      "session",
+      "always",
+      "deny"
+    ]
+  }
 }

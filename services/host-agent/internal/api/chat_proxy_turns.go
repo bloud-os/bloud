@@ -12,9 +12,12 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 )
+
+const chatIdempotencyRetention = 24 * time.Hour
 
 func mintTurnToken() string {
 	b := make([]byte, 12)
@@ -30,32 +33,6 @@ func mintIdempotencyKey() string {
 		return mintTurnToken()
 	}
 	return hex.EncodeToString(b)
-}
-
-// reserveTurn enforces one active turn per session. A retry with the same
-// Idempotency-Key attaches to the active stream instead of starting a new run.
-func (p *chatProxy) reserveTurn(sessionID, key string) (string, *activeChatRun, bool) {
-	if sessionID == "" {
-		return mintTurnToken(), nil, true
-	}
-	activeKey := key
-	if activeKey == "" {
-		activeKey = mintIdempotencyKey()
-	}
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.activeRuns == nil {
-		p.activeRuns = map[string]*activeChatRun{}
-	}
-	if current, ok := p.activeRuns[sessionID]; ok {
-		if key != "" && current.key == key {
-			return "", current, true
-		}
-		return "", nil, false
-	}
-	token := mintTurnToken()
-	p.activeRuns[sessionID] = &activeChatRun{key: activeKey, token: token, changed: make(chan struct{})}
-	return token, nil, true
 }
 
 func (p *chatProxy) setActiveRun(sessionID, token, runID string) {
@@ -78,11 +55,24 @@ func (p *chatProxy) releaseTurn(sessionID, token string) {
 	if current, ok := p.activeRuns[sessionID]; ok && current.token == token {
 		run = current
 		delete(p.activeRuns, sessionID)
+		if run.key != "" && p.idempotent[run.key] == run {
+			if run.hasFrames() {
+				run.expires = time.Now().Add(chatIdempotencyRetention)
+			} else {
+				delete(p.idempotent, run.key)
+			}
+		}
 	}
 	p.mu.Unlock()
 	if run != nil {
 		run.finish()
 	}
+}
+
+func (r *activeChatRun) hasFrames() bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.frames) > 0
 }
 
 func (r *activeChatRun) publish(frame string) {
@@ -352,24 +342,29 @@ func (p *chatProxy) beginTurn(
 	binding agentAPIBinding,
 	sessionID, message string,
 ) (string, string, string, *activeChatRun, bool) {
-	if sessionID == "" {
-		created, err := p.createHermesSession(r.Context(), binding, titleFromMessage(message))
-		if err != nil {
-			respondError(w, hermesStatusFor(err), chatErrorMessage(err))
-			return "", "", "", nil, false
-		}
-		sessionID = created.ID
-	}
 	key := strings.TrimSpace(r.Header.Get("Idempotency-Key"))
-	if key == "" {
-		key = mintIdempotencyKey()
-	}
-	token, attached, reserved := p.reserveTurn(sessionID, key)
+	run, attached, reserved := p.reserveTurn(sessionID, key)
 	if !reserved {
 		respondError(w, http.StatusConflict, "this session already has an active run")
 		return "", "", "", nil, false
 	}
-	return sessionID, key, token, attached, true
+	if attached {
+		return sessionID, key, "", run, true
+	}
+	if sessionID == "" {
+		created, err := p.createHermesSession(r.Context(), binding, titleFromMessage(message))
+		if err != nil {
+			p.cancelTurnReservation(run)
+			respondError(w, hermesStatusFor(err), chatErrorMessage(err))
+			return "", "", "", nil, false
+		}
+		sessionID = created.ID
+		if !p.bindTurnSession(run, sessionID) {
+			respondError(w, http.StatusConflict, "this session already has an active run")
+			return "", "", "", nil, false
+		}
+	}
+	return sessionID, key, run.token, nil, true
 }
 
 func (p *chatProxy) serveAttachedTurn(w http.ResponseWriter, r *http.Request, run *activeChatRun) {
