@@ -221,7 +221,7 @@ func lastAssistantMessage(messages []*store.ChatMessage) *store.ChatMessage {
 // the model answers. The caller has set the SSE headers and written the session
 // event; both the chat route and the regenerate route reach this.
 func (m *chatModule) streamTurn(w http.ResponseWriter, r *http.Request, sess *store.ChatSession, history []*store.ChatMessage) {
-	ep, sel, ok := m.ai.Resolve(endpoints.ContractInference)
+	ep, sel, ok := m.ai.ResolveInference()
 	if !ok {
 		writeSSEEvent(w, chatErrorEvent{Message: "no AI provider is configured for inference; add an endpoint and point the inference capability at it under Settings, then AI", Type: "error"})
 		return

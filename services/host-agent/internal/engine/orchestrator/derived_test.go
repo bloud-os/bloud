@@ -64,6 +64,15 @@ func derivedHarness(t *testing.T) *convergeHarness {
 	h.orch.dataDir = t.TempDir()
 	h.catalogCache.AddApp(&catalog.App{CatalogID: "hermes", DisplayName: "Hermes", Version: "1", AgentRuntime: true})
 	h.catalogCache.AddApp(&catalog.App{
+		CatalogID: "hermes-webui", DisplayName: "Hermes Web UI", Version: "1",
+		Integrations: map[string]catalog.Integration{
+			"agentApi": {
+				Required:   true,
+				Compatible: []catalog.CompatibleApp{{App: "hermes", Default: true}},
+			},
+		},
+	})
+	h.catalogCache.AddApp(&catalog.App{
 		CatalogID: "immich-mcp", DisplayName: "Immich MCP", Version: "1",
 		AgentToolsFor: []string{"immich"},
 	})
@@ -172,4 +181,37 @@ func TestConvergeDerived_ClearingInferenceUninstallsWithKeepData(t *testing.T) {
 	}
 	_, err := os.Stat(dataDir)
 	assert.NoError(t, err, "keep-data removal leaves the app data directory on disk")
+}
+
+func TestConvergeDerived_KeepsRuntimeRequiredByAnInstalledApp(t *testing.T) {
+	h := derivedHarness(t)
+	// An installed Hermes Web UI requires Hermes' agentApi, so the derived pass
+	// must not remove Hermes while inference is unset or after it is cleared.
+	h.appStore.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running"})
+	h.appStore.AddApp(&store.InstalledApp{CatalogID: "hermes-webui", DisplayName: "Hermes Web UI", Status: "running"})
+
+	h.orch.converge(context.Background(), []Intent{NewReconcileIntent()})
+	assert.Empty(t, h.orch.queue.Drain(), "an installed dependent keeps Hermes installed")
+	row, err := h.appStore.GetByCatalogID("hermes")
+	require.NoError(t, err)
+	require.NotNil(t, row)
+	assert.NotEqual(t, store.AppStatusUninstalling, row.Status)
+
+	configureInference(t, h.orch, "gpt-4o")
+	h.orch.converge(context.Background(), []Intent{NewReconcileIntent()})
+	assert.Empty(t, h.orch.queue.Drain())
+	require.NoError(t, h.orch.ai.Remove("ep"))
+	h.orch.converge(context.Background(), []Intent{NewReconcileIntent()})
+	assert.Empty(t, h.orch.queue.Drain(),
+		"clearing inference must not remove Hermes while its dependent is installed")
+
+	// Removing the dependent releases Hermes on the next pass.
+	require.NoError(t, h.appStore.Uninstall("hermes-webui"))
+	h.orch.converge(context.Background(), []Intent{NewReconcileIntent()})
+	queued := h.orch.queue.Drain()
+	require.Len(t, queued, 1)
+	uninstall, ok := queued[0].(UninstallAppIntent)
+	require.True(t, ok)
+	assert.Equal(t, "hermes", uninstall.AppName)
+	assert.False(t, uninstall.ClearData)
 }

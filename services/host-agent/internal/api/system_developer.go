@@ -99,7 +99,14 @@ func (m *systemModule) servedEndpointIDs() map[string][]string {
 		return out
 	}
 	for _, capability := range endpoints.Capabilities {
-		if e, _, ok := m.ai.Resolve(capability); ok {
+		var e endpoints.Endpoint
+		var ok bool
+		if capability == endpoints.ContractInference {
+			e, _, ok = m.ai.ResolveInference()
+		} else {
+			e, _, ok = m.ai.Resolve(capability)
+		}
+		if ok {
 			out[e.ID] = append(out[e.ID], capability)
 		}
 	}

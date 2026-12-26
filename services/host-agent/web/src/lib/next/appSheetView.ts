@@ -57,6 +57,19 @@ export function integrationGroups(
 	return { usedBy, worksWith, empty: usedBy.length === 0 && worksWith.length === 0 };
 }
 
+/**
+ * The catalog entry the sheet shows: the catalog list when it has the app,
+ * otherwise metadata fetched for an installed app that the list hides.
+ */
+export function sheetApp(
+	appId: string | null,
+	byId: Record<string, CatalogAppWithRelations | undefined>,
+	fetched?: CatalogAppWithRelations | null
+): CatalogAppWithRelations | undefined {
+	if (!appId) return undefined;
+	return byId[appId] ?? (fetched?.catalogId === appId ? fetched : undefined);
+}
+
 export type SetupIcon = 'globe' | 'key' | 'database' | 'folder' | 'plug';
 
 export interface SetupItem {

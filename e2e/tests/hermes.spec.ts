@@ -108,6 +108,24 @@ describeApp('hermes', (app) => {
     }
   });
 
+  test('opens the next-look sheet for the derived app without direct actions', async () => {
+    test.setTimeout(120_000);
+    await app.page.goto('/?ui=next');
+    const tile = app.page
+      .locator('.launcher .app-tile')
+      .filter({ has: app.page.locator('.tname', { hasText: /^\s*Hermes\s*$/ }) })
+      .first();
+    await tile.waitFor({ state: 'visible', timeout: 30_000 });
+    await tile.click({ button: 'right' });
+    const sheet = app.page.locator('.sheet.open');
+    await sheet.waitFor({ state: 'visible', timeout: 30_000 });
+    await expect(sheet.locator('#next-app-sheet-title')).toHaveText(/^\s*Hermes\s*$/);
+    await expect(sheet.getByText('App not available')).toHaveCount(0);
+    await expect(sheet.getByText('What Bloud sets up')).toBeVisible();
+    await expect(sheet.getByRole('button', { name: 'Remove app' })).toHaveCount(0);
+    await expect(sheet.getByRole('button', { name: 'Try again' })).toHaveCount(0);
+  });
+
   test('an unverifiable session reaches the app\'s own answer, not the waiting page', async () => {
     // The app is up here: the gateway is running, the dashboard process is
     // healthy, and Traefik can reach it. This is not a container coming back.

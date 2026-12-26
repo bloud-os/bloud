@@ -139,7 +139,7 @@ func aiPoolWith(t *testing.T, specs ...endpoints.Endpoint) (*fakeExternalRegistr
 func aiPoolServingChat(t *testing.T, id, name, baseURL string) (*fakeExternalRegistry, *endpoints.Reader) {
 	t.Helper()
 	reg, reader := aiPoolWith(t, endpoints.Endpoint{ID: id, Name: name, BaseURL: baseURL})
-	require.NoError(t, reader.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: id}))
+	require.NoError(t, reader.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: id, Model: "model"}))
 	return reg, reader
 }
 
@@ -588,7 +588,7 @@ func TestSystemHTTP_DeveloperGraph_OnlyTheChatEndpointIsRenamed(t *testing.T) {
 		endpoints.Endpoint{ID: "u1", Name: "Main", BaseURL: "https://a.example.com/v1"},
 		endpoints.Endpoint{ID: "u2", Name: "Embedder", BaseURL: "https://b.example.com/v1"},
 	)
-	require.NoError(t, ai.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: "u1"}))
+	require.NoError(t, ai.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: "u1", Model: "model"}))
 	require.NoError(t, ai.SetSelection(endpoints.ContractEmbeddings, endpoints.Selection{EndpointID: "u2"}))
 	mod := newSystemModule(t, systemModuleOpts{externalApps: registry, ai: ai})
 	installInferenceConsumer(mod)
@@ -635,6 +635,29 @@ func TestSystemHTTP_DeveloperGraph_AINodeHiddenWhenUnconfigured(t *testing.T) {
 	_, ok := graphNodeByID(resp.Nodes, externalNodeID("u1"))
 	assert.False(t, ok)
 	assert.False(t, graphEdgePresent(resp.Edges, "hermes", externalNodeID("u1")))
+}
+
+// A selection with no model source does not satisfy inference, so the graph
+// must not draw the endpoint as a provider until a model source exists.
+func TestSystemHTTP_DeveloperGraph_AINodeHiddenWhenInferenceHasNoModelSource(t *testing.T) {
+	registry, ai := aiPoolWith(t, endpoints.Endpoint{
+		ID: "u1", Name: "Main", BaseURL: "https://api.example.com/v1",
+	})
+	require.NoError(t, ai.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: "u1"}))
+	mod := newSystemModule(t, systemModuleOpts{externalApps: registry, ai: ai})
+	installInferenceConsumer(mod)
+
+	resp := fetchDeveloperGraph(t, mod)
+	_, ok := graphNodeByID(resp.Nodes, externalNodeID("u1"))
+	assert.False(t, ok)
+	assert.False(t, graphEdgePresent(resp.Edges, "hermes", externalNodeID("u1")))
+
+	require.NoError(t, ai.SetSelection(endpoints.ContractInference,
+		endpoints.Selection{EndpointID: "u1", Model: "model"}))
+	resp = fetchDeveloperGraph(t, mod)
+	_, ok = graphNodeByID(resp.Nodes, externalNodeID("u1"))
+	assert.True(t, ok)
+	assert.True(t, graphEdgePresent(resp.Edges, "hermes", externalNodeID("u1")))
 }
 
 // An endpoint in the pool that no capability points at is not wiring. The graph
@@ -700,7 +723,7 @@ func TestSystemHTTP_DeveloperGraph_AINodeRoundTripsThroughRealStore(t *testing.T
 	require.False(t, ok, "a fresh instance has no AI configured")
 
 	require.NoError(t, ai.Save(endpoints.Endpoint{ID: "u1", Name: "Main", BaseURL: "https://api.example.com/v1"}))
-	require.NoError(t, ai.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: "u1"}))
+	require.NoError(t, ai.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: "u1", Model: "model"}))
 
 	resp := fetchDeveloperGraph(t, mod)
 	aiNode, ok := graphNodeByID(resp.Nodes, externalNodeID("u1"))

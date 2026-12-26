@@ -10,6 +10,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -46,15 +47,24 @@ func fetchDerivedInstalled(t *testing.T) map[string]derivedApp {
 func waitForInstallPresence(t *testing.T, catalogID string, want bool, timeout time.Duration) derivedApp {
 	t.Helper()
 	deadline := time.Now().Add(timeout)
+	last := "not installed"
 	for time.Now().Before(deadline) {
 		installed := fetchDerivedInstalled(t)
 		app, ok := installed[catalogID]
-		if ok == want {
-			return app
+		if !ok {
+			last = "not installed"
+			if !want {
+				return app
+			}
+		} else {
+			last = app.Status
+			if want && app.Status == "running" {
+				return app
+			}
 		}
 		time.Sleep(3 * time.Second)
 	}
-	t.Fatalf("%s installed=%v did not become %v within %s", catalogID, !want, want, timeout)
+	t.Fatalf("%s did not become %v within %s (last state %q)", catalogID, want, timeout, last)
 	return derivedApp{}
 }
 
@@ -190,7 +200,10 @@ func TestDerivedInstallFromInference(t *testing.T) {
 	expectDerivedRefusal(t, "uninstall", "hermes")
 
 	// A sentinel in the wrapper's own data tree proves keep-data removal later.
-	marker := appDataDir(wrapper) + "/keep-data-marker"
+	marker := filepath.Join(appDataDir(wrapper), "keep-data-marker")
+	if err := os.MkdirAll(filepath.Dir(marker), 0o755); err != nil {
+		t.Fatalf("create wrapper data directory: %v", err)
+	}
 	if err := os.WriteFile(marker, []byte("keep"), 0o644); err != nil {
 		t.Fatalf("write keep-data marker: %v", err)
 	}

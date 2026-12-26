@@ -15,10 +15,13 @@
 		integrationGroups,
 		isMcpHelper,
 		setupItems,
+		sheetApp,
 		sheetLifecycle,
 		type IntegrationChip,
 		type SetupIcon
 	} from './appSheetView';
+	import { fetchAppMetadata } from '$lib/clients/catalog';
+	import type { CatalogAppWithRelations } from '$lib/types';
 	import {
 		allApps,
 		appStatuses,
@@ -40,10 +43,27 @@
 	const appActions = useAppActions();
 
 	const appId = $derived(appSheet.current);
-	const app = $derived(appId ? catalogData.current.byId[appId] : undefined);
+	let fetchedMeta = $state<CatalogAppWithRelations | null>(null);
+	let metaLoading = $state(false);
+	const app = $derived(sheetApp(appId, catalogData.current.byId, fetchedMeta));
 	const installed = $derived(
 		appId ? installedApps.current.find((entry) => entry.catalog_id === appId) : undefined
 	);
+
+	$effect(() => {
+		const id = appId;
+		const hidden = !!id && !catalogData.current.byId[id] &&
+			installedApps.current.some((entry) => entry.catalog_id === id);
+		fetchedMeta = null;
+		metaLoading = hidden;
+		if (!hidden || !id) return;
+		let cancelled = false;
+		fetchAppMetadata(id)
+			.then((meta) => { if (!cancelled) fetchedMeta = meta; })
+			.catch(() => { if (!cancelled) fetchedMeta = null; })
+			.finally(() => { if (!cancelled) metaLoading = false; });
+		return () => { cancelled = true; };
+	});
 	const lifecycle = $derived(sheetLifecycle(installed?.status));
 	const displayName = $derived(
 		app?.displayName || installed?.display_name || (appId ? formatAppName(appId) : '')
@@ -338,10 +358,12 @@
 		<div class="app-sheet-body" bind:this={bodyEl}>
 			<div class="hero">
 				<h2 id="next-app-sheet-title" tabindex="-1" data-autofocus bind:this={headingEl}>
-					{catalog.loading ? 'Loading app' : 'App not available'}
+					{catalog.loading || metaLoading ? 'Loading app' : 'App not available'}
 				</h2>
 				<p class="desc">
-					{catalog.loading ? 'Bloud is loading the catalog.' : 'This app is not in the catalog.'}
+					{catalog.loading || metaLoading
+						? 'Bloud is loading the catalog.'
+						: 'This app is not in the catalog.'}
 				</p>
 			</div>
 		</div>

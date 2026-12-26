@@ -168,6 +168,13 @@ describe('derived app presentation', () => {
 		);
 	});
 
+	it('loads metadata for an installed derived app that the catalog hides', () => {
+		expect(sheet).toContain("import { fetchAppMetadata } from '$lib/clients/catalog'");
+		expect(sheet).toContain('sheetApp(appId, catalogData.current.byId, fetchedMeta)');
+		expect(sheet).toMatch(/installedApps\.current\.some\(\(entry\) => entry\.catalog_id === id\)/);
+		expect(sheet).toContain('fetchAppMetadata(id)');
+	});
+
 	it('replaces the retry action for a derived app with the automatic message', () => {
 		expect(installModal).toMatch(
 			/\{#if app\.derived\}\s*<p class="derived-note">Bloud tries again automatically\.<\/p>\s*\{:else\}/,

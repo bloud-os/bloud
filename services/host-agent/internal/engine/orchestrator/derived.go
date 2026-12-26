@@ -81,15 +81,55 @@ func (o *Orchestrator) requestMissingDerived(desiredList []string, byID map[stri
 	}
 }
 
+// requiredByInstalledApp reports whether another installed app requires this
+// provider and has no other installed provider for that integration.
+func requiredByInstalledApp(candidate string, apps []*catalog.App, byID map[string]*store.InstalledApp) bool {
+	for _, app := range apps {
+		if app == nil || app.CatalogID == candidate {
+			continue
+		}
+		row := byID[app.CatalogID]
+		if row == nil || row.Status == store.AppStatusUninstalling {
+			continue
+		}
+		for _, integration := range app.Integrations {
+			if !integration.Required {
+				continue
+			}
+			provides, alternative := false, false
+			for _, provider := range catalog.DeclaredProviders(integration) {
+				if provider.App == "" {
+					continue
+				}
+				if provider.App == candidate {
+					provides = true
+					continue
+				}
+				if byID[provider.App] != nil {
+					alternative = true
+				}
+			}
+			if provides && !alternative {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // requestUndesiredRemovals submits keep-data uninstalls for derived apps the
 // condition no longer wants.
-func (o *Orchestrator) requestUndesiredRemovals(managedIDs []string, desired map[string]bool, byID map[string]*store.InstalledApp) {
+func (o *Orchestrator) requestUndesiredRemovals(managedIDs []string, desired map[string]bool, byID map[string]*store.InstalledApp, catalogApps []*catalog.App) {
 	for _, id := range managedIDs {
 		if desired[id] {
 			continue
 		}
 		row := byID[id]
 		if row == nil || !row.Derived || row.Status == store.AppStatusUninstalling {
+			continue
+		}
+		if requiredByInstalledApp(id, catalogApps, byID) {
+			o.logger.Info("derived apps: keeping app required by an installed app", "app", id)
 			continue
 		}
 		o.logger.Info("derived apps: requesting keep-data uninstall", "app", id)
@@ -126,5 +166,5 @@ func (o *Orchestrator) reconcileDerivedApps(appMap map[string]*store.InstalledAp
 		desired[id] = true
 	}
 	o.requestMissingDerived(desiredList, byID)
-	o.requestUndesiredRemovals(managedIDs, desired, byID)
+	o.requestUndesiredRemovals(managedIDs, desired, byID, catalogApps)
 }
