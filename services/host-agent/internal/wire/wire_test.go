@@ -91,6 +91,7 @@ func baseInput(t *testing.T) Input {
 			Containers:   &recordingRuntime{},
 			TemplateVars: configurator.NewTemplateVars(map[string]string{"postgresPassword": "pw"}),
 			TraefikPort:  80,
+			AgentPort:    3000,
 			// An empty state, not nil: the clock is always wired in the product
 			// path, and the completeness guard must keep failing a build that
 			// forgot it.
@@ -225,6 +226,7 @@ func TestBuildPassesSubsystemConfigThrough(t *testing.T) {
 	in.Tuning.Events = eventbus.New()
 	in.Tuning.ImageGCGrace = 12 * time.Hour
 	in.Runtime.TraefikPort = 8443
+	in.Runtime.AgentPort = 3100
 	in.SSO.SSOBaseURL = "https://bloud.example.com:8443"
 	in.SSO.SSOHostSecret = "specific-host-secret"
 	in.Hosts.OnHostsChanged = nil
@@ -235,6 +237,7 @@ func TestBuildPassesSubsystemConfigThrough(t *testing.T) {
 	assert.Same(t, in.Tuning.Events, out.Config.Tuning.Events)
 	assert.Equal(t, 12*time.Hour, out.Config.Tuning.ImageGCGrace)
 	assert.Equal(t, 8443, out.Config.Runtime.TraefikPort)
+	assert.Equal(t, 3100, out.Config.Runtime.AgentPort)
 	assert.Same(t, in.Runtime.Timezone, out.Config.Runtime.Timezone)
 	assert.Equal(t, in.Runtime.TemplateVars, out.Config.Runtime.TemplateVars)
 	assert.Equal(t, in.Stores.AppStore, out.Config.Stores.AppStore)

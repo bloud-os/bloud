@@ -57,6 +57,7 @@ func (c *Configurator) applyManagedSections(doc map[string]any, state *configura
 
 	applyMCPServers(doc, state)
 	pruneRetiredMCPServers(doc, state)
+	applyApprovalRules(doc, len(mcpServerNames(state)) > 0)
 	// After applyMCPServers: the pin is written only when a namespace survives
 	// this pass, so the two managed sections cannot disagree about what the
 	// agent actually has.

@@ -387,9 +387,17 @@ func (o *Orchestrator) isSystemApp(appCatalogID string) bool {
 	return catalog.IsSystemApp(app)
 }
 
+const (
+	// defaultAgentPort is BLOUD_PORT's default when AgentPort is unset.
+	defaultAgentPort = 3000
+	// hostGatewayHost is the host-gateway name a bridge consumer resolves.
+	hostGatewayHost = "host.docker.internal"
+)
+
 // applyRoutedProviderExtraHosts pins the hostname of every provider this app
 // reaches through a routed extra port, so the container can dial the same
-// origin a browser dials.
+// origin a browser dials. A zero-container provider pins the host-gateway name
+// its BaseURL uses.
 //
 // The need is the mirror image of the issuer pin and the reason is the same
 // one. A provider served on an extra port is reached through the instance's
@@ -408,30 +416,41 @@ func (o *Orchestrator) applyRoutedProviderExtraHosts(spec *containerruntime.Spec
 	if o.hosts == nil || o.catalog == nil {
 		return
 	}
-	if o.hosts.Get().PublicScheme() == hostset.SchemeHTTPS {
-		return
-	}
 	consumer, err := o.catalog.Get(appCatalogID)
 	if err != nil || consumer == nil {
 		return
 	}
 	for contractName, integration := range consumer.Integrations {
 		for _, declared := range catalog.DeclaredProviders(integration) {
-			if declared.Source != "" {
-				continue
-			}
-			if !o.offersOnExtraPort(declared.App, contractName) {
-				continue
-			}
-			host, err := url.Parse(o.appPublicURL(declared.App))
-			if err != nil || host.Hostname() == "" {
-				continue
-			}
-			pin := host.Hostname() + ":host-gateway"
-			if !hasExtraHost(spec.ExtraHosts, pin) {
-				spec.ExtraHosts = append(spec.ExtraHosts, pin)
+			if declared.Source == "" {
+				o.pinProviderExtraHost(spec, declared.App, contractName)
 			}
 		}
+	}
+}
+
+func (o *Orchestrator) pinProviderExtraHost(spec *containerruntime.Spec, providerID, contractName string) {
+	provider, err := o.catalog.Get(providerID)
+	if err != nil || provider == nil {
+		return
+	}
+	if len(provider.Containers) == 0 {
+		addExtraHost(spec, hostGatewayHost+":host-gateway")
+		return
+	}
+	if o.hosts.Get().PublicScheme() == hostset.SchemeHTTPS || !o.offersOnExtraPort(providerID, contractName) {
+		return
+	}
+	host, err := url.Parse(o.appPublicURL(providerID))
+	if err != nil || host.Hostname() == "" {
+		return
+	}
+	addExtraHost(spec, host.Hostname()+":host-gateway")
+}
+
+func addExtraHost(spec *containerruntime.Spec, pin string) {
+	if !hasExtraHost(spec.ExtraHosts, pin) {
+		spec.ExtraHosts = append(spec.ExtraHosts, pin)
 	}
 }
 

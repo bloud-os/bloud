@@ -272,6 +272,7 @@ flowchart TD
     app_hermes -->|mcp| app_affine_mcp
     app_hermes -->|mcp| app_arr_mcp
     app_hermes -->|native-oidc| app_authentik
+    app_hermes -->|mcp| app_bloud_mcp
     app_hermes -->|mcp| app_dav_mcp
     app_hermes -->|mcp| app_ha_mcp
     app_hermes -->|memory| app_hindsight

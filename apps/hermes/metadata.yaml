@@ -79,6 +79,10 @@ integrations:
     requires:
       - httpToken
     compatible:
+      # The instance itself. bloud-mcp serves from host-agent's listener and
+      # declares no container or port, so the resolver addresses it on BLOUD_PORT.
+      # Its change and destructive tools ask through approvals.tools.
+      - app: bloud-mcp
       # The wrapper is the only AFFiNE MCP provider. AFFiNE's own server is not
       # exposed: it is read-only and workspace-scoped, and `apps/affine-mcp`
       # offers a far wider read-write surface over the same workspace. Listing

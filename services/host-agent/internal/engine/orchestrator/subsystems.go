@@ -71,6 +71,9 @@ type RuntimeConfig struct {
 	// TraefikPort is the port the public entrypoint listens on. LAN IP base
 	// URLs are built on it. See HostSet.AllBaseURLs.
 	TraefikPort int
+	// AgentPort is the host-agent listener port (BLOUD_PORT). A zero-container
+	// provider is addressed on it.
+	AgentPort int
 	// Timezone is the live instance clock, read when a container spec is built
 	// so every managed container gets TZ. Nil means no zone is stated.
 	// It lives here rather than beside the live host set because the runtime

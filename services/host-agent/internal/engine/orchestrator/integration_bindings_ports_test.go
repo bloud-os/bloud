@@ -170,4 +170,27 @@ func TestApplyRoutedProviderExtraHosts(t *testing.T) {
 		orch.applyRoutedProviderExtraHosts(spec, "prowlarr")
 		assert.Empty(t, spec.ExtraHosts)
 	})
+
+	t.Run("a zero-container provider pins the host gateway", func(t *testing.T) {
+		mcpConsumer := consumerApp("hermes", "mcp", catalog.Integration{Requires: requires("httpToken")}, "bloud-mcp")
+		bloudMCP := &catalog.App{
+			CatalogID: "bloud-mcp",
+			Provides: catalog.Provides{
+				"mcp": catalog.ContractProvides{
+					Secrets: []string{"httpToken"},
+					Values:  map[string]string{"path": "/mcp", "serverName": "bloud"},
+				},
+			},
+		}
+		orch, _ := bindingsOrchestratorWithHosts(t, NewFakeAppStore(),
+			publicResolver(t, "http://home.example.com:8080"),
+			mcpConsumer, bloudMCP)
+
+		spec := &containerruntime.Spec{}
+		orch.applyRoutedProviderExtraHosts(spec, "hermes")
+		assert.Contains(t, spec.ExtraHosts, "host.docker.internal:host-gateway")
+
+		orch.applyRoutedProviderExtraHosts(spec, "hermes")
+		assert.Len(t, spec.ExtraHosts, 1, "a second pass must not add the pin again")
+	})
 }

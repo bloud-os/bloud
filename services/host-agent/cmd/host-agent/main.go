@@ -448,6 +448,7 @@ func (st *agentStack) wireInput() wire.Input {
 			ContainerService: containersvc.NewPodman(st.client),
 			TemplateVars:     st.vars,
 			TraefikPort:      cfg.TraefikPort,
+			AgentPort:        cfg.Port,
 			Timezone:         st.timezone,
 		},
 		Stores: orchestrator.StoresConfig{

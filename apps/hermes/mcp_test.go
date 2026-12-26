@@ -13,6 +13,7 @@ import (
 
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/pkg/configurator"
+	mcptable "github.com/bloud-os/bloud/pkg/mcp"
 )
 
 // mcpState builds an app state carrying the given MCP bindings, with no
@@ -391,5 +392,138 @@ func TestMCPBindingsNilState(t *testing.T) {
 		if strings.Contains(string(raw), mcpServersKey) {
 			t.Error("no bindings means no mcp_servers section")
 		}
+	}
+}
+
+func bloudMCPBinding() bindings.MCPBinding {
+	return bindings.MCPBinding{
+		ProviderRef: bindings.ProviderRef{
+			App:       "bloud-mcp",
+			Installed: true,
+			BaseURL:   "http://host.docker.internal:3000",
+			LocalURL:  "http://localhost:3000",
+		},
+		ServerName: "bloud",
+		Token:      "bloud-bearer",
+		Path:       "/mcp",
+	}
+}
+
+func penpotMCPBinding() bindings.MCPBinding {
+	return bindings.MCPBinding{
+		ProviderRef: bindings.ProviderRef{
+			App:       "penpot",
+			Installed: true,
+			BaseURL:   "http://apps-penpot:9002",
+			LocalURL:  "http://localhost:9002",
+		},
+		ServerName: "penpot",
+		Token:      "penpot-bearer",
+		Path:       "/mcp/stream?userToken=key",
+	}
+}
+
+// The instance itself is an MCP provider. Hermes dials its host loopback and
+// presents the published bearer, and the entry stays at full trust.
+func TestPreStartWritesBloudMCPServer(t *testing.T) {
+	dir := t.TempDir()
+
+	if _, err := mcpHermes().PreStart(context.Background(), mcpState(dir, bloudMCPBinding())); err != nil {
+		t.Fatalf("PreStart: %v", err)
+	}
+
+	doc := readConfigDoc(t, dir)
+	srv := nested(t, doc, mcpServersKey, "bloud")
+	if srv["url"] != "http://localhost:3000/mcp" {
+		t.Errorf("url = %v, want http://localhost:3000/mcp", srv["url"])
+	}
+	headers := nested(t, doc, mcpServersKey, "bloud", "headers")
+	if headers["Authorization"] != "Bearer bloud-bearer" {
+		t.Errorf("Authorization = %v", headers["Authorization"])
+	}
+	if srv["trust"] == "untrusted" {
+		t.Error("the bloud entry must keep full trust")
+	}
+}
+
+// Every other Bloud-wired MCP server is third party and asks for approval.
+func TestPreStartMarksWrapperAndPenpotMCPServersUntrusted(t *testing.T) {
+	dir := t.TempDir()
+
+	if _, err := mcpHermes().PreStart(context.Background(), mcpState(dir, affineBinding(), bloudMCPBinding(), penpotMCPBinding())); err != nil {
+		t.Fatalf("PreStart: %v", err)
+	}
+
+	doc := readConfigDoc(t, dir)
+	for _, name := range []string{"affine", "penpot"} {
+		srv := nested(t, doc, mcpServersKey, name)
+		if srv["trust"] != "untrusted" {
+			t.Errorf("%s trust = %v, want untrusted", name, srv["trust"])
+		}
+	}
+	if got := nested(t, doc, mcpServersKey, "bloud")["trust"]; got == "untrusted" {
+		t.Errorf("bloud trust = %v, must stay at full trust", got)
+	}
+}
+
+// The approval policy comes from the tool table: one ask rule for every change
+// and destructive tool, and no rule for a read tool.
+func TestPreStartWritesApprovalRulesFromToolTable(t *testing.T) {
+	dir := t.TempDir()
+
+	if _, err := mcpHermes().PreStart(context.Background(), mcpState(dir, affineBinding())); err != nil {
+		t.Fatalf("PreStart: %v", err)
+	}
+
+	rules := nested(t, readConfigDoc(t, dir), approvalsKey, approvalToolsKey)
+	for _, spec := range mcptable.ToolTable {
+		key := bloudToolPrefix + spec.Name
+		got, exists := rules[key]
+		switch spec.Tier {
+		case mcptable.TierChange, mcptable.TierDestructive:
+			if !exists || got != approvalAskValue {
+				t.Errorf("%s = %v (present %v), want %q", key, got, exists, approvalAskValue)
+			}
+		case mcptable.TierRead:
+			if exists {
+				t.Errorf("read tool %s must have no approval rule, got %v", key, got)
+			}
+		}
+	}
+}
+
+// Operator rules survive, an operator value for a table tool survives, and a
+// stale rule from a removed table entry or a read tool is removed.
+func TestPreStartMergesAndPrunesApprovalRules(t *testing.T) {
+	dir := t.TempDir()
+	writeExistingConfig(t, dir, `approvals:
+  tools:
+    mcp__other__tool: ask
+    operator_rule: deny
+    mcp__bloud__bloud_removed_tool: ask
+    mcp__bloud__bloud_list_apps: ask
+    mcp__bloud__bloud_install_app: deny
+`)
+
+	if _, err := mcpHermes().PreStart(context.Background(), mcpState(dir, affineBinding())); err != nil {
+		t.Fatalf("PreStart: %v", err)
+	}
+
+	rules := nested(t, readConfigDoc(t, dir), approvalsKey, approvalToolsKey)
+	for _, key := range []string{"mcp__other__tool", "operator_rule"} {
+		if _, ok := rules[key]; !ok {
+			t.Errorf("operator rule %s must survive", key)
+		}
+	}
+	if rules["mcp__bloud__bloud_install_app"] != "deny" {
+		t.Errorf("operator rule for a table tool = %v, want deny preserved", rules["mcp__bloud__bloud_install_app"])
+	}
+	for _, key := range []string{"mcp__bloud__bloud_removed_tool", "mcp__bloud__bloud_list_apps"} {
+		if _, ok := rules[key]; ok {
+			t.Errorf("%s must be removed", key)
+		}
+	}
+	if rules["mcp__bloud__bloud_uninstall_app"] != approvalAskValue {
+		t.Errorf("missing table rule bloud_uninstall_app = %v", rules["mcp__bloud__bloud_uninstall_app"])
 	}
 }
