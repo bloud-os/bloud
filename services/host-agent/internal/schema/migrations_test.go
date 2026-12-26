@@ -410,3 +410,61 @@ func TestMigrate_LayoutRevisionColumn(t *testing.T) {
 		t.Errorf("existing row layout_revision = %d, want 0", revision)
 	}
 }
+
+// TestMigrate_RevisionsTables covers migration 19: a database from before the
+// revision tables gains both tables, a fresh database already has them, and a
+// second run keeps existing rows.
+func TestMigrate_RevisionsTables(t *testing.T) {
+	fresh := setupMigrated(t)
+	for _, table := range []string{"integration_revisions", "node_config_revisions"} {
+		has, err := tableExists(fresh, table)
+		if err != nil {
+			t.Fatalf("tableExists %s: %v", table, err)
+		}
+		if !has {
+			t.Fatalf("fresh database missing %s", table)
+		}
+	}
+
+	db := setupMigrated(t)
+	if _, err := db.Exec(`DROP TABLE integration_revisions`); err != nil {
+		t.Fatalf("drop integration_revisions: %v", err)
+	}
+	if _, err := db.Exec(`DROP TABLE node_config_revisions`); err != nil {
+		t.Fatalf("drop node_config_revisions: %v", err)
+	}
+	dropLedgerVersionsAbove(t, db, 18)
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate existing database to 19: %v", err)
+	}
+	if got := ledgerMaxVersion(t, db); got != 19 {
+		t.Fatalf("ledger max = %d, want 19", got)
+	}
+	if _, err := db.Exec(`INSERT INTO integration_revisions
+		(consumer, contract, provider, desired) VALUES ('sonarr', 'pvr', 'prowlarr', 'abc')`); err != nil {
+		t.Fatalf("insert integration revision: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO node_config_revisions (node, desired)
+		VALUES ('apps-sonarr', 'abc')`); err != nil {
+		t.Fatalf("insert node config revision: %v", err)
+	}
+
+	dropLedgerVersionsAbove(t, db, 18)
+	if err := Migrate(db); err != nil {
+		t.Fatalf("re-run migration 19: %v", err)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM integration_revisions`).Scan(&count); err != nil {
+		t.Fatalf("count integration revisions: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("integration_revisions rows after rerun = %d, want 1", count)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM node_config_revisions`).Scan(&count); err != nil {
+		t.Fatalf("count node config revisions: %v", err)
+	}
+	if count != 1 {
+		t.Errorf("node_config_revisions rows after rerun = %d, want 1", count)
+	}
+}

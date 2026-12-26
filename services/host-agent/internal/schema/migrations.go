@@ -97,6 +97,33 @@ var Migrations = []Migration{
 	{16, "apps.config", ensureColumn("apps", "config", "TEXT NOT NULL DEFAULT '{}'")},
 	{17, "user_preferences.layout_revision", ensureColumn("user_preferences", "layout_revision", "INTEGER NOT NULL DEFAULT 0")},
 	{18, "apps.derived", ensureColumn("apps", "derived", "INTEGER NOT NULL DEFAULT 0")},
+	{19, "integration revisions: edge and node config rows", func(tx *sql.Tx) error {
+		if _, err := tx.Exec(`CREATE TABLE IF NOT EXISTS integration_revisions (
+			consumer        TEXT NOT NULL,
+			contract        TEXT NOT NULL,
+			provider        TEXT NOT NULL,
+			desired         TEXT NOT NULL,
+			applied         TEXT NOT NULL DEFAULT '',
+			reason          TEXT NOT NULL DEFAULT '',
+			applied_at      TEXT NOT NULL DEFAULT '',
+			verified_at     TEXT NOT NULL DEFAULT '',
+			verify_mismatch INTEGER NOT NULL DEFAULT 0,
+			last_error      TEXT NOT NULL DEFAULT '',
+			updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
+			PRIMARY KEY (consumer, contract, provider)
+		)`); err != nil {
+			return err
+		}
+		_, err := tx.Exec(`CREATE TABLE IF NOT EXISTS node_config_revisions (
+			node       TEXT PRIMARY KEY,
+			desired    TEXT NOT NULL,
+			applied    TEXT NOT NULL DEFAULT '',
+			reason     TEXT NOT NULL DEFAULT '',
+			applied_at TEXT NOT NULL DEFAULT '',
+			updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+		)`)
+		return err
+	}},
 }
 
 // retiredChange is the body of a ledger entry whose subject no longer

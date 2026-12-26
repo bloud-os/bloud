@@ -293,6 +293,7 @@ func (o *Orchestrator) convergeFromStores(ctx context.Context, pendingClearData 
 	o.recordActivity("converge_step", "set-graph-targets")
 	o.reconcileCatalogUpdates(ctx, appMap)
 	o.populateGraphNodes(appMap)
+	o.reconcileIntegrationRevisions(appMap)
 
 	// Step 3b: The address is a settings row, so nothing told the engine it moved.
 	// The diff decides which nodes owe a re-provision, and it runs before the pass
@@ -326,8 +327,7 @@ func (o *Orchestrator) convergeFromStores(ctx context.Context, pendingClearData 
 	// wanted set that is still moving. Best effort, never fails the pass.
 	o.runImageGC(ctx)
 
-	duration := time.Since(start)
-	o.logger.Info("convergence pass complete", "apps", len(apps), "duration", duration.String())
+	o.logger.Info("convergence pass complete", "apps", len(apps), "duration", time.Since(start).String())
 }
 
 // convergeUninstalls tears down every app the store marks "uninstalling":

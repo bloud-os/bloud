@@ -93,6 +93,19 @@ type ExternalAppStoreInterface interface {
 // Compile-time assertion that ExternalAppStore implements ExternalAppStoreInterface
 var _ ExternalAppStoreInterface = (*ExternalAppStore)(nil)
 
+// RevisionStoreInterface is the read/write surface for durable integration
+// edge revisions and node config revisions.
+type RevisionStoreInterface interface {
+	Upsert(rev *IntegrationRevision) error
+	GetByConsumer(consumer string) ([]*IntegrationRevision, error)
+	ReconcileDelete(keep []EdgeKey) error
+	UpsertNode(rev *NodeConfigRevision) error
+	GetNode(node string) (*NodeConfigRevision, error)
+}
+
+// Compile-time assertion that RevisionStore implements RevisionStoreInterface
+var _ RevisionStoreInterface = (*RevisionStore)(nil)
+
 // ChatStoreInterface is the read/write surface the chat API needs. It lives
 // behind an interface so the router can be handed a fake in tests.
 type ChatStoreInterface interface {

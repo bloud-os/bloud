@@ -102,6 +102,9 @@ type StoresConfig struct {
 	// Positions persists per-user grid layout rows. Nil disables position
 	// cleanup: uninstalling an app then leaves its saved position orphaned.
 	Positions store.PositionStoreInterface
+	// Revisions persists integration edge and node config revisions. Nil
+	// disables the row reconcile step.
+	Revisions store.RevisionStoreInterface
 }
 
 // SSOConfig groups the identity-provider provisioning and the OIDC/LDAP
