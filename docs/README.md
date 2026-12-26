@@ -32,7 +32,7 @@ guide stale.
 | Container network calls time out at random; the rootless network backend | [operations/network-backend.md](operations/network-backend.md) |
 | How MCP servers work in Bloud | [features/mcp.md](features/mcp.md) |
 | How the agent's long-term memory works (the `memory` contract) | [features/memory.md](features/memory.md) |
-| Dashboard layout + widgets | [features/dashboard.md](features/dashboard.md) |
+| Dashboard home, catalog, and app sheet | [features/dashboard.md](features/dashboard.md) |
 | Agent API + multi-port apps (`extraPorts`, the `agentApi` contract) | [features/agent-api.md](features/agent-api.md) |
 | Speech-to-text: the instance's transcription endpoint and the `transcription` contract | [features/transcription.md](features/transcription.md) |
 | The instance clock: the time zone every container gets | [features/timezone.md](features/timezone.md) |

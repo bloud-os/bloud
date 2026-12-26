@@ -21,7 +21,7 @@ Validation:  validate [flags]     Tiered validation (default --tier changed)
             e2e                  Playwright against the running runtime
             e2e lifecycle        Self-contained install→restart→uninstall lifecycle
             e2e app              Single app's spec (BLOUD_E2E_APP=jellyfin|navidrome|
-                                 immich|affine|jellyfin) on a
+                                 immich|affine) on a
                                  self-contained runtime; used by CI
             e2e affected         Print the Playwright projects a change set needs
                                  (sizes the CI e2e matrix)

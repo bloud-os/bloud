@@ -108,6 +108,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     await sleep(600);
     await recorder.click(sheet.locator('button[aria-label="Close"]'));
     await sheet.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
+    await bloud.openHome();
   }
 
   /** Install a headless app whose card stays on the catalog list. */

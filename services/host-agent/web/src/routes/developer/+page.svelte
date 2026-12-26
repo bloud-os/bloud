@@ -199,16 +199,16 @@
 
 <style>
 	.graph-container {
-		height: 100dvh;
+		height: calc(100dvh - 64px);
 		position: relative;
 		overflow: hidden;
 	}
 
-	@media (max-width: 768px) {
-		/* Clear the fixed mobile bar, the same allowance the layout makes. Without
-		   it the zoom controls and the terminal drawer sit 56px below the fold. */
+	@media (max-width: 900px) {
+		/* Clear the NextShell top bar and the space it reserves for the fixed tab
+		   bar. Without it the zoom controls and terminal drawer sit below the fold. */
 		.graph-container {
-			height: calc(100dvh - 56px);
+			height: calc(100dvh - 56px - 84px);
 		}
 	}
 

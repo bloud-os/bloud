@@ -78,8 +78,8 @@ export interface CatalogApp {
 	// Approximate total image download size, for pull expectations. Absent
 	// when unknown (no declared estimate and no local images to measure).
 	estimatedSizeMB?: number;
-	// The contracts this app consumes, keyed by contract name. The modal reads it
-	// to say which other apps an install wires up; see lib/utils/installBrief.ts.
+	// The contracts this app consumes, keyed by contract name. The app sheet reads
+	// it to say which other apps an install wires up.
 	integrations?: Record<string, IntegrationDecl>;
 	// One entry per container this app runs, so the modal can state the size of
 	// what gets created. The graph treats each entry as one node.

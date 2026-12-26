@@ -44,8 +44,8 @@
 
 	const navItems = $derived(admin.current ? allNavItems : allNavItems.filter((item) => !item.adminOnly));
 
-	// Advanced, Terminal, and Logs sit under Settings in the reference navigation.
-	const SETTINGS_SECTION = new Set(['/advanced', '/terminal', '/logs']);
+	// Advanced, Developer, Terminal, and Logs sit under Settings in the reference navigation.
+	const SETTINGS_SECTION = new Set(['/advanced', '/developer', '/terminal', '/logs']);
 
 	function isActive(href: RouteId): boolean {
 		if (href === '/settings') {
@@ -167,6 +167,14 @@
 								onclick={() => (menuOpen = false)}
 							>
 								<Icon name="terminal" size={16} />Advanced
+							</a>
+							<a
+								class="um-item"
+								href={resolve('/developer')}
+								role="menuitem"
+								onclick={() => (menuOpen = false)}
+							>
+								<Icon name="activity" size={16} />Developer
 							</a>
 							<a
 								class="um-item"

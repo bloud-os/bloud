@@ -129,9 +129,7 @@
   "services/host-agent/internal/store/operations.go": 20,
   "services/host-agent/internal/wire/wire.go": 14,
   "services/host-agent/web/eslint.config.mjs": 57,
-  "services/host-agent/web/src/lib/components/__tests__/capabilityStyleContract.test.ts": 15,
-  "services/host-agent/web/src/lib/components/__tests__/externalAppModal.test.ts": 14,
-  "services/host-agent/web/src/lib/components/__tests__/loadingContract.test.ts": 14,
+  "services/host-agent/web/src/lib/components/__tests__/loadingContract.test.ts": 13,
   "services/host-agent/web/src/lib/components/__tests__/modalContract.test.ts": 14,
   "services/host-agent/web/src/lib/components/Modal.svelte": 15,
   "services/host-agent/web/src/lib/graph/AppGroup.svelte": 18,
@@ -167,10 +165,6 @@
   "services/host-agent/web/src/lib/timeline/graphLayout.ts": 18,
   "services/host-agent/web/src/lib/timeline/graphSync.ts": 19,
   "services/host-agent/web/src/lib/utils/catalogCard.ts": 13,
-  "services/host-agent/web/src/lib/utils/externalAppPatch.ts": 16,
-  "services/host-agent/web/src/lib/utils/gridPlacement.ts": 13,
-  "services/host-agent/web/src/lib/utils/installBrief.ts": 15,
-  "services/host-agent/web/src/lib/utils/providerInputs.ts": 31,
   "services/host-agent/web/src/lib/utils/statusColor.ts": 15,
   "services/host-agent/web/vite.config.ts": 14
 }

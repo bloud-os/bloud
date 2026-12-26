@@ -15,8 +15,7 @@ export default defineConfig({
 	},
 	ssr: {
 		// Fix Vite 6 SSR circular dependency with Svelte 5 stores
-		// gridstack is in dependencies but must be bundled (adapter-static has no runtime)
-		noExternal: ['svelte', 'gridstack']
+		noExternal: ['svelte']
 	},
 	server: {
 		host: '0.0.0.0',
