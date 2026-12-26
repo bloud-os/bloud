@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
@@ -266,9 +267,12 @@ type graphNode struct {
 }
 
 type graphEdge struct {
-	Source string `json:"source"`
-	Target string `json:"target"`
-	Label  string `json:"label"`
+	Source     string `json:"source"`
+	Target     string `json:"target"`
+	Label      string `json:"label"`
+	State      string `json:"state,omitempty"`
+	AppliedAt  string `json:"appliedAt,omitempty"`
+	VerifiedAt string `json:"verifiedAt,omitempty"`
 }
 
 type developerGraph struct {
@@ -292,8 +296,9 @@ func (m *systemModule) ssoEdgeLabel(appName string) string {
 
 // integrationTarget is one (contract, provider node) pair an app is wired to.
 type integrationTarget struct {
-	label string
-	node  string
+	label    string
+	node     string
+	provider string
 }
 
 // buildGraphEdges derives the integration edges for a single app, keeping only
@@ -314,6 +319,8 @@ type integrationTarget struct {
 // node the browser was also given.
 func (m *systemModule) buildGraphEdges(app *store.InstalledApp, present map[string]bool, external externalIndex) []graphEdge {
 	targets := m.integrationTargets(app, external)
+	revisions := m.integrationRevisions(app.CatalogID)
+	now := time.Now()
 
 	edges := make([]graphEdge, 0, len(targets))
 	for _, target := range targets {
@@ -325,6 +332,18 @@ func (m *systemModule) buildGraphEdges(app *store.InstalledApp, present map[stri
 			edgeLabel = m.ssoEdgeLabel(app.CatalogID)
 		}
 		edge := graphEdge{Source: app.CatalogID, Target: target.node, Label: edgeLabel}
+		state := orchestrator.EdgeStateUnknown
+		if row := revisions[store.EdgeKey{Consumer: app.CatalogID, Contract: target.label, Provider: target.provider}]; row != nil {
+			edge.AppliedAt = row.AppliedAt
+			edge.VerifiedAt = row.VerifiedAt
+			state = orchestrator.ComputeEdgeState(
+				row.Desired, row.Applied,
+				parseRevisionTime(row.AppliedAt), parseRevisionTime(row.VerifiedAt),
+				row.VerifyMismatch, row.LastError,
+				now, orchestrator.DefaultVerificationCutoff,
+			)
+		}
+		edge.State = string(state)
 		if target.label == "proxy" {
 			edge.Source, edge.Target = edge.Target, edge.Source
 		}
@@ -354,19 +373,19 @@ func (m *systemModule) buildGraphEdges(app *store.InstalledApp, present map[stri
 func (m *systemModule) integrationTargets(app *store.InstalledApp, external externalIndex) []integrationTarget {
 	var targets []integrationTarget
 	seen := make(map[string]bool)
-	add := func(label, node string) {
+	add := func(label, node, provider string) {
 		key := label + "\x00" + node
 		if seen[key] {
 			return
 		}
 		seen[key] = true
-		targets = append(targets, integrationTarget{label: label, node: node})
+		targets = append(targets, integrationTarget{label: label, node: node, provider: provider})
 	}
 
 	def := m.catalogDefinition(app.CatalogID)
 	if def == nil {
 		for label, node := range app.IntegrationConfig {
-			add(label, node)
+			add(label, node, strings.TrimPrefix(node, "external:"))
 		}
 		return targets
 	}
@@ -380,7 +399,11 @@ func (m *systemModule) integrationTargets(app *store.InstalledApp, external exte
 	for _, label := range labels {
 		for _, provider := range catalog.DeclaredProviders(def.Integrations[label]) {
 			for _, node := range external.providerNodeIDs(label, provider) {
-				add(label, node)
+				providerID := provider.App
+				if provider.IsSetting() {
+					providerID = strings.TrimPrefix(node, "external:")
+				}
+				add(label, node, providerID)
 			}
 		}
 	}

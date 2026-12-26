@@ -45,6 +45,7 @@ type routerOptions struct {
 	prefsStore    store.PreferencesStoreInterface
 	sessionStore  store.SessionStoreInterface
 	externalApps  store.ExternalAppStoreInterface
+	revisions     EdgeRevisionStoreInterface
 	// containers substitutes the container service the chat log tool and the
 	// terminal sessions read through. Tests hand over a fake; production
 	// builds the podman-backed default.
@@ -64,6 +65,7 @@ type routerOptions struct {
 type routerDeps struct {
 	appStore      store.AppStoreInterface
 	externalApps  store.ExternalAppStoreInterface
+	revisions     EdgeRevisionStoreInterface
 	eventsBus     *eventbus.Bus
 	positionStore store.PositionStoreInterface
 	prefsStore    store.PreferencesStoreInterface
@@ -147,6 +149,10 @@ func buildStoreDeps(d *routerDeps, db *sql.DB, cfg ServerConfig, options *router
 	d.externalApps = options.externalApps
 	if d.externalApps == nil {
 		d.externalApps = store.NewExternalAppStore(db)
+	}
+	d.revisions = options.revisions
+	if d.revisions == nil {
+		d.revisions = store.NewRevisionStore(db)
 	}
 	// Launcher changes reshape the home payload, so a write that is not a
 	// removal resnapshots the SSE stream; a removal is a delta.
@@ -350,6 +356,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// at it, so it reads the same pool the settings module writes.
 	systemMod.SetAIReader(endpoints.New(cfg.Settings, deps.externalApps, deps.secrets))
 	systemMod.SetExternalApps(deps.externalApps)
+	systemMod.SetRevisionStore(deps.revisions)
 	// The container DNS diagnostic compares host and container resolution of
 	// the configured public host; nil omits the endpoint.
 	systemMod.SetDNSDiagnostics(cfg.DNSDiagnostics)

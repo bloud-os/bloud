@@ -39,6 +39,9 @@ type systemModule struct {
 	ai *endpoints.Reader
 	// externalApps holds the provider records the developer graph draws as nodes.
 	externalApps store.ExternalAppStoreInterface
+	// revisions reads durable integration edge revisions for the developer
+	// graph. Unwired, every edge reads unknown.
+	revisions EdgeRevisionStoreInterface
 	// dnsDiagnostics answers /system/diagnostics. Wired by the router; nil
 	// omits the endpoint.
 	dnsDiagnostics *system.DNSDiagnostics
@@ -97,6 +100,12 @@ func (m *systemModule) SetDNSDiagnostics(d *system.DNSDiagnostics) {
 // node with. Unwired, the node carries the default public address.
 func (m *systemModule) SetHostSet(state *hostset.Resolver) {
 	m.hostState = state
+}
+
+// SetRevisionStore wires the edge revision reader the developer graph uses.
+// Unwired, every edge reads unknown.
+func (m *systemModule) SetRevisionStore(revisions EdgeRevisionStoreInterface) {
+	m.revisions = revisions
 }
 
 // HealthHandler answers the health probe. 200 means the instance is up and
