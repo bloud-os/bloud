@@ -38,8 +38,17 @@ export default async function ({ api, page, check, note, shot, session, harness 
   const requests = [];
   let added = null;
   let holdGate = null;
+  let stateMode = 'needs_ai';
 
-  await page.route(/\/api\/chat$/, async (route) => {
+  await page.route(/\/api\/chat\/state$/, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ state: stateMode, logs_url: '/logs?app=hermes' }),
+    });
+  });
+
+  await page.route(/\/api\/chat\/turns$/, async (route) => {
     let body = {};
     try {
       body = route.request().postDataJSON();
@@ -71,6 +80,7 @@ export default async function ({ api, page, check, note, shot, session, harness 
   try {
     added = await api.addAIEndpoint({ name: 'Harness Chat', baseUrl: UNREACHABLE });
     await api.setAICapability('inference', { endpointId: added.id, model: 'harness-model' });
+    stateMode = 'ready';
 
     // 1. A question from the top search sends once and starts the reply.
     await session.open('dashboard', 'next');
@@ -169,11 +179,12 @@ export default async function ({ api, page, check, note, shot, session, harness 
 
     // 5. The setup notice blocks the automatic turn when Chat has no model.
     await api.setAICapability('inference', { endpointId: '', model: '' });
+    stateMode = 'needs_ai';
     const beforeNotice = requests.length;
     await page.goto(`/chat?q=${encodeURIComponent('Blocked question')}&ui=next`, {
       waitUntil: 'domcontentloaded',
     });
-    await check.appears('.chat-notice', 'the setup notice shows without a Chat model', 20_000);
+    await check.appears('.chat-state', 'the setup state shows without a Chat model', 20_000);
     await check.must('the blocked address drops the parameter', async () => {
       await page.waitForURL((url) => url.pathname === '/chat' && !url.searchParams.has('q'), {
         timeout: 20_000,
@@ -185,6 +196,7 @@ export default async function ({ api, page, check, note, shot, session, harness 
 
     // 6. The same send works at 390px in both color schemes.
     await api.setAICapability('inference', { endpointId: added.id, model: 'harness-model' });
+    stateMode = 'ready';
     for (const scheme of ['light', 'dark']) {
       await page.emulateMedia({ colorScheme: scheme });
       await page.setViewportSize({ width: 390, height: 844 });
@@ -212,7 +224,8 @@ export default async function ({ api, page, check, note, shot, session, harness 
       note(`${scheme} 390px: ${await shot(`chat-search-${scheme}-390`)}`);
     }
   } finally {
-    await page.unroute(/\/api\/chat$/).catch(() => {});
+    await page.unroute(/\/api\/chat\/turns$/).catch(() => {});
+    await page.unroute(/\/api\/chat\/state$/).catch(() => {});
     await restore();
   }
 }

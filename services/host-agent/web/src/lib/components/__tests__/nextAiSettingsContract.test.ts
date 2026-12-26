@@ -67,9 +67,9 @@ describe('next-look AI roles and endpoint pool', () => {
 		expect(ROLE).toContain("disabled={endpointId === '' || options.length === 0}");
 	});
 
-	it('updates the Chat notice from the pool state', () => {
-		expect(CHAT).toContain('chatSetupNotice(');
-		expect(CHAT).toContain('endpoints: ai.endpoints');
+	it('reads the chat service state from the proxy', () => {
+		expect(CHAT).toContain('serviceState={chat.state}');
+		expect(CHAT).toContain("chat.state?.state === 'ready'");
 	});
 
 	it('keeps every colour on a theme token', () => {

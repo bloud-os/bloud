@@ -143,11 +143,11 @@ func TestListSessionsAnswersWithAnEmptyArray(t *testing.T) {
 	}
 
 	router := chi.NewRouter()
-	NewChatRouter(mod, router)
+	router.Get("/legacy/sessions", mod.ListSessionsHandler())
 	server := httptest.NewServer(router)
 	t.Cleanup(server.Close)
 
-	resp, err := http.Get(server.URL + "/chat/sessions")
+	resp, err := http.Get(server.URL + "/legacy/sessions")
 	if err != nil {
 		t.Fatalf("GET /chat/sessions: %v", err)
 	}

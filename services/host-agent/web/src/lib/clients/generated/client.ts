@@ -84,24 +84,40 @@ export function postChat(body: T.chatRequest, signal?: AbortSignal): Promise<Res
 	return postStream('/api/chat', body, signal);
 }
 
+export function getChatRunsRun_id(run_id: string): Promise<Record<string, unknown>> {
+	return get<Record<string, unknown>>(`/api/chat/runs/${encodeURIComponent(run_id)}`);
+}
+
 export function getChatSessions(): Promise<T.ChatSession[]> {
 	return get<T.ChatSession[]>('/api/chat/sessions');
 }
 
-export function postChatSessions(): Promise<T.sessionResponse> {
-	return post<T.sessionResponse>('/api/chat/sessions');
+export function postChatSessions(): Promise<T.chatSessionResponse> {
+	return post<T.chatSessionResponse>('/api/chat/sessions');
 }
 
 export function delChatSessionsId(id: string): Promise<T.StatusResponse> {
 	return del<T.StatusResponse>(`/api/chat/sessions/${encodeURIComponent(id)}`);
 }
 
-export function getChatSessionsId(id: string): Promise<T.sessionResponse> {
-	return get<T.sessionResponse>(`/api/chat/sessions/${encodeURIComponent(id)}`);
+export function getChatSessionsId(id: string): Promise<T.chatSessionResponse> {
+	return get<T.chatSessionResponse>(`/api/chat/sessions/${encodeURIComponent(id)}`);
+}
+
+export function patchChatSessionsId(id: string, body: T.chatSessionRenameRequest): Promise<T.chatSessionResponse> {
+	return patch<T.chatSessionResponse>(`/api/chat/sessions/${encodeURIComponent(id)}`, body);
 }
 
 export function postChatSessionsIdRegenerate(id: string, signal?: AbortSignal): Promise<Response> {
 	return postStream(`/api/chat/sessions/${encodeURIComponent(id)}/regenerate`, {}, signal);
+}
+
+export function getChatState(): Promise<T.chatStateResponse> {
+	return get<T.chatStateResponse>('/api/chat/state');
+}
+
+export function postChatTurns(body: T.chatTurnRequest, signal?: AbortSignal): Promise<Response> {
+	return postStream('/api/chat/turns', body, signal);
 }
 
 export function getExternalApps(): Promise<T.externalAppResponse[]> {

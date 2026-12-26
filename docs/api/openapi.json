@@ -244,53 +244,38 @@
         ],
         "type": "object"
       },
-      "ChatMessage": {
-        "properties": {
-          "content": {
-            "type": "string"
-          },
-          "created_at": {
-            "type": "string"
-          },
-          "id": {
-            "type": "integer"
-          },
-          "role": {
-            "type": "string"
-          },
-          "session_id": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "content",
-          "created_at",
-          "id",
-          "role",
-          "session_id"
-        ],
-        "type": "object"
-      },
       "ChatSession": {
         "properties": {
-          "created_at": {
-            "type": "string"
-          },
           "id": {
             "type": "string"
+          },
+          "last_active": {
+            "type": "number"
+          },
+          "message_count": {
+            "type": "integer"
+          },
+          "model": {
+            "type": "string"
+          },
+          "parent_session_id": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "started_at": {
+            "type": "number"
           },
           "title": {
             "type": "string"
-          },
-          "updated_at": {
-            "type": "string"
           }
         },
         "required": [
-          "created_at",
-          "id",
-          "title",
-          "updated_at"
+          "id"
         ],
         "type": "object"
       },
@@ -1893,6 +1878,89 @@
         ],
         "type": "object"
       },
+      "chatApprovalAnsweredEvent": {
+        "properties": {
+          "choice": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "choice",
+          "type"
+        ],
+        "type": "object"
+      },
+      "chatApprovalEvent": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "display": {
+            "type": "string"
+          },
+          "effect": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "chatCommentaryEvent": {
+        "properties": {
+          "message_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "type"
+        ],
+        "type": "object"
+      },
       "chatDeltaEvent": {
         "properties": {
           "text": {
@@ -1934,6 +2002,128 @@
         ],
         "type": "object"
       },
+      "chatProxyDeltaEvent": {
+        "properties": {
+          "message_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "type"
+        ],
+        "type": "object"
+      },
+      "chatProxyDoneEvent": {
+        "properties": {
+          "cancelled": {
+            "type": "boolean"
+          },
+          "output": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "usage": {
+            "additionalProperties": true,
+            "type": "object"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "chatProxyErrorEvent": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "type"
+        ],
+        "type": "object"
+      },
+      "chatProxyToolEvent": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string"
+          },
+          "display": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "effect": {
+            "type": "string"
+          },
+          "error": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "tool_call_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "chatReasoningEvent": {
+        "properties": {
+          "message_id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "text",
+          "type"
+        ],
+        "type": "object"
+      },
       "chatRequest": {
         "properties": {
           "message": {
@@ -1949,6 +2139,32 @@
         ],
         "type": "object"
       },
+      "chatResyncEvent": {
+        "properties": {
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "chatRunStateEvent": {
+        "properties": {
+          "status": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "type"
+        ],
+        "type": "object"
+      },
       "chatSessionEvent": {
         "properties": {
           "id": {
@@ -1961,6 +2177,65 @@
         "required": [
           "id",
           "type"
+        ],
+        "type": "object"
+      },
+      "chatSessionRenameRequest": {
+        "properties": {
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "type": "object"
+      },
+      "chatSessionResponse": {
+        "properties": {
+          "blocks": {
+            "items": {
+              "$ref": "#/components/schemas/chatTranscriptBlock"
+            },
+            "type": "array"
+          },
+          "messages": {
+            "items": {
+              "$ref": "#/components/schemas/chatTranscriptBlock"
+            },
+            "type": "array"
+          },
+          "session": {
+            "$ref": "#/components/schemas/ChatSession"
+          }
+        },
+        "required": [
+          "blocks",
+          "messages",
+          "session"
+        ],
+        "type": "object"
+      },
+      "chatStateResponse": {
+        "properties": {
+          "error": {
+            "type": "string"
+          },
+          "logs_url": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "state": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "state"
         ],
         "type": "object"
       },
@@ -1985,6 +2260,98 @@
         "required": [
           "name",
           "type"
+        ],
+        "type": "object"
+      },
+      "chatTranscriptBlock": {
+        "properties": {
+          "app": {
+            "type": "string"
+          },
+          "choice": {
+            "type": "string"
+          },
+          "choices": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "command": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "display": {
+            "type": "string"
+          },
+          "duration": {
+            "type": "number"
+          },
+          "effect": {
+            "type": "string"
+          },
+          "error": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "preview": {
+            "type": "string"
+          },
+          "request_id": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "tier": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string"
+          },
+          "tool_call_id": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "type"
+        ],
+        "type": "object"
+      },
+      "chatTurnRequest": {
+        "properties": {
+          "message": {
+            "type": "string"
+          },
+          "session_id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "message",
+          "session_id"
         ],
         "type": "object"
       },
@@ -2473,24 +2840,6 @@
         },
         "required": [
           "url"
-        ],
-        "type": "object"
-      },
-      "sessionResponse": {
-        "properties": {
-          "messages": {
-            "items": {
-              "$ref": "#/components/schemas/ChatMessage"
-            },
-            "type": "array"
-          },
-          "session": {
-            "$ref": "#/components/schemas/ChatSession"
-          }
-        },
-        "required": [
-          "messages",
-          "session"
         ],
         "type": "object"
       },
@@ -4440,6 +4789,243 @@
         ]
       }
     },
+    "/api/chat/runs/{run_id}": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": true,
+                  "type": "object"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "x-auth-tier": "session"
+      }
+    },
+    "/api/chat/runs/{run_id}/events": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "x-auth-tier": "session",
+        "x-sse-events": [
+          {
+            "event": "message",
+            "schema": {
+              "discriminator": {
+                "mapping": {
+                  "approval": "#/components/schemas/chatApprovalEvent",
+                  "approval_answered": "#/components/schemas/chatApprovalAnsweredEvent",
+                  "commentary": "#/components/schemas/chatCommentaryEvent",
+                  "delta": "#/components/schemas/chatProxyDeltaEvent",
+                  "done": "#/components/schemas/chatProxyDoneEvent",
+                  "error": "#/components/schemas/chatProxyErrorEvent",
+                  "reasoning": "#/components/schemas/chatReasoningEvent",
+                  "resync": "#/components/schemas/chatResyncEvent",
+                  "run_state": "#/components/schemas/chatRunStateEvent",
+                  "session": "#/components/schemas/chatSessionEvent",
+                  "tool_completed": "#/components/schemas/chatProxyToolEvent",
+                  "tool_started": "#/components/schemas/chatProxyToolEvent"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/chatSessionEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatRunStateEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyDeltaEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatCommentaryEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatReasoningEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyToolEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyToolEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatApprovalEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatApprovalAnsweredEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyDoneEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyErrorEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatResyncEvent"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
     "/api/chat/sessions": {
       "get": {
         "responses": {
@@ -4476,6 +5062,16 @@
             },
             "description": "Internal Server Error"
           },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
           "503": {
             "content": {
               "application/json": {
@@ -4495,7 +5091,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/sessionResponse"
+                  "$ref": "#/components/schemas/chatSessionResponse"
                 }
               }
             },
@@ -4520,6 +5116,16 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           },
           "503": {
             "content": {
@@ -4568,6 +5174,16 @@
             },
             "description": "Unauthorized"
           },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
           "500": {
             "content": {
               "application/json": {
@@ -4577,6 +5193,16 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           },
           "503": {
             "content": {
@@ -4607,7 +5233,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/sessionResponse"
+                  "$ref": "#/components/schemas/chatSessionResponse"
                 }
               }
             },
@@ -4642,6 +5268,111 @@
               }
             },
             "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "x-auth-tier": "session"
+      },
+      "patch": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/chatSessionRenameRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chatSessionResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
           },
           "503": {
             "content": {
@@ -4761,6 +5492,202 @@
                 },
                 {
                   "$ref": "#/components/schemas/chatErrorEvent"
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "/api/chat/state": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/chatStateResponse"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "x-auth-tier": "session"
+      }
+    },
+    "/api/chat/turns": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/chatTurnRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Internal Server Error"
+          },
+          "502": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Bad Gateway"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Service Unavailable"
+          }
+        },
+        "x-auth-tier": "session",
+        "x-sse-events": [
+          {
+            "event": "message",
+            "schema": {
+              "discriminator": {
+                "mapping": {
+                  "approval": "#/components/schemas/chatApprovalEvent",
+                  "approval_answered": "#/components/schemas/chatApprovalAnsweredEvent",
+                  "commentary": "#/components/schemas/chatCommentaryEvent",
+                  "delta": "#/components/schemas/chatProxyDeltaEvent",
+                  "done": "#/components/schemas/chatProxyDoneEvent",
+                  "error": "#/components/schemas/chatProxyErrorEvent",
+                  "reasoning": "#/components/schemas/chatReasoningEvent",
+                  "resync": "#/components/schemas/chatResyncEvent",
+                  "run_state": "#/components/schemas/chatRunStateEvent",
+                  "session": "#/components/schemas/chatSessionEvent",
+                  "tool_completed": "#/components/schemas/chatProxyToolEvent",
+                  "tool_started": "#/components/schemas/chatProxyToolEvent"
+                },
+                "propertyName": "type"
+              },
+              "oneOf": [
+                {
+                  "$ref": "#/components/schemas/chatSessionEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatRunStateEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyDeltaEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatCommentaryEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatReasoningEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyToolEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyToolEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatApprovalEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatApprovalAnsweredEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyDoneEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatProxyErrorEvent"
+                },
+                {
+                  "$ref": "#/components/schemas/chatResyncEvent"
                 }
               ]
             }

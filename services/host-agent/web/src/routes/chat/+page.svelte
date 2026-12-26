@@ -1,6 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
-	import { onMount } from 'svelte';
+	import { onDestroy, onMount } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -12,23 +12,12 @@
 	import Icon from '$lib/components/Icon.svelte';
 	import McpConnectionPanel from '$lib/components/McpConnectionPanel.svelte';
 	import { createChatController } from '$lib/components/chatController.svelte';
-	import { useAIPool } from '$lib/store';
 	import { screenUiMode } from '$lib/uiMode';
 	import { uiMode } from '$lib/uiMode.svelte';
 	import { readChatQuery } from '$lib/utils/chatQuery';
-	import { chatSetupNotice } from '$lib/utils/chatSetupNotice';
 
 	const chat = createChatController();
 	const mode = $derived(screenUiMode('chat', uiMode.current));
-	const ai = useAIPool({ refreshModels: false });
-	const setupNotice = $derived(
-		chatSetupNotice({
-			loading: ai.loading,
-			error: ai.error,
-			endpoints: ai.endpoints,
-			inference: ai.capability('inference')
-		})
-	);
 
 	// The top search hands a question in through `?q=`. Send it once, after the
 	// endpoint read answers, and drop the parameter so a reload cannot send it.
@@ -55,8 +44,9 @@
 
 	$effect(() => {
 		if (!pendingPrompt || autoSent) return;
-		if (ai.loading) return;
-		if (setupNotice) {
+		const state = chat.state?.state ?? '';
+		if (state === 'starting') return;
+		if (state !== 'ready') {
 			pendingPrompt = '';
 			return;
 		}
@@ -116,8 +106,10 @@
 	}
 
 	onMount(() => {
-		void chat.refreshSessions();
+		void chat.start();
 	});
+
+	onDestroy(() => chat.dispose());
 
 	onMount(() => {
 		const mq = window.matchMedia('(max-width: 768px)');
@@ -151,6 +143,7 @@
 			onselect={(id) => void chat.switchSession(id)}
 			onnew={newChat}
 			ondelete={(id) => void chat.removeSession(id)}
+			onrename={(id, title) => void chat.renameSession(id, title)}
 			onclose={() => (sessionsOpen = false)}
 		/>
 
@@ -173,14 +166,12 @@
 			</header>
 
 			<ChatTranscript
-				messages={chat.messages}
-				toolCalls={chat.toolCalls}
+				blocks={chat.blocks}
 				pending={chat.pending}
-				streamText={chat.streamText}
 				copiedIndex={chat.copiedIndex}
 				oncopied={(index) => (chat.copiedIndex = index)}
-				onregenerate={() => void chat.regenerate()}
-				regenerateDisabled={chat.pending}
+				serviceState={chat.state}
+				stateError={chat.stateError}
 			/>
 
 			<div class="composer-area">
@@ -188,11 +179,13 @@
 					<div class="error" role="alert">{chat.error}</div>
 				{/if}
 
-				<ChatComposer
-					pending={chat.pending}
-					onsend={(text) => void chat.send(text)}
-					onstop={() => chat.stop()}
-				/>
+				{#if chat.state?.state === 'ready'}
+					<ChatComposer
+						pending={chat.pending}
+						onsend={(text) => void chat.send(text)}
+						onstop={() => chat.stop()}
+					/>
+				{/if}
 
 				<McpConnectionPanel />
 			</div>

@@ -8,7 +8,6 @@ import (
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/eventbus"
-	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/bloud-os/bloud/services/host-agent/internal/system"
 )
 
@@ -129,10 +128,15 @@ func appRoutes() []RouteSpec {
 func chatRoutes() []RouteSpec {
 	return []RouteSpec{
 		{Method: http.MethodPost, Path: "/api/chat", Auth: AuthSession, Request: (*chatRequest)(nil), SuccessStatus: http.StatusOK, ContentType: "text/event-stream", Timeout: 5 * time.Minute, ErrorStatuses: []int{http.StatusBadRequest, http.StatusInternalServerError}, Events: chatEvents()},
-		{Method: http.MethodGet, Path: "/api/chat/sessions", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*[]*store.ChatSession)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
-		{Method: http.MethodPost, Path: "/api/chat/sessions", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*sessionResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
-		{Method: http.MethodGet, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*sessionResponse)(nil), ErrorStatuses: []int{http.StatusNotFound, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
-		{Method: http.MethodDelete, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*StatusResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodGet, Path: "/api/chat/state", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*chatStateResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodPost, Path: "/api/chat/turns", Auth: AuthSession, Request: (*chatTurnRequest)(nil), SuccessStatus: http.StatusOK, ContentType: "text/event-stream", Timeout: 5 * time.Minute, ErrorStatuses: []int{http.StatusBadRequest, http.StatusConflict, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, Events: chatProxyEvents()},
+		{Method: http.MethodGet, Path: "/api/chat/runs/{run_id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*map[string]any)(nil), ErrorStatuses: []int{http.StatusConflict, http.StatusNotFound, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodGet, Path: "/api/chat/runs/{run_id}/events", Auth: AuthSession, SuccessStatus: http.StatusOK, ContentType: "text/event-stream", Timeout: 5 * time.Minute, ErrorStatuses: []int{http.StatusConflict, http.StatusNotFound, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, Events: chatProxyEvents()},
+		{Method: http.MethodGet, Path: "/api/chat/sessions", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*[]ChatSession)(nil), ErrorStatuses: []int{http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodPost, Path: "/api/chat/sessions", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*chatSessionResponse)(nil), ErrorStatuses: []int{http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodGet, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*chatSessionResponse)(nil), ErrorStatuses: []int{http.StatusNotFound, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodPatch, Path: "/api/chat/sessions/{id}", Auth: AuthSession, Request: (*chatSessionRenameRequest)(nil), SuccessStatus: http.StatusOK, Response: (*chatSessionResponse)(nil), ErrorStatuses: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
+		{Method: http.MethodDelete, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*StatusResponse)(nil), ErrorStatuses: []int{http.StatusNotFound, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
 		{Method: http.MethodPost, Path: "/api/chat/sessions/{id}/regenerate", Auth: AuthSession, SuccessStatus: http.StatusOK, ContentType: "text/event-stream", Timeout: 5 * time.Minute, ErrorStatuses: []int{http.StatusNotFound, http.StatusConflict, http.StatusInternalServerError}, Events: chatEvents()},
 	}
 }
@@ -199,6 +203,26 @@ func chatEvents() []SSEEventSpec {
 			{Discriminator: "delta", Type: (*chatDeltaEvent)(nil)},
 			{Discriminator: "done", Type: (*chatDoneEvent)(nil)},
 			{Discriminator: "error", Type: (*chatErrorEvent)(nil)},
+		},
+	}}
+}
+
+func chatProxyEvents() []SSEEventSpec {
+	return []SSEEventSpec{{
+		Name: "message",
+		Variants: []SSEEventVariant{
+			{Discriminator: "session", Type: (*chatSessionEvent)(nil)},
+			{Discriminator: "run_state", Type: (*chatRunStateEvent)(nil)},
+			{Discriminator: "delta", Type: (*chatProxyDeltaEvent)(nil)},
+			{Discriminator: "commentary", Type: (*chatCommentaryEvent)(nil)},
+			{Discriminator: "reasoning", Type: (*chatReasoningEvent)(nil)},
+			{Discriminator: "tool_started", Type: (*chatProxyToolEvent)(nil)},
+			{Discriminator: "tool_completed", Type: (*chatProxyToolEvent)(nil)},
+			{Discriminator: "approval", Type: (*chatApprovalEvent)(nil)},
+			{Discriminator: "approval_answered", Type: (*chatApprovalAnsweredEvent)(nil)},
+			{Discriminator: "done", Type: (*chatProxyDoneEvent)(nil)},
+			{Discriminator: "error", Type: (*chatProxyErrorEvent)(nil)},
+			{Discriminator: "resync", Type: (*chatResyncEvent)(nil)},
 		},
 	}}
 }

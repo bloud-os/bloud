@@ -1,59 +1,46 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The chat turns and sessions both chat views share.
- *
- * The page owns one controller for its lifetime, so a conversation survives a
- * switch between the classic and next look. The controller keeps the existing
- * generated client calls, the SSE parsing, and the session rules unchanged.
+ * The chat turns, transcript blocks, sessions and service state both chat
+ * views share. The page owns one controller for its lifetime.
  */
 
 import {
 	delChatSessionsId,
 	getChatSessions,
 	getChatSessionsId,
-	postChat,
-	postChatSessionsIdRegenerate
+	getChatState,
+	patchChatSessionsId
 } from '$lib/clients/generated/client';
-import type { ChatSession, ErrorResponse } from '$lib/clients/generated/types';
+import type { ChatSession, chatStateResponse } from '$lib/clients/generated/types';
+import { storedBlockMap, type ChatBlock, type ProxyEvent } from './chatBlocks';
+import { handleChatEvent } from './chatProtocol';
+import { rememberSessionId, savedSessionId } from './chatStorage';
 import type { ChatMessage } from '$lib/types';
 import { messageOf } from '$lib/utils/error';
 
-export interface ToolCall {
-	id: number;
-	name: string;
-	app?: string;
-	display?: string;
-	tool?: string;
-}
-
-interface ChatEvent {
-	type?: string;
-	id?: string;
-	text?: string;
-	name?: string;
-	app?: string;
-	display?: string;
-	tool?: string;
-	message?: string;
-}
-
 export interface ChatController {
+	readonly blocks: ChatBlock[];
 	readonly messages: ChatMessage[];
 	readonly sessions: ChatSession[];
 	readonly currentId: string;
 	readonly pending: boolean;
 	readonly error: string | null;
 	readonly streamText: string;
-	readonly toolCalls: ToolCall[];
-	/** The message index carrying the "Copied" badge, or -1 for none. */
+	readonly toolCalls: ChatBlock[];
+	readonly state: chatStateResponse | null;
+	readonly stateError: string | null;
+	/** The block index carrying the "Copied" badge, or -1 for none. */
 	copiedIndex: number;
+	start(): Promise<void>;
+	refreshState(): Promise<void>;
 	refreshSessions(): Promise<void>;
 	switchSession(id: string): Promise<void>;
 	newChat(): void;
 	removeSession(id: string): Promise<void>;
+	renameSession(id: string, title: string): Promise<void>;
 	send(text: string): Promise<void>;
-	regenerate(): Promise<void>;
 	stop(): void;
+	dispose(): void;
 }
 
 function errorMessage(e: unknown): string {
@@ -63,28 +50,45 @@ function errorMessage(e: unknown): string {
 	);
 }
 
-function errorFrom(res: Response): Promise<string> {
+async function errorFrom(res: Response): Promise<string> {
 	return res
 		.json()
-		.then((body: Partial<ErrorResponse>) => body.error || `Request failed: ${res.status}`)
+		.then((body: { error?: string }) => body.error || `Request failed: ${res.status}`)
 		.catch(() => `Request failed: ${res.status}`);
 }
 
+function newKey(): string {
+	if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+		return crypto.randomUUID();
+	}
+	return `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+}
+
 class ChatState implements ChatController {
-	private messagesState = $state<ChatMessage[]>([]);
+	private blocksState = $state<ChatBlock[]>([]);
 	private sessionsState = $state<ChatSession[]>([]);
 	private currentIdState = $state('');
 	private pendingState = $state(false);
 	private errorState = $state<string | null>(null);
 	private copiedIndexState = $state(-1);
-	private streamTextState = $state('');
-	private toolCallsState = $state<ToolCall[]>([]);
+	private stateValue = $state<chatStateResponse | null>(null);
+	private stateErrorValue = $state<string | null>(null);
 	private toolSeq = 0;
-	// Plain state, not runes: the template never reads it, only the handlers do.
+	private blockSeq = 0;
+	private stateTimer: ReturnType<typeof setTimeout> | null = null;
 	private liveRequest: AbortController | null = null;
 
+	get blocks(): ChatBlock[] {
+		return this.blocksState;
+	}
+
 	get messages(): ChatMessage[] {
-		return this.messagesState;
+		return this.blocksState
+			.filter((block) => block.type === 'user' || block.type === 'assistant')
+			.map((block) => ({
+				role: block.type === 'user' ? 'user' : 'assistant',
+				content: block.text ?? ''
+			}));
 	}
 
 	get sessions(): ChatSession[] {
@@ -104,11 +108,22 @@ class ChatState implements ChatController {
 	}
 
 	get streamText(): string {
-		return this.streamTextState;
+		const streaming = [...this.blocksState]
+			.reverse()
+			.find((block) => block.type === 'assistant' && block.streaming);
+		return streaming?.text ?? '';
 	}
 
-	get toolCalls(): ToolCall[] {
-		return this.toolCallsState;
+	get toolCalls(): ChatBlock[] {
+		return this.blocksState.filter((block) => block.type === 'tool');
+	}
+
+	get state(): chatStateResponse | null {
+		return this.stateValue;
+	}
+
+	get stateError(): string | null {
+		return this.stateErrorValue;
 	}
 
 	get copiedIndex(): number {
@@ -117,6 +132,44 @@ class ChatState implements ChatController {
 
 	set copiedIndex(value: number) {
 		this.copiedIndexState = value;
+	}
+
+	async start() {
+		await Promise.all([this.refreshState(), this.refreshSessions()]);
+		await this.maybeRestoreSession();
+	}
+
+	private async maybeRestoreSession() {
+		if (this.currentIdState || this.stateValue?.state !== 'ready') return;
+		const saved = savedSessionId();
+		if (saved) await this.switchSession(saved);
+	}
+
+	async refreshState() {
+		if (this.stateTimer) {
+			clearTimeout(this.stateTimer);
+			this.stateTimer = null;
+		}
+		try {
+			const next = await getChatState();
+			this.stateValue = next;
+			this.stateErrorValue = null;
+			if (next.state === 'starting') {
+				this.stateTimer = setTimeout(() => void this.refreshState(), 2000);
+			}
+			if (next.state === 'ready') await this.maybeRestoreSession();
+		} catch (e) {
+			this.stateErrorValue = errorMessage(e);
+			this.stateValue = { state: 'error', error: this.stateErrorValue };
+		}
+	}
+
+	dispose() {
+		if (this.stateTimer) {
+			clearTimeout(this.stateTimer);
+			this.stateTimer = null;
+		}
+		this.liveRequest?.abort();
 	}
 
 	async refreshSessions() {
@@ -129,18 +182,17 @@ class ChatState implements ChatController {
 
 	async switchSession(id: string) {
 		this.currentIdState = id;
-		this.streamTextState = '';
+		rememberSessionId(id);
 		this.copiedIndexState = -1;
+		this.errorState = null;
 		if (!id) {
-			this.messagesState = [];
+			this.blocksState = [];
 			return;
 		}
 		try {
 			const res = await getChatSessionsId(id);
-			this.messagesState = res.messages.map((m) => ({
-				role: m.role as ChatMessage['role'],
-				content: m.content
-			}));
+			const stored = res.blocks ?? res.messages ?? [];
+			this.blocksState = storedBlockMap(stored);
 		} catch (e) {
 			this.errorState = errorMessage(e);
 		}
@@ -161,64 +213,88 @@ class ChatState implements ChatController {
 		if (id === this.currentIdState) await this.switchSession('');
 	}
 
-	// finishStream commits the streamed answer and refreshes the session list.
-	private finishStream() {
-		if (this.streamTextState) {
-			this.messagesState = [
-				...this.messagesState,
-				{ role: 'assistant', content: this.streamTextState }
-			];
+	async renameSession(id: string, title: string) {
+		try {
+			const res = await patchChatSessionsId(id, { title });
+			this.sessionsState = this.sessionsState.map((session) =>
+				session.id === id ? res.session : session
+			);
+		} catch (e) {
+			this.errorState = errorMessage(e);
 		}
-		this.streamTextState = '';
-		this.toolCallsState = [];
-		void this.refreshSessions();
+	}
+
+	appendBlock(block: ChatBlock) {
+		this.blocksState = [...this.blocksState, block];
+	}
+
+	streamingAssistant(): ChatBlock {
+		const current = [...this.blocksState]
+			.reverse()
+			.find((block) => block.type === 'assistant' && block.streaming);
+		if (current) return current;
+		const created: ChatBlock = {
+			id: `assistant-${++this.blockSeq}`,
+			type: 'assistant',
+			text: '',
+			streaming: true
+		};
+		this.appendBlock(created);
+		return created;
+	}
+
+	updateBlock(id: string, patch: Partial<ChatBlock>) {
+		this.blocksState = this.blocksState.map((block) =>
+			block.id === id ? { ...block, ...patch } : block
+		);
+	}
+
+	finishStreaming() {
+		this.blocksState = this.blocksState.map((block) =>
+			block.streaming ? { ...block, streaming: false } : block
+		);
 	}
 
 	// adoptSession makes the list follow the session the server just minted.
-	private adoptSession(id: string) {
+	adoptSession(id: string) {
 		this.currentIdState = id;
-		if (!this.sessionsState.some((s) => s.id === id)) void this.refreshSessions();
+		rememberSessionId(id);
+		if (!this.sessionsState.some((session) => session.id === id)) void this.refreshSessions();
 	}
 
-	// One SSE event from the stream.
-	private handleEvent(evt: ChatEvent) {
-		switch (evt.type) {
-			case 'session':
-				if (evt.id) this.adoptSession(evt.id);
-				break;
-			case 'delta':
-				this.streamTextState += evt.text ?? '';
-				break;
-			case 'tool':
-				this.toolCallsState = [
-					...this.toolCallsState,
-					{
-						id: ++this.toolSeq,
-						name: evt.name ?? '',
-						app: evt.app,
-						display: evt.display,
-						tool: evt.tool
-					}
-				];
-				break;
-			case 'done':
-				this.finishStream();
-				break;
-			case 'error':
-				this.errorState = evt.message ?? 'The assistant failed to answer.';
-				this.toolCallsState = [];
-				break;
-		}
+	allBlocks(): ChatBlock[] {
+		return this.blocksState;
 	}
 
-	private parseEvents(raw: string) {
+	setError(message: string) {
+		this.errorState = message;
+	}
+
+	reloadCurrent() {
+		if (this.currentIdState) void this.switchSession(this.currentIdState);
+	}
+
+	nextId(prefix: string): string {
+		if (prefix === 'tool') return `tool-${++this.toolSeq}`;
+		return `${prefix}-${++this.blockSeq}`;
+	}
+
+	handleEvent(evt: ProxyEvent) {
+		handleChatEvent(this, evt);
+	}
+
+	parseEvents(raw: string) {
 		for (const line of raw.split('\n')) {
 			if (!line.startsWith('data:')) continue;
-			this.handleEvent(JSON.parse(line.slice(5).trim()));
+			try {
+				this.handleEvent(JSON.parse(line.slice(5).trim()));
+			} catch {
+				// Ignore malformed frames; the next frame still renders.
+			}
 		}
 	}
 
-	private async readStream(res: Response) {
+	async readStream(res: Response) {
 		const reader = res.body!.getReader();
 		const decoder = new TextDecoder();
 		let buf = '';
@@ -237,12 +313,8 @@ class ChatState implements ChatController {
 		}
 	}
 
-	// streamTurn carries one turn to its end: the request stays live until the
-	// stream closes, and an abort keeps the text that already arrived.
-	private async streamTurn(request: (signal: AbortSignal) => Promise<Response>) {
+	async streamTurn(request: (signal: AbortSignal) => Promise<Response>) {
 		this.errorState = null;
-		this.streamTextState = '';
-		this.toolCallsState = [];
 		this.copiedIndexState = -1;
 		this.pendingState = true;
 		this.liveRequest = new AbortController();
@@ -254,44 +326,32 @@ class ChatState implements ChatController {
 			}
 			await this.readStream(res);
 		} catch (e) {
-			this.handleTurnFailure(e);
+			if (!this.liveRequest?.signal.aborted) this.errorState = errorMessage(e);
 		} finally {
+			this.finishStreaming();
 			this.pendingState = false;
 			this.liveRequest = null;
 		}
 	}
 
-	private handleTurnFailure(e: unknown) {
-		if (this.liveRequest?.signal.aborted) {
-			if (this.streamTextState) {
-				this.messagesState = [
-					...this.messagesState,
-					{ role: 'assistant', content: this.streamTextState }
-				];
-			}
-			this.toolCallsState = [];
-			this.streamTextState = '';
-			return;
-		}
-		this.errorState = errorMessage(e);
-		this.toolCallsState = [];
-	}
-
 	async send(text: string) {
 		const prompt = text.trim();
 		if (!prompt || this.pendingState) return;
-		this.messagesState = [...this.messagesState, { role: 'user', content: prompt }];
+		if (this.stateValue && this.stateValue.state !== 'ready') return;
+		this.appendBlock({
+			id: `user-${++this.blockSeq}`,
+			type: 'user',
+			text: prompt
+		});
+		const key = newKey();
 		await this.streamTurn((signal) =>
-			postChat({ session_id: this.currentIdState, message: prompt }, signal)
+			fetch('/api/chat/turns', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
+				body: JSON.stringify({ session_id: this.currentIdState, message: prompt }),
+				signal
+			})
 		);
-	}
-
-	async regenerate() {
-		if (!this.currentIdState || this.pendingState) return;
-		const last = this.messagesState[this.messagesState.length - 1];
-		if (!last || last.role !== 'assistant') return;
-		this.messagesState = this.messagesState.slice(0, -1);
-		await this.streamTurn((signal) => postChatSessionsIdRegenerate(this.currentIdState, signal));
 	}
 
 	stop() {

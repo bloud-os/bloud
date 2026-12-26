@@ -13,12 +13,28 @@
 		onselect: (id: string) => void;
 		onnew: () => void;
 		ondelete: (id: string) => void;
+		onrename: (id: string, title: string) => void;
 	}
 
-	let { sessions, currentId, onselect, onnew, ondelete }: Props = $props();
+	let { sessions, currentId, onselect, onnew, ondelete, onrename }: Props = $props();
 
 	// The session the delete dialog names. Null closes the dialog.
 	let pendingDelete = $state<ChatSession | null>(null);
+	let renamingId = $state<string | null>(null);
+	let renameText = $state('');
+
+	function startRename(session: ChatSession) {
+		renamingId = session.id;
+		renameText = titleOf(session);
+	}
+
+	function commitRename() {
+		if (!renamingId) return;
+		const title = renameText.trim();
+		const id = renamingId;
+		renamingId = null;
+		if (title) onrename(id, title);
+	}
 
 	function titleOf(s: ChatSession): string {
 		return s.title || 'Untitled';
@@ -48,14 +64,35 @@
 		{/if}
 		{#each sessions as s (s.id)}
 			<div class="session-row" class:active={s.id === currentId}>
-				<button
-					class="sess-title"
-					type="button"
-					title={titleOf(s)}
-					onclick={() => onselect(s.id)}
-				>
-					{titleOf(s)}
-				</button>
+				{#if renamingId === s.id}
+					<input
+						class="sess-rename"
+						aria-label="Conversation title"
+						bind:value={renameText}
+						onblur={commitRename}
+						onkeydown={(e) => {
+							if (e.key === 'Enter') commitRename();
+							if (e.key === 'Escape') renamingId = null;
+						}}
+					/>
+				{:else}
+					<button
+						class="sess-title"
+						type="button"
+						title={titleOf(s)}
+						onclick={() => onselect(s.id)}
+					>
+						{titleOf(s)}
+					</button>
+					<button
+						class="sess-rename-btn"
+						type="button"
+						aria-label={`Rename conversation "${titleOf(s)}"`}
+						onclick={() => startRename(s)}
+					>
+						<Icon name="edit" size={15} />
+					</button>
+				{/if}
 				<button
 					class="sess-delete"
 					type="button"
@@ -216,6 +253,20 @@
 		font-weight: 600;
 	}
 
+	.sess-rename {
+		flex: 1;
+		min-width: 0;
+		min-height: 34px;
+		padding: 0 8px;
+		border: 1px solid var(--color-border-strong);
+		border-radius: 8px;
+		background: var(--color-bg-elevated);
+		color: var(--color-text);
+		font-family: var(--font-sans);
+		font-size: 0.78rem;
+	}
+
+	.sess-rename-btn,
 	.sess-delete {
 		display: inline-flex;
 		align-items: center;
@@ -229,6 +280,11 @@
 		background: transparent;
 		color: var(--color-text-muted);
 		cursor: pointer;
+	}
+
+	.sess-rename-btn:hover {
+		background: var(--color-bg-subtle);
+		color: var(--color-text);
 	}
 
 	.sess-delete:hover {
