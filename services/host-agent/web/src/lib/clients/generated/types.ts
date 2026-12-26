@@ -60,19 +60,16 @@ export interface CatalogResponse {
 	installBlockers?: Record<string, string[]>;
 }
 
-export interface ChatMessage {
-	content: string;
-	created_at: string;
-	id: number;
-	role: string;
-	session_id: string;
-}
-
 export interface ChatSession {
-	created_at: string;
 	id: string;
-	title: string;
-	updated_at: string;
+	last_active?: number;
+	message_count?: number;
+	model?: string;
+	parent_session_id?: string;
+	preview?: string;
+	source?: string;
+	started_at?: number;
+	title?: string;
 }
 
 export interface ClientAccess {
@@ -541,6 +538,33 @@ export interface capabilityWriteRequest {
 	model: string;
 }
 
+export interface chatApprovalAnsweredEvent {
+	choice: string;
+	request_id?: string;
+	type: string;
+}
+
+export interface chatApprovalEvent {
+	app?: string;
+	choices?: string[];
+	command?: string;
+	description?: string;
+	display?: string;
+	effect?: string;
+	icon?: string;
+	name?: string;
+	request_id?: string;
+	tier?: string;
+	tool?: string;
+	type: string;
+}
+
+export interface chatCommentaryEvent {
+	message_id?: string;
+	text: string;
+	type: string;
+}
+
 export interface chatDeltaEvent {
 	text: string;
 	type: string;
@@ -555,14 +579,82 @@ export interface chatErrorEvent {
 	type: string;
 }
 
+export interface chatProxyDeltaEvent {
+	message_id?: string;
+	text: string;
+	type: string;
+}
+
+export interface chatProxyDoneEvent {
+	cancelled?: boolean;
+	output?: string;
+	status?: string;
+	type: string;
+	usage?: Record<string, unknown>;
+}
+
+export interface chatProxyErrorEvent {
+	message: string;
+	type: string;
+}
+
+export interface chatProxyToolEvent {
+	app?: string;
+	command?: string;
+	display?: string;
+	duration?: number;
+	effect?: string;
+	error?: boolean;
+	icon?: string;
+	name?: string;
+	preview?: string;
+	tier?: string;
+	tool?: string;
+	tool_call_id?: string;
+	type: string;
+}
+
+export interface chatReasoningEvent {
+	message_id?: string;
+	text: string;
+	type: string;
+}
+
 export interface chatRequest {
 	message: string;
 	session_id: string;
 }
 
+export interface chatResyncEvent {
+	type: string;
+}
+
+export interface chatRunStateEvent {
+	status: string;
+	type: string;
+}
+
 export interface chatSessionEvent {
 	id: string;
 	type: string;
+}
+
+export interface chatSessionRenameRequest {
+	title: string;
+}
+
+export interface chatSessionResponse {
+	blocks: chatTranscriptBlock[];
+	messages: chatTranscriptBlock[];
+	session: ChatSession;
+}
+
+export interface chatStateResponse {
+	error?: string;
+	logs_url?: string;
+	model?: string;
+	state: string;
+	status?: string;
 }
 
 export interface chatToolEvent {
@@ -571,6 +663,36 @@ export interface chatToolEvent {
 	name: string;
 	tool?: string;
 	type: string;
+}
+
+export interface chatTranscriptBlock {
+	app?: string;
+	choice?: string;
+	choices?: string[];
+	command?: string;
+	description?: string;
+	display?: string;
+	duration?: number;
+	effect?: string;
+	error?: boolean;
+	icon?: string;
+	id?: string;
+	message?: string;
+	name?: string;
+	preview?: string;
+	request_id?: string;
+	role?: string;
+	status?: string;
+	text?: string;
+	tier?: string;
+	tool?: string;
+	tool_call_id?: string;
+	type: string;
+}
+
+export interface chatTurnRequest {
+	message: string;
+	session_id: string;
 }
 
 export interface createUserRequest {
@@ -712,11 +834,6 @@ export interface mcpWriteEnabledResponse {
 
 export interface publicURLResponse {
 	url: string;
-}
-
-export interface sessionResponse {
-	messages: ChatMessage[];
-	session: ChatSession;
 }
 
 export interface setExternalAppRequest {

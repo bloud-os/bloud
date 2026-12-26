@@ -195,7 +195,7 @@ Host-agent keeps the browser contract and removes the agent loop.
 | Route | Hermes call |
 |---|---|
 | `GET /api/chat/state` | none. Reads the inference condition, the Hermes derived-install state, the `agentApi` binding, and the cached `/v1/capabilities` map. |
-| `POST /api/chat/turns` | creates a session with `POST /api/sessions` when the body has no `session_id`, then `POST /v1/runs` with `{"input": message, "session_id": id}` and an `Idempotency-Key`, then streams `GET /v1/runs/{run_id}/events` as enriched SSE. |
+| `POST /api/chat/turns` | creates a session with `POST /api/sessions` when the body has no `session_id`, then streams `POST /api/sessions/{id}/chat/stream` with `{"message": message}` as enriched SSE. A retried turn with the same `Idempotency-Key` attaches to the stored frames. |
 | `GET /api/chat/runs/{run_id}/events` | reattaches to `GET /v1/runs/{run_id}/events` with `Last-Event-ID`. |
 | `GET /api/chat/runs/{run_id}` | `GET /v1/runs/{run_id}`. Used after a page reload to learn the run status and any pending approval. |
 | `POST /api/chat/runs/{run_id}/approval` | `POST /v1/runs/{run_id}/approval` with `{"request_id": id, "choice": choice}`. |
@@ -205,6 +205,10 @@ Host-agent keeps the browser contract and removes the agent loop.
 | `GET /api/chat/sessions/{id}` | `GET /api/sessions/{id}` and `/messages`. |
 | `PATCH /api/chat/sessions/{id}` | `PATCH /api/sessions/{id}` for the title. |
 | `DELETE /api/chat/sessions/{id}` | `DELETE /api/sessions/{id}`. |
+
+The routed origin forwards the `/v1` prefix only. The proxy sends `/api/*` calls
+to the gateway loopback listener (`127.0.0.1:8642`), which serves the whole
+agent API.
 
 `GET /api/chat/state` answers one of four states:
 
@@ -228,17 +232,23 @@ Hermes run events arrive with an event name, `run_id`, `seq`, `timestamp`, and e
 | Hermes event | Chat page event | Fields the page uses |
 |---|---|---|
 | `run.started`, `run.queued` | `run_state` | status |
-| `message.delta` | `delta` | text, message id |
-| `message.interim` | `commentary` | text |
+| `assistant.delta`, `message.delta` | `delta` | text, message id |
+| `assistant.commentary`, `message.interim` | `commentary` | text |
+| `reasoning.available`, `tool.progress` with `tool_name: _thinking` | `reasoning` | text |
 | `tool.started` | `tool_started` | tool_call_id, tool name, preview |
 | `tool.completed` | `tool_completed` | tool_call_id, duration, error flag, preview |
-| `reasoning.available` | `reasoning` | text |
+| `tool.failed` | `tool_completed` | error flag |
 | `approval.request` | `approval` | request_id, description, command, effect, choices, tool identity |
 | `approval.responded` | `approval_answered` | request_id, choice |
 | `run.completed` | `done` | output, usage, status |
-| `run.failed` | `error` | message |
+| `run.failed`, `error` | `error` | message |
 | `run.cancelled`, `run.interrupted` | `done` | cancelled flag |
 | `replay.truncated` | `resync` | the page reloads the stored transcript |
+
+The pinned `approval.request` event carries no tool name and no arguments. The
+proxy takes the tool identity from the `tool.started` event of the same run.
+The `run.completed` event carries the stored messages. The proxy reads their
+reasoning text and sends the full text after a truncated preview.
 
 Tool identity is added for every `tool_*` and `approval` event:
 

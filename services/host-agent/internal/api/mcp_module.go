@@ -483,20 +483,28 @@ func (m *mcpModule) bloudListUsers(
 	return nil, out, nil
 }
 
+type mcpExternalAppList struct {
+	Apps []externalAppResponse `json:"apps"`
+}
+
 // bloudListExternalApps lists the external apps in the same response shape
 // the dashboard's external-apps route serves. Credential values are never
 // returned: the response names the contracts that have a credential stored,
-// never the values.
+// never the values. It returns an object because MCP requires every tool
+// output schema to have type "object".
 func (m *mcpModule) bloudListExternalApps(
 	_ context.Context,
 	_ *mcp.CallToolRequest,
 	_ struct{},
-) (*mcp.CallToolResult, []externalAppResponse, error) {
+) (*mcp.CallToolResult, mcpExternalAppList, error) {
 	apps, err := m.externalMod.ListExternalApps()
 	if err != nil {
-		return nil, nil, err
+		return nil, mcpExternalAppList{}, err
 	}
-	return nil, apps, nil
+	if apps == nil {
+		apps = []externalAppResponse{}
+	}
+	return nil, mcpExternalAppList{Apps: apps}, nil
 }
 
 // ---- Control-plane write tools ----

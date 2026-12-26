@@ -269,7 +269,7 @@ worked example of the shape above.
 | Check | What it answers |
 |---|---|
 | `api-smoke` | Does the API answer, and does it agree with itself? |
-| `chat-search` | Does the top search start one chat turn, and does a reload or empty prompt send nothing? |
+| `chat-search` | Do the live chat states, an MCP tool card in both schemes, and the top search handoff work against Hermes? |
 | `app-health <app>` | One app: orchestrator state, its own address, a signed-in page, an anonymous one. |
 | `dashboard` | Does the dashboard render the grid, the catalog, and the gate? |
 | `next-look` | The next look: its routes, the look toggle, install and remove, the terminal, and logs. |

@@ -1,0 +1,198 @@
+{
+  "approved": {
+    "object": "list",
+    "session_id": "approved-session",
+    "data": [
+      {
+        "id": 6,
+        "session_id": "approved-session",
+        "role": "user",
+        "content": "please remove it",
+        "tool_call_id": null,
+        "tool_calls": null,
+        "tool_name": null,
+        "timestamp": 1798256547.697187,
+        "token_count": null,
+        "finish_reason": null,
+        "reasoning": null,
+        "reasoning_content": null,
+        "display_kind": "internal_notification"
+      },
+      {
+        "id": 7,
+        "session_id": "approved-session",
+        "role": "assistant",
+        "content": "I will remove that directory.",
+        "tool_call_id": null,
+        "tool_calls": [
+          {
+            "id": "call_1",
+            "call_id": "call_1",
+            "response_item_id": "fc_1",
+            "type": "function",
+            "function": {
+              "name": "terminal",
+              "arguments": "{\"command\": \"rm -rf /tmp/bloud-hermes-approval-test\"}"
+            }
+          }
+        ],
+        "tool_name": null,
+        "timestamp": 1798256547.9072013,
+        "token_count": null,
+        "finish_reason": "tool_calls",
+        "reasoning": "I should remove the test directory after checking it.",
+        "reasoning_content": "I should remove the test directory after checking it.",
+        "display_kind": null
+      },
+      {
+        "id": 8,
+        "session_id": "approved-session",
+        "role": "tool",
+        "content": "{\"output\": \"\", \"exit_code\": 0, \"error\": null, \"approval\": \"Command required approval (delete in root path) and was approved by the user.\"}",
+        "tool_call_id": "call_1",
+        "tool_calls": null,
+        "tool_name": "terminal",
+        "timestamp": 1798256547.989,
+        "token_count": null,
+        "finish_reason": null,
+        "reasoning": null,
+        "reasoning_content": null,
+        "display_kind": null
+      },
+      {
+        "id": 9,
+        "session_id": "approved-session",
+        "role": "assistant",
+        "content": "All done.",
+        "tool_call_id": null,
+        "tool_calls": null,
+        "tool_name": null,
+        "timestamp": 1798256548.0052018,
+        "token_count": null,
+        "finish_reason": "stop",
+        "reasoning": "The command finished. I can answer now.",
+        "reasoning_content": "The command finished. I can answer now.",
+        "display_kind": null
+      },
+      {
+        "id": 10,
+        "session_id": "approved-session",
+        "role": "session_meta",
+        "content": null,
+        "tool_call_id": null,
+        "tool_calls": null,
+        "tool_name": null,
+        "timestamp": 1798256548.0692747,
+        "token_count": null,
+        "finish_reason": null,
+        "reasoning": null,
+        "reasoning_content": null,
+        "display_kind": null
+      }
+    ],
+    "pagination": {
+      "limit": 500,
+      "offset": 0,
+      "order": "oldest",
+      "returned": 5
+    }
+  },
+  "denied": {
+    "object": "list",
+    "session_id": "denied-session",
+    "data": [
+      {
+        "id": 11,
+        "session_id": "denied-session",
+        "role": "user",
+        "content": "please remove it",
+        "tool_call_id": null,
+        "tool_calls": null,
+        "tool_name": null,
+        "timestamp": 1798256659.88876,
+        "token_count": null,
+        "finish_reason": null,
+        "reasoning": null,
+        "reasoning_content": null,
+        "display_kind": "internal_notification"
+      },
+      {
+        "id": 12,
+        "session_id": "denied-session",
+        "role": "assistant",
+        "content": "I will remove that directory.",
+        "tool_call_id": null,
+        "tool_calls": [
+          {
+            "id": "call_1",
+            "call_id": "call_1",
+            "response_item_id": "fc_1",
+            "type": "function",
+            "function": {
+              "name": "terminal",
+              "arguments": "{\"command\": \"rm -rf /tmp/bloud-hermes-approval-test\"}"
+            }
+          }
+        ],
+        "tool_name": null,
+        "timestamp": 1798256660.0782714,
+        "token_count": null,
+        "finish_reason": "tool_calls",
+        "reasoning": "I should remove the test directory after checking it.",
+        "reasoning_content": "I should remove the test directory after checking it.",
+        "display_kind": null
+      },
+      {
+        "id": 13,
+        "session_id": "denied-session",
+        "role": "tool",
+        "content": "{\"output\": \"\", \"exit_code\": -1, \"error\": \"BLOCKED: Command denied by user. The user has NOT consented to this action. Do NOT retry this command, do NOT rephrase it, and do NOT attempt the same outcome via a different command. Stop the current workflow and wait for the user to respond before taking any further destructive or irreversible action.\", \"status\": \"blocked\", \"user_summary\": \"You denied this command \u2014 it did not run.\"}",
+        "tool_call_id": "call_1",
+        "tool_calls": null,
+        "tool_name": "terminal",
+        "timestamp": 1798256660.1443534,
+        "token_count": null,
+        "finish_reason": null,
+        "reasoning": null,
+        "reasoning_content": null,
+        "display_kind": null
+      },
+      {
+        "id": 14,
+        "session_id": "denied-session",
+        "role": "assistant",
+        "content": "All done.",
+        "tool_call_id": null,
+        "tool_calls": null,
+        "tool_name": null,
+        "timestamp": 1798256660.1651146,
+        "token_count": null,
+        "finish_reason": "stop",
+        "reasoning": "The command finished. I can answer now.",
+        "reasoning_content": "The command finished. I can answer now.",
+        "display_kind": null
+      },
+      {
+        "id": 15,
+        "session_id": "denied-session",
+        "role": "session_meta",
+        "content": null,
+        "tool_call_id": null,
+        "tool_calls": null,
+        "tool_name": null,
+        "timestamp": 1798256660.2109294,
+        "token_count": null,
+        "finish_reason": null,
+        "reasoning": null,
+        "reasoning_content": null,
+        "display_kind": null
+      }
+    ],
+    "pagination": {
+      "limit": 500,
+      "offset": 0,
+      "order": "oldest",
+      "returned": 5
+    }
+  }
+}

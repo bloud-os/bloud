@@ -1,0 +1,246 @@
+{
+  "image": "docker.io/nousresearch/hermes-agent:v0.23.6",
+  "version": "v0.23.6",
+  "features": [
+    "chat_completions",
+    "chat_completions_streaming",
+    "responses_api",
+    "responses_streaming",
+    "run_submission",
+    "run_status",
+    "run_events_sse",
+    "run_stop",
+    "run_steer",
+    "run_approval_response",
+    "tool_progress_events",
+    "approval_events",
+    "session_resources",
+    "model_options",
+    "session_chat",
+    "session_chat_streaming",
+    "session_fork",
+    "session_model_lock",
+    "reasoning_streaming",
+    "skills_api",
+    "run_unknown_resolution"
+  ],
+  "endpoints": [
+    {
+      "method": "GET",
+      "path": "/health"
+    },
+    {
+      "method": "GET",
+      "path": "/health/detailed"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/health"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/models"
+    },
+    {
+      "method": "GET",
+      "path": "/api/model/options"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/capabilities"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/skills"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/toolsets"
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions"
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions"
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/sessions/{session_id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/sessions/{session_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/api/sessions/{session_id}/messages"
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/fork"
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/chat"
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/chat/stream"
+    },
+    {
+      "method": "POST",
+      "path": "/api/sessions/{session_id}/model"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/chat/completions"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/responses"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/responses/{response_id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/v1/responses/{response_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/platforms/{platform}/events"
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs"
+    },
+    {
+      "method": "POST",
+      "path": "/api/jobs"
+    },
+    {
+      "method": "GET",
+      "path": "/api/jobs/{job_id}"
+    },
+    {
+      "method": "PATCH",
+      "path": "/api/jobs/{job_id}"
+    },
+    {
+      "method": "DELETE",
+      "path": "/api/jobs/{job_id}"
+    },
+    {
+      "method": "POST",
+      "path": "/api/jobs/{job_id}/pause"
+    },
+    {
+      "method": "POST",
+      "path": "/api/jobs/{job_id}/resume"
+    },
+    {
+      "method": "POST",
+      "path": "/api/jobs/{job_id}/run"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/room-members/invitations"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/room-members/capabilities"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/room-members/grants/refresh"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/room-members/grants/revoke"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/room-members/runs/close"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/runs"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/runs/{run_id}"
+    },
+    {
+      "method": "GET",
+      "path": "/v1/runs/{run_id}/events"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/approval"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/clarify"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/steer"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/resolve-unknown"
+    },
+    {
+      "method": "POST",
+      "path": "/v1/runs/{run_id}/stop"
+    },
+    {
+      "method": "POST",
+      "path": "/api/cron/fire"
+    }
+  ],
+  "session_stream_events": [
+    "run.started",
+    "message.started",
+    "assistant.delta",
+    "assistant.commentary",
+    "tool.progress",
+    "tool.started",
+    "tool.completed",
+    "tool.failed",
+    "approval.request",
+    "assistant.completed",
+    "run.completed",
+    "error",
+    "done"
+  ],
+  "approval_request_event": {
+    "event": "approval.request",
+    "run_id": "run_example",
+    "timestamp": 1798256547.5,
+    "command": "rm -rf /tmp/bloud-hermes-approval-test",
+    "pattern_key": "recursive_delete",
+    "pattern_keys": [
+      "recursive_delete"
+    ],
+    "description": "delete in root path",
+    "allow_permanent": true,
+    "allow_session": true,
+    "request_id": "req_example",
+    "timeout_s": 300,
+    "message_id": "msg_example",
+    "choices": [
+      "once",
+      "session",
+      "always",
+      "deny"
+    ]
+  }
+}

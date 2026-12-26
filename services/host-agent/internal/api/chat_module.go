@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/bloud-os/bloud/pkg/configurator"
@@ -42,6 +43,10 @@ type chatModule struct {
 	// rather than failing.
 	containers containersvc.Service
 	logger     *slog.Logger
+	// proxy holds the Hermes chat proxy state. It is built on first use so
+	// tests that construct chatModule directly keep working.
+	proxyOnce  sync.Once
+	proxyState *chatProxy
 }
 
 // NewChatModule wires a chatModule over the endpoint pool, the read stores the
@@ -63,10 +68,15 @@ func NewChatModule(
 // events as the chat route.
 func NewChatRouter(mod *chatModule, r chi.Router) {
 	r.Post("/chat", mod.ChatHandler())
-	r.Get("/chat/sessions", mod.ListSessionsHandler())
-	r.Post("/chat/sessions", mod.CreateSessionHandler())
-	r.Get("/chat/sessions/{id}", mod.GetSessionHandler())
-	r.Delete("/chat/sessions/{id}", mod.DeleteSessionHandler())
+	r.Get("/chat/state", mod.ChatStateHandler())
+	r.Post("/chat/turns", mod.ChatTurnHandler())
+	r.Get("/chat/runs/{run_id}", mod.ChatRunStatusHandler())
+	r.Get("/chat/runs/{run_id}/events", mod.ChatRunEventsHandler())
+	r.Get("/chat/sessions", mod.ProxyListSessionsHandler())
+	r.Post("/chat/sessions", mod.ProxyCreateSessionHandler())
+	r.Get("/chat/sessions/{id}", mod.ProxyGetSessionHandler())
+	r.Patch("/chat/sessions/{id}", mod.ProxyRenameSessionHandler())
+	r.Delete("/chat/sessions/{id}", mod.ProxyDeleteSessionHandler())
 	r.Post("/chat/sessions/{id}/regenerate", mod.RegenerateHandler())
 }
 

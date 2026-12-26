@@ -388,6 +388,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 		// single request. Non-streaming routes opt in explicitly via With().
 		requestTimeout: middleware.Timeout(60 * time.Second),
 	}
+	mods.chat.SetProxyHosts(cfg.Hosts)
 	// The MCP module is built last: it reads through the finished set.
 	mods.mcp = newMCPModule(deps, cfg, mods)
 	return mods

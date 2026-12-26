@@ -8,27 +8,12 @@
 	import ChatNextComposer from './ChatNextComposer.svelte';
 	import McpConnectionPanel from './McpConnectionPanel.svelte';
 	import type { ChatController } from './chatController.svelte';
-	import { useAIPool } from '$lib/store';
-	import { chatSetupNotice } from '$lib/utils/chatSetupNotice';
 
 	interface Props {
 		chat: ChatController;
 	}
 
 	let { chat }: Props = $props();
-
-	const ai = useAIPool({ refreshModels: false });
-
-	// Chat answers only when the inference capability points at a real endpoint,
-	// which is the same condition the server's turn resolver checks.
-	const setupNotice = $derived(
-		chatSetupNotice({
-			loading: ai.loading,
-			error: ai.error,
-			endpoints: ai.endpoints,
-			inference: ai.capability('inference')
-		})
-	);
 
 	let draft = $state('');
 	let focusRequest = $state(0);
@@ -64,20 +49,18 @@
 			onselect={(id) => void chat.switchSession(id)}
 			onnew={startNewChat}
 			ondelete={(id) => void chat.removeSession(id)}
+			onrename={(id, title) => void chat.renameSession(id, title)}
 		/>
 
 		<div class="chat-card">
 			<ChatNextTranscript
-				messages={chat.messages}
-				toolCalls={chat.toolCalls}
+				blocks={chat.blocks}
 				pending={chat.pending}
-				streamText={chat.streamText}
 				copiedIndex={chat.copiedIndex}
 				oncopied={(index) => (chat.copiedIndex = index)}
-				onregenerate={() => void chat.regenerate()}
-				regenerateDisabled={chat.pending}
-				notice={setupNotice}
 				onsuggest={useSuggestion}
+				serviceState={chat.state}
+				stateError={chat.stateError}
 			/>
 
 			<div class="chat-composer">
@@ -85,13 +68,15 @@
 					<div class="error" role="alert">{chat.error}</div>
 				{/if}
 
-				<ChatNextComposer
-					bind:value={draft}
-					pending={chat.pending}
-					{focusRequest}
-					onsend={(text) => void chat.send(text)}
-					onstop={() => chat.stop()}
-				/>
+				{#if chat.state?.state === 'ready'}
+					<ChatNextComposer
+						bind:value={draft}
+						pending={chat.pending}
+						{focusRequest}
+						onsend={(text) => void chat.send(text)}
+						onstop={() => chat.stop()}
+					/>
+				{/if}
 
 				<McpConnectionPanel />
 			</div>

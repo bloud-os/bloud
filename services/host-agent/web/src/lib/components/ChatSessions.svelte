@@ -21,10 +21,36 @@
 		onselect: (id: string) => void;
 		onnew: () => void;
 		ondelete: (id: string) => void;
+		onrename: (id: string, title: string) => void;
 		onclose?: () => void;
 	}
 
-	let { sessions, currentId, visible = false, open = false, onselect, onnew, ondelete, onclose }: Props = $props();
+	let {
+		sessions,
+		currentId,
+		visible = false,
+		open = false,
+		onselect,
+		onnew,
+		ondelete,
+		onrename,
+		onclose
+	}: Props = $props();
+	let renamingId = $state<string | null>(null);
+	let renameText = $state('');
+
+	function startRename(session: ChatSession) {
+		renamingId = session.id;
+		renameText = titleOf(session);
+	}
+
+	function commitRename() {
+		if (!renamingId) return;
+		const title = renameText.trim();
+		const id = renamingId;
+		renamingId = null;
+		if (title) onrename(id, title);
+	}
 
 	// The session the delete dialog names. Null closes the dialog. The dialog
 	// follows the DeleteUserModal pattern: an alertdialog that names the target
@@ -82,17 +108,38 @@
 		{/if}
 		{#each sessions as s (s.id)}
 			<div class="session-row" class:active={s.id === currentId}>
-				<button
-					class="session-title"
-					type="button"
-					title={titleOf(s)}
-					onclick={() => {
-						onselect(s.id);
-						onclose?.();
-					}}
-				>
-					{titleOf(s)}
-				</button>
+				{#if renamingId === s.id}
+					<input
+						class="session-rename"
+						aria-label="Conversation title"
+						bind:value={renameText}
+						onblur={commitRename}
+						onkeydown={(e) => {
+							if (e.key === 'Enter') commitRename();
+							if (e.key === 'Escape') renamingId = null;
+						}}
+					/>
+				{:else}
+					<button
+						class="session-title"
+						type="button"
+						title={titleOf(s)}
+						onclick={() => {
+							onselect(s.id);
+							onclose?.();
+						}}
+					>
+						{titleOf(s)}
+					</button>
+					<button
+						class="session-rename-btn"
+						type="button"
+						aria-label={`Rename conversation "${titleOf(s)}"`}
+						onclick={() => startRename(s)}
+					>
+						<Icon name="edit" size={16} />
+					</button>
+				{/if}
 				<button
 					class="session-delete"
 					type="button"
@@ -234,6 +281,20 @@
 		font-weight: 600;
 	}
 
+	.session-rename {
+		flex: 1;
+		min-width: 0;
+		min-height: 34px;
+		padding: 0 8px;
+		border: 1px solid var(--color-border-strong);
+		border-radius: var(--radius-md);
+		background: var(--color-bg-elevated);
+		color: var(--color-text);
+		font-family: var(--font-sans);
+		font-size: 0.875rem;
+	}
+
+	.session-rename-btn,
 	.session-delete {
 		display: inline-flex;
 		align-items: center;
@@ -245,6 +306,11 @@
 		color: var(--color-text-muted);
 		cursor: pointer;
 		transition: background 0.15s ease, color 0.15s ease;
+	}
+
+	.session-rename-btn:hover {
+		background: var(--color-bg-subtle);
+		color: var(--color-text);
 	}
 
 	.session-delete:hover {
