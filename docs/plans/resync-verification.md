@@ -150,7 +150,7 @@ It returns contract names, for example `sso` for Paperless-ngx. It is a
 declaration, not a second phase: it runs no code and adds no call. The
 orchestrator reads it after a successful PostStart, writes `verified_at`, and
 clears `verify_mismatch` on the matching `integration_revisions` rows (migration
-18, `docs/plans/edge-revisions.md`). A PostStart error writes `last_error` and
+19, `docs/plans/edge-revisions.md`). A PostStart error writes `last_error` and
 leaves `verified_at` alone. A node that does not implement the interface never
 sets `verified_at`, so its edges read `unknown` in
 `docs/plans/edge-status.md`. That is the honest answer: nothing read them back.
