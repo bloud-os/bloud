@@ -279,6 +279,7 @@ func TestChatProxyTranscriptBlocks(t *testing.T) {
 	assert.Equal(t, "destructive", parsed[3]["tier"])
 	assert.Equal(t, "Removes Immich and its containers. Its data stays on disk.", parsed[3]["effect"])
 	assert.Equal(t, "completed", parsed[3]["status"])
+	assert.Equal(t, "immich", parsed[3]["preview"])
 	assert.Equal(t, "approval", parsed[4]["type"])
 	assert.Equal(t, "delete app", parsed[4]["description"])
 	assert.Equal(t, "approval_answered", parsed[5]["type"])
@@ -732,7 +733,7 @@ func TestChatProxyStateErrorsAndStartingStates(t *testing.T) {
 	assert.Equal(t, chatStateStarting, state.State)
 	assert.Equal(t, "installing", state.Status)
 
-	// Capabilities HTTP failure names the version.
+	// Capabilities 4xx failure names the version.
 	mod = chatProxyFixture(t, "http://127.0.0.1:1", true)
 	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusUnauthorized)
@@ -920,8 +921,9 @@ func TestChatProxyStateRecoversFromCapabilitiesFailure(t *testing.T) {
 	defer server.Close()
 	mod := chatProxyFixture(t, server.URL, true)
 	state := mod.proxy().state(context.Background())
-	assert.Equal(t, chatStateError, state.State)
-	assert.Contains(t, state.Error, "v0.23.6")
+	// A 503 from Hermes capabilities must keep the page polling instead of settling on error.
+	assert.Equal(t, chatStateStarting, state.State)
+	assert.NotContains(t, state.Error, "v0.23.6")
 
 	state = mod.proxy().state(context.Background())
 	assert.Equal(t, chatStateReady, state.State)
@@ -936,6 +938,23 @@ func TestChatProxyStateRecoversFromCapabilitiesFailure(t *testing.T) {
 	assert.Equal(t, 3, calls)
 	assert.Equal(t, "Bearer rotated-key", auths[len(auths)-1])
 	mu.Unlock()
+}
+
+func TestChatProxyStateCapabilitiesGatewayAndTransportFailuresStayStarting(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": map[string]any{"message": "bad gateway"}})
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	state := mod.proxy().state(context.Background())
+	assert.Equal(t, chatStateStarting, state.State)
+	assert.Empty(t, state.Error)
+
+	transport := chatProxyFixture(t, "http://127.0.0.1:1", true)
+	state = transport.proxy().state(context.Background())
+	assert.Equal(t, chatStateStarting, state.State)
+	assert.Empty(t, state.Error)
 }
 
 func TestChatProxyIdempotencyKeyReservesBeforeSessionAndAfterCompletion(t *testing.T) {
@@ -1047,6 +1066,167 @@ func TestChatProxyApprovalDerivesIdentityFromPrecedingToolStarted(t *testing.T) 
 	assert.Equal(t, "destructive", got.Tier)
 	assert.Equal(t, "Runs one command in the container for Immich.", got.Effect)
 	assert.Equal(t, "ls -la", got.Command)
+}
+
+func TestChatProxyTranscriptKeepsArgumentPreviewAndResultStatus(t *testing.T) {
+	mod := chatProxyFixture(t, "http://127.0.0.1:1", true)
+	p := mod.proxy()
+	rows := []map[string]any{
+		{
+			"id": 1.0, "role": "assistant", "content": "working",
+			"tool_calls": []any{map[string]any{
+				"id": "call-1", "function": map[string]any{"name": "mcp__immich-mcp__get_photo", "arguments": `{"name":"sunset"}`},
+			}},
+		},
+		{
+			"id": 2.0, "role": "tool", "tool_call_id": "call-1", "tool_name": "mcp__immich-mcp__get_photo",
+			"content": `{"output":"","exit_code":-1,"error":"BLOCKED: Command denied by user.","status":"blocked"}`,
+		},
+	}
+	blocks := p.transcriptBlocks(rows)
+	var tool *chatTranscriptBlock
+	for i := range blocks {
+		if blocks[i].Type == "tool" {
+			tool = &blocks[i]
+		}
+	}
+	require.NotNil(t, tool)
+	assert.Equal(t, "sunset", tool.Preview)
+	assert.Equal(t, "error", tool.Status)
+	assert.True(t, tool.Error)
+}
+
+func TestChatProxyTranscriptUnwrapsHermesToolCallWrapper(t *testing.T) {
+	mod := chatProxyFixture(t, "http://127.0.0.1:1", true)
+	p := mod.proxy()
+	rows := []map[string]any{
+		{
+			"id": 7.0, "role": "assistant", "content": "",
+			"tool_calls": []any{map[string]any{
+				"id": "call_harness_1",
+				"function": map[string]any{
+					"name":      "tool_call",
+					"arguments": `{"calls":[{"name":"mcp__bloud__bloud_app_status","arguments":{"app":"hermes"}}]}`,
+				},
+			}},
+		},
+		{
+			"id": 8.0, "role": "tool", "tool_call_id": "call_harness_1",
+			"tool_name": "mcp__bloud__bloud_app_status", "content": `{"status":"ok"}`,
+		},
+	}
+	blocks := p.transcriptBlocks(rows)
+	var tool *chatTranscriptBlock
+	for i := range blocks {
+		if blocks[i].Type == "tool" {
+			tool = &blocks[i]
+		}
+	}
+	require.NotNil(t, tool)
+	assert.Equal(t, "call_harness_1", tool.ToolCallID)
+	assert.Equal(t, "bloud-mcp", tool.App)
+	assert.Equal(t, "Bloud MCP", tool.Display)
+	assert.Equal(t, "bloud_app_status", tool.Tool)
+	assert.Equal(t, "read", tool.Tier)
+	assert.Equal(t, "Reports the status of Hermes and its containers.", tool.Effect)
+	assert.Equal(t, "hermes", tool.Preview)
+	assert.Equal(t, "completed", tool.Status)
+}
+
+func TestChatProxySessionStreamUpdatesTruncatedReasoning(t *testing.T) {
+	preview := strings.Repeat("p", 500)
+	full := preview + " and the rest of the reasoning"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_ = json.NewEncoder(w).Encode(map[string]any{"features": map[string]any{
+				"run_events_sse": true, "run_approval_response": true, "session_resources": true, "session_chat_streaming": true,
+			}})
+		case "/api/sessions/sess-1/chat/stream":
+			w.Header().Set("Content-Type", "text/event-stream")
+			_, _ = fmt.Fprintf(w, "event: run.started\ndata: {\"session_id\":\"sess-1\",\"run_id\":\"run-1\"}\n\n")
+			_, _ = fmt.Fprintf(w, "event: reasoning.available\ndata: {\"message_id\":\"7\",\"text\":%q}\n\n", preview)
+			_, _ = fmt.Fprintf(w, "event: run.completed\ndata: {\"run_id\":\"run-1\",\"messages\":[{\"id\":7,\"role\":\"assistant\",\"content\":\"Done\",\"reasoning\":%q}]}\n\n", full)
+			_, _ = fmt.Fprint(w, "event: done\ndata: {}\n\n")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	router := chi.NewRouter()
+	NewChatRouter(mod, router)
+	host := httptest.NewServer(router)
+	defer host.Close()
+
+	resp, err := postTurn(host.URL, "sess-1", "check immich", "key-reasoning")
+	require.NoError(t, err)
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	events := sseEvents(t, string(raw))
+	var reasoning []map[string]any
+	for _, ev := range events {
+		if ev["type"] == "reasoning" {
+			reasoning = append(reasoning, ev)
+		}
+	}
+	require.Len(t, reasoning, 2)
+	assert.Equal(t, preview, reasoning[0]["text"])
+	assert.Equal(t, full, reasoning[1]["text"])
+	assert.Equal(t, "7", reasoning[1]["message_id"])
+}
+
+func TestChatProxySessionsEscapeIDsAndQueryValues(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	var queries []url.Values
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.EscapedPath())
+		queries = append(queries, r.URL.Query())
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/api/sessions":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+		case "/api/sessions/s1?x=2&y=3":
+			_ = json.NewEncoder(w).Encode(map[string]any{"session": map[string]any{"id": "s1?x=2&y=3"}})
+		case "/api/sessions/s1?x=2&y=3/messages":
+			_ = json.NewEncoder(w).Encode(map[string]any{"data": []any{}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	router := chi.NewRouter()
+	NewChatRouter(mod, router)
+	host := httptest.NewServer(router)
+	defer host.Close()
+
+	resp, err := http.Get(host.URL + "/chat/sessions?limit=" + url.QueryEscape("10&source=devil") + "&offset=2")
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	resp, err = http.Get(host.URL + "/chat/sessions/" + url.PathEscape("s1?x=2&y=3"))
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+
+	mu.Lock()
+	defer mu.Unlock()
+	require.Len(t, queries, 3)
+	assert.Equal(t, "10&source=devil", queries[0].Get("limit"))
+	assert.Equal(t, "2", queries[0].Get("offset"))
+	assert.Equal(t, hermesAPIServerSrc, queries[0].Get("source"))
+	assert.Equal(t, "/api/sessions", paths[0])
+	for i, path := range paths[1:] {
+		assert.Contains(t, path, "s1%3Fx")
+		assert.Empty(t, queries[i+1].Get("x"), "an escaped session id must not become query fields")
+		assert.Empty(t, queries[i+1].Get("y"), "an escaped session id must not become query fields")
+	}
 }
 
 func TestChatProxyHelpers(t *testing.T) {

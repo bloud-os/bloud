@@ -7,6 +7,7 @@ export interface ChatBlock {
 	id: string;
 	type: 'user' | 'assistant' | 'commentary' | 'reasoning' | 'tool' | 'approval' | 'approval_answered';
 	text?: string;
+	messageId?: string;
 	streaming?: boolean;
 	toolCallId?: string;
 	name?: string;

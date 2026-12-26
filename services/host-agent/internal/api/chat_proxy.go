@@ -312,7 +312,9 @@ func (p *chatProxy) capabilities(ctx context.Context, binding agentAPIBinding) e
 
 	caps, status, err := p.fetchCapabilities(ctx, binding)
 	if err != nil {
-		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || status == 0 {
+		// Transport failures and gateway 5xx answers mean Hermes is still
+		// starting, so the page keeps polling instead of settling on error.
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || status < 400 || status >= 500 {
 			return err
 		}
 		text := fmt.Sprintf("Hermes %s capabilities failed: %v", binding.Version, err)

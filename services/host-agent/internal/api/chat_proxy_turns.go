@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -182,7 +183,7 @@ func decodeSSEEvent(frame hermesSSEFrame) (map[string]any, bool) {
 }
 
 func (p *chatProxy) openSessionStream(ctx context.Context, binding agentAPIBinding, sessionID, message string) (*http.Response, error) {
-	req, err := p.request(ctx, binding, http.MethodPost, "/api/sessions/"+sessionID+"/chat/stream", map[string]any{
+	req, err := p.request(ctx, binding, http.MethodPost, "/api/sessions/"+url.PathEscape(sessionID)+"/chat/stream", map[string]any{
 		"message": message,
 	})
 	if err != nil {
@@ -213,12 +214,17 @@ func (s *turnSSESink) write(id string, value any) {
 	}
 }
 
-func reasoningFromMessages(raw any) []string {
+type hermesReasoning struct {
+	MessageID string
+	Text      string
+}
+
+func reasoningFromMessages(raw any) []hermesReasoning {
 	rows, ok := raw.([]any)
 	if !ok {
 		return nil
 	}
-	var out []string
+	var out []hermesReasoning
 	for _, rawRow := range rows {
 		row, ok := rawRow.(map[string]any)
 		if !ok || jsonString(row, "role") != "assistant" {
@@ -229,15 +235,15 @@ func reasoningFromMessages(raw any) []string {
 			text = stringValue(row, "reasoning_content")
 		}
 		if text != "" {
-			out = append(out, text)
+			out = append(out, hermesReasoning{MessageID: messageIDString(row), Text: text})
 		}
 	}
 	return out
 }
 
-func reasoningAlreadyEmitted(emitted []string, text string) bool {
+func reasoningAlreadyEmitted(emitted []hermesReasoning, next hermesReasoning) bool {
 	for _, prev := range emitted {
-		if prev == text || strings.Contains(prev, text) || strings.Contains(text, prev) {
+		if prev.Text == next.Text {
 			return true
 		}
 	}
@@ -245,7 +251,7 @@ func reasoningAlreadyEmitted(emitted []string, text string) bool {
 }
 
 func (p *chatProxy) pipeHermesSessionStream(sink *turnSSESink, body io.Reader, onRunID func(string)) {
-	var emittedReasoning []string
+	var emittedReasoning []hermesReasoning
 	_ = readHermesSSE(body, func(frame hermesSSEFrame) bool {
 		ev, ok := decodeSSEEvent(frame)
 		if !ok {
@@ -259,17 +265,17 @@ func (p *chatProxy) pipeHermesSessionStream(sink *turnSSESink, body io.Reader, o
 			return true
 		}
 		if name == "run.completed" {
-			for _, text := range reasoningFromMessages(ev["messages"]) {
-				if reasoningAlreadyEmitted(emittedReasoning, text) {
+			for _, reasoning := range reasoningFromMessages(ev["messages"]) {
+				if reasoningAlreadyEmitted(emittedReasoning, reasoning) {
 					continue
 				}
-				emittedReasoning = append(emittedReasoning, text)
-				sink.write(frame.id, chatReasoningEvent{Type: "reasoning", Text: text})
+				emittedReasoning = append(emittedReasoning, reasoning)
+				sink.write(frame.id, chatReasoningEvent{Type: "reasoning", Text: reasoning.Text, MessageID: reasoning.MessageID})
 			}
 		}
 		if translated := p.translateEvent(ev); translated != nil {
 			if reasoning, ok := translated.(chatReasoningEvent); ok && reasoning.Text != "" {
-				emittedReasoning = append(emittedReasoning, reasoning.Text)
+				emittedReasoning = append(emittedReasoning, hermesReasoning{MessageID: reasoning.MessageID, Text: reasoning.Text})
 			}
 			sink.write(frame.id, translated)
 		}

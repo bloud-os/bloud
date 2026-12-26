@@ -156,7 +156,7 @@ class ChatState implements ChatController {
 			const next = await getChatState();
 			this.stateValue = next;
 			this.stateErrorValue = null;
-			if (next.state === 'starting') {
+			if (next.state === 'starting' || next.state === 'error') {
 				this.stateTimer = setTimeout(() => void this.refreshState(), 2000);
 			}
 			if (next.state === 'ready') {

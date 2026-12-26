@@ -24,6 +24,7 @@
 	let pendingPrompt = $state('');
 	let autoSent = $state(false);
 	let lastSearch = '';
+	let bootstrapped = $state(false);
 
 	$effect(() => {
 		const url = page.url;
@@ -43,7 +44,7 @@
 	});
 
 	$effect(() => {
-		if (!pendingPrompt || autoSent) return;
+		if (!pendingPrompt || autoSent || !bootstrapped) return;
 		const state = chat.state?.state ?? '';
 		if (state === '' || state === 'starting') return;
 		if (state !== 'ready') {
@@ -106,7 +107,9 @@
 	}
 
 	onMount(() => {
-		void chat.start();
+		void chat.start().then(() => {
+			bootstrapped = true;
+		});
 	});
 
 	onDestroy(() => chat.dispose());

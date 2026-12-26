@@ -66,6 +66,45 @@ func toolCallParts(call map[string]any) (id, name string, args map[string]any) {
 	return id, name, args
 }
 
+// Hermes can store MCP calls inside its tool_call wrapper. Expand the inner
+// calls so the transcript keeps the provider identity the live event carried.
+func unwrapToolCalls(calls []map[string]any) []map[string]any {
+	var out []map[string]any
+	for _, call := range calls {
+		id, name, args := toolCallParts(call)
+		innerRows, isWrapper := args["calls"].([]any)
+		if name != "tool_call" || !isWrapper || len(innerRows) == 0 {
+			out = append(out, call)
+			continue
+		}
+		for i, rawInner := range innerRows {
+			inner, ok := rawInner.(map[string]any)
+			if !ok {
+				continue
+			}
+			innerName := stringValue(inner, "name")
+			if innerName == "" {
+				continue
+			}
+			innerID := id
+			if len(innerRows) > 1 {
+				innerID = fmt.Sprintf("%s-%d", id, i)
+			}
+			out = append(out, map[string]any{
+				"id": innerID,
+				"function": map[string]any{
+					"name":      innerName,
+					"arguments": inner["arguments"],
+				},
+			})
+		}
+	}
+	if len(out) == 0 {
+		return calls
+	}
+	return out
+}
+
 func stringsFromAny(raw any) []string {
 	switch v := raw.(type) {
 	case string:
@@ -140,6 +179,31 @@ func (p *chatProxy) appendUserBlock(blocks []chatTranscriptBlock, row map[string
 	return append(blocks, chatTranscriptBlock{Type: "user", ID: baseID, Role: "user", Text: text})
 }
 
+func toolResultStatus(raw string) (status string, hasError bool) {
+	text := strings.TrimSpace(raw)
+	if text == "" {
+		return "completed", false
+	}
+	var envelope map[string]any
+	if json.Unmarshal([]byte(text), &envelope) != nil {
+		return "completed", false
+	}
+	switch strings.ToLower(stringValue(envelope, "status")) {
+	case "blocked", "denied", "error", "failed":
+		return "error", true
+	}
+	if errorText := stringValue(envelope, "error"); errorText != "" {
+		return "error", true
+	}
+	if failed, ok := envelope["error"].(bool); ok && failed {
+		return "error", true
+	}
+	if exitCode, ok := envelope["exit_code"].(float64); ok && exitCode != 0 {
+		return "error", true
+	}
+	return "completed", false
+}
+
 func (p *chatProxy) appendToolRow(
 	blocks []chatTranscriptBlock,
 	row map[string]any,
@@ -149,29 +213,32 @@ func (p *chatProxy) appendToolRow(
 	callID := stringValue(row, "tool_call_id")
 	rawContent := contentText(row["content"])
 	text := truncatePreview(rawContent, 500)
-	var anchor chatTranscriptBlock
+	status, hasError := toolResultStatus(rawContent)
 	if idx, ok := toolIndex[callID]; ok && callID != "" {
-		blocks[idx].Preview = text
-		blocks[idx].Status = "completed"
-		anchor = blocks[idx]
-	} else {
-		name := stringValue(row, "tool_name")
-		if name == "" {
-			name = stringValue(row, "name")
+		anchor := &blocks[idx]
+		if anchor.Preview == "" {
+			anchor.Preview = text
 		}
-		identity := p.enrichTool(name, nil)
-		anchor = chatTranscriptBlock{
-			Type: "tool", ID: callID, ToolCallID: callID, Name: name, Tool: identity.Tool,
-			Preview: text, App: identity.App, Display: identity.Display, Icon: identity.Icon,
-			Tier: identity.Tier, Effect: identity.Effect, Command: identity.Command, Status: "completed",
-		}
-		if anchor.ID == "" {
-			anchor.ID = "tool-" + baseID
-		}
-		blocks = append(blocks, anchor)
-		if callID != "" {
-			toolIndex[callID] = len(blocks) - 1
-		}
+		anchor.Status = status
+		anchor.Error = hasError
+		return appendToolApprovalBlocks(blocks, *anchor, baseID, callID, rawContent)
+	}
+	name := stringValue(row, "tool_name")
+	if name == "" {
+		name = stringValue(row, "name")
+	}
+	identity := p.enrichTool(name, nil)
+	anchor := chatTranscriptBlock{
+		Type: "tool", ID: callID, ToolCallID: callID, Name: name, Tool: identity.Tool,
+		Preview: text, App: identity.App, Display: identity.Display, Icon: identity.Icon,
+		Tier: identity.Tier, Effect: identity.Effect, Command: identity.Command, Status: status, Error: hasError,
+	}
+	if anchor.ID == "" {
+		anchor.ID = "tool-" + baseID
+	}
+	blocks = append(blocks, anchor)
+	if callID != "" {
+		toolIndex[callID] = len(blocks) - 1
 	}
 	return appendToolApprovalBlocks(blocks, anchor, baseID, callID, rawContent)
 }
@@ -290,7 +357,7 @@ func (p *chatProxy) appendAssistantBlocks(
 	toolIndex map[string]int,
 	nextID func(string) string,
 ) []chatTranscriptBlock {
-	calls := parseToolCalls(row["tool_calls"])
+	calls := unwrapToolCalls(parseToolCalls(row["tool_calls"]))
 	content := assistantContent(row)
 	commentaries := assistantCommentaries(row, content, len(calls))
 	if reasoning := assistantReasoning(row, commentaries); reasoning != "" {

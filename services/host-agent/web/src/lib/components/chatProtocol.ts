@@ -56,19 +56,56 @@ function onDelta(host: ChatEventHost, evt: ProxyEvent) {
 	host.updateBlock(block.id, { text: (block.text ?? '') + (evt.text ?? '') });
 }
 
+function reconcileCommentary(host: ChatEventHost, evt: ProxyEvent): boolean {
+	const streamed = [...host.allBlocks()]
+		.reverse()
+		.find((block) => block.type === 'assistant' && block.streaming);
+	if (!streamed || (streamed.text ?? '') !== (evt.text ?? '')) return false;
+	host.updateBlock(streamed.id, { type: 'commentary', streaming: false });
+	return true;
+}
+
+function findReasoningBlock(host: ChatEventHost, evt: ProxyEvent): ChatBlock | undefined {
+	const text = evt.text ?? '';
+	const blocks = host.allBlocks();
+	const byId = evt.message_id
+		? blocks.find((block) => block.type === 'reasoning' && block.messageId === evt.message_id)
+		: undefined;
+	return (
+		byId ??
+		[...blocks]
+			.reverse()
+			.find(
+				(block) =>
+					block.type === 'reasoning' &&
+					Boolean(block.text) &&
+					(text === block.text || text.includes(block.text ?? ''))
+			)
+	);
+}
+
+function reconcileReasoning(host: ChatEventHost, evt: ProxyEvent): boolean {
+	const existing = findReasoningBlock(host, evt);
+	if (!existing) return false;
+	host.finishStreaming();
+	host.updateBlock(existing.id, {
+		text: evt.text ?? '',
+		messageId: evt.message_id ?? existing.messageId
+	});
+	return true;
+}
+
 function onTextBlock(host: ChatEventHost, type: 'commentary' | 'reasoning', evt: ProxyEvent) {
 	startTurn(host);
-	if (type === 'commentary') {
-		const streamed = [...host.allBlocks()]
-			.reverse()
-			.find((block) => block.type === 'assistant' && block.streaming);
-		if (streamed && (streamed.text ?? '') === (evt.text ?? '')) {
-			host.updateBlock(streamed.id, { type: 'commentary', streaming: false });
-			return;
-		}
-	}
+	if (type === 'commentary' && reconcileCommentary(host, evt)) return;
+	if (type === 'reasoning' && reconcileReasoning(host, evt)) return;
 	host.finishStreaming();
-	host.appendBlock({ id: host.nextId(type), type, text: evt.text ?? '' });
+	host.appendBlock({
+		id: host.nextId(type),
+		type,
+		text: evt.text ?? '',
+		messageId: evt.message_id
+	});
 }
 
 function onToolStarted(host: ChatEventHost, evt: ProxyEvent) {

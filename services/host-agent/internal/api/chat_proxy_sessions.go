@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -82,13 +83,14 @@ func (m *chatModule) ProxyListSessionsHandler() http.HandlerFunc {
 			return
 		}
 		query := r.URL.Query()
-		params := "?source=" + hermesAPIServerSrc
+		params := url.Values{}
+		params.Set("source", hermesAPIServerSrc)
 		for _, key := range []string{"limit", "offset", "include_children"} {
 			if value := query.Get(key); value != "" {
-				params += "&" + key + "=" + value
+				params.Set(key, value)
 			}
 		}
-		raw, err := m.proxy().callHermes(r.Context(), binding, http.MethodGet, "/api/sessions"+params, nil)
+		raw, err := m.proxy().callHermes(r.Context(), binding, http.MethodGet, "/api/sessions?"+params.Encode(), nil)
 		if err != nil {
 			respondError(w, hermesStatusFor(err), chatErrorMessage(err))
 			return
@@ -138,12 +140,13 @@ func (m *chatModule) ProxyCreateSessionHandler() http.HandlerFunc {
 }
 
 func (p *chatProxy) fetchSessionDetail(ctx context.Context, binding agentAPIBinding, sessionID string) (chatSessionResponse, error) {
-	rawSession, err := p.callHermes(ctx, binding, http.MethodGet, "/api/sessions/"+sessionID, nil)
+	pathID := url.PathEscape(sessionID)
+	rawSession, err := p.callHermes(ctx, binding, http.MethodGet, "/api/sessions/"+pathID, nil)
 	if err != nil {
 		return chatSessionResponse{}, err
 	}
 	session := decodeSession(rawSession)
-	rawMessages, err := p.callHermes(ctx, binding, http.MethodGet, "/api/sessions/"+sessionID+"/messages?limit=500&order=latest", nil)
+	rawMessages, err := p.callHermes(ctx, binding, http.MethodGet, "/api/sessions/"+pathID+"/messages?limit=500&order=latest", nil)
 	if err != nil {
 		return chatSessionResponse{}, err
 	}
@@ -195,7 +198,7 @@ func (m *chatModule) ProxyRenameSessionHandler() http.HandlerFunc {
 			return
 		}
 		id := chi.URLParam(r, "id")
-		raw, err := m.proxy().callHermes(r.Context(), binding, http.MethodPatch, "/api/sessions/"+id, map[string]any{"title": req.Title})
+		raw, err := m.proxy().callHermes(r.Context(), binding, http.MethodPatch, "/api/sessions/"+url.PathEscape(id), map[string]any{"title": req.Title})
 		if err != nil {
 			respondError(w, hermesStatusFor(err), chatErrorMessage(err))
 			return
@@ -216,7 +219,7 @@ func (m *chatModule) ProxyDeleteSessionHandler() http.HandlerFunc {
 			return
 		}
 		id := chi.URLParam(r, "id")
-		if _, err := m.proxy().callHermes(r.Context(), binding, http.MethodDelete, "/api/sessions/"+id, nil); err != nil {
+		if _, err := m.proxy().callHermes(r.Context(), binding, http.MethodDelete, "/api/sessions/"+url.PathEscape(id), nil); err != nil {
 			respondError(w, hermesStatusFor(err), chatErrorMessage(err))
 			return
 		}

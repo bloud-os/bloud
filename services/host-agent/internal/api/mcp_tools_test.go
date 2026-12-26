@@ -54,6 +54,14 @@ func TestMCPToolTableMatchesRegisteredTools(t *testing.T) {
 		require.NoError(t, err)
 		text := strings.ToLower(tool.Description + " " + string(schema))
 		assert.NotContains(t, text, "confirm", "%s input or description names confirm", name)
+
+		if tool.OutputSchema != nil {
+			raw, err := json.Marshal(tool.OutputSchema)
+			require.NoError(t, err)
+			var output map[string]any
+			require.NoError(t, json.Unmarshal(raw, &output))
+			assert.Equal(t, "object", output["type"], "%s output schema must be an object", name)
+		}
 	}
 	for _, spec := range bloudmcp.ToolTable {
 		assert.Contains(t, registered, spec.Name, "table entry %s has no registered tool", spec.Name)

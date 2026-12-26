@@ -331,13 +331,13 @@ func TestMCPControlPlane_ExternalApps(t *testing.T) {
 	result := callTool(t, session, "bloud_list_external_apps", nil)
 	require.False(t, result.IsError)
 
-	var apps []externalAppResponse
-	structured(t, result, &apps)
-	require.Len(t, apps, 1)
-	assert.Equal(t, "photos", apps[0].ID)
-	assert.Equal(t, "Photos", apps[0].Name)
-	assert.Equal(t, "https://photos.example.com", apps[0].URL)
-	assert.Equal(t, []string{"inference"}, apps[0].SecretContracts)
+	var doc mcpExternalAppList
+	structured(t, result, &doc)
+	require.Len(t, doc.Apps, 1)
+	assert.Equal(t, "photos", doc.Apps[0].ID)
+	assert.Equal(t, "Photos", doc.Apps[0].Name)
+	assert.Equal(t, "https://photos.example.com", doc.Apps[0].URL)
+	assert.Equal(t, []string{"inference"}, doc.Apps[0].SecretContracts)
 
 	raw, err := json.Marshal(result.StructuredContent)
 	require.NoError(t, err)
