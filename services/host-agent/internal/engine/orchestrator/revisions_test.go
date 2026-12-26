@@ -306,3 +306,162 @@ func TestRevisionProviderInstalledUninstalledAndAddressReasons(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "provider address changed", rows[0].Reason)
 }
+
+type failingRevisionReads struct {
+	*store.RevisionStore
+	consumerErr error
+	nodeErr     error
+}
+
+func (s *failingRevisionReads) GetByConsumer(consumer string) ([]*store.IntegrationRevision, error) {
+	if s.consumerErr != nil {
+		return nil, s.consumerErr
+	}
+	return s.RevisionStore.GetByConsumer(consumer)
+}
+
+func (s *failingRevisionReads) GetNode(node string) (*store.NodeConfigRevision, error) {
+	if s.nodeErr != nil {
+		return nil, s.nodeErr
+	}
+	return s.RevisionStore.GetNode(node)
+}
+
+func TestRevisionMultiContainerNonConfigNodeDoesNotApplyEdges(t *testing.T) {
+	const (
+		nonConfigNode = "apps-harness-postgres"
+		configNode    = "apps-harness-server"
+	)
+	g := graph.New(graph.NewMapRepository())
+	require.NoError(t, g.AddNode(nonConfigNode))
+	require.NoError(t, g.AddNode(configNode))
+	require.NoError(t, g.AddEdge(configNode, nonConfigNode))
+	require.NoError(t, g.SetTargetStatus(nonConfigNode, graph.StatusRunning))
+	require.NoError(t, g.SetTargetStatus(configNode, graph.StatusRunning))
+
+	apps := NewFakeAppStore()
+	install(t, apps, "harness", nil)
+	install(t, apps, "prowlarr", nil)
+	consumer := consumerApp("harness", "pvr", catalog.Integration{Requires: []string{"apiKey"}}, "prowlarr")
+	consumer.Containers = []catalog.ContainerDef{
+		{Name: nonConfigNode, Image: "example/postgres:1"},
+		{Name: configNode, Image: "example/server:1"},
+	}
+	provider := providerApp("prowlarr", 9696, "pvr", catalog.ContractProvides{Secrets: []string{"apiKey"}})
+	cache := NewFakeCatalogCache()
+	cache.AddApp(consumer)
+	cache.AddApp(provider)
+
+	secrets := newFakeSecrets()
+	secrets.publish("prowlarr", "apiKey", "key-one")
+	cfg := &switchableConfigurator{node: configNode, postStartErr: errors.New("poststart failed")}
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", nonConfigNode).Return(nil)
+	registry.On("Get", configNode).Return(cfg)
+	revs := store.NewRevisionStore(testdb.SetupTestDB(t))
+
+	orch := NewOrchestrator(g, registry, cache, t.TempDir(), newTestLogger(), OrchestratorConfig{
+		Tuning:  TuningConfig{HealthCheckTimeout: 100 * time.Millisecond},
+		Runtime: RuntimeConfig{Containers: newLiveRuntime()},
+		Stores:  StoresConfig{AppStore: apps, Secrets: secrets, Revisions: revs},
+	})
+	orch.registerContainerOwner(nonConfigNode, "harness")
+	orch.registerContainerOwner(configNode, "harness")
+
+	require.NoError(t, orch.Reconcile(context.Background()))
+	rows, err := revs.GetByConsumer("harness")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.NotEmpty(t, rows[0].Desired)
+	assert.NotEqual(t, rows[0].Desired, rows[0].Applied,
+		"a non-configurator node finishing before the configurator node must not mark the shared edge applied")
+	assert.NotEmpty(t, rows[0].Reason)
+}
+
+func TestRevisionNoConfiguratorResyncMarksNodeApplied(t *testing.T) {
+	const (
+		node  = "apps-plain"
+		appID = "plain"
+	)
+	g := graph.New(graph.NewMapRepository())
+	require.NoError(t, g.AddNode(node))
+	require.NoError(t, g.SetTargetStatus(node, graph.StatusRunning))
+	require.NoError(t, g.SetActualStatus(node, graph.StatusRunning, ""))
+
+	apps := NewFakeAppStore()
+	install(t, apps, appID, nil)
+	cache := NewFakeCatalogCache()
+	cache.AddApp(&catalog.App{
+		CatalogID:  appID,
+		Containers: []catalog.ContainerDef{{Name: node, Image: "example/plain:1"}},
+	})
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", node).Return(nil)
+	revs := store.NewRevisionStore(testdb.SetupTestDB(t))
+
+	orch := NewOrchestrator(g, registry, cache, t.TempDir(), newTestLogger(), OrchestratorConfig{
+		Stores: StoresConfig{AppStore: apps, Revisions: revs},
+	})
+	orch.registerContainerOwner(node, appID)
+
+	require.NoError(t, orch.Reconcile(context.Background()))
+	row, err := revs.GetNode(node)
+	require.NoError(t, err)
+	require.NotNil(t, row)
+	assert.NotEmpty(t, row.Desired)
+	assert.Equal(t, row.Desired, row.Applied, "a node with no configurator marks its revision applied on resync")
+	assert.NotEmpty(t, row.AppliedAt)
+}
+
+func TestRevisionReadErrorPreservesConsumerRow(t *testing.T) {
+	h := newRevisionHarness(t)
+	h.pass(t)
+
+	rows, err := h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	before := *rows[0]
+	require.Equal(t, before.Desired, before.Applied)
+
+	h.secrets.publish("prowlarr", "apiKey", "key-two")
+	h.orch.revisions = &failingRevisionReads{
+		RevisionStore: h.revs,
+		consumerErr:   errors.New("read failed"),
+	}
+	h.pass(t)
+
+	rows, err = h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, before.Desired, rows[0].Desired, "a failed read must not overwrite the desired hash")
+	assert.Equal(t, before.Applied, rows[0].Applied, "a failed read must not clear the applied hash")
+	assert.NotEmpty(t, rows[0].AppliedAt)
+}
+
+func TestRevisionReadErrorPreservesNodeRow(t *testing.T) {
+	h := newRevisionHarness(t)
+	consumer, err := h.orch.catalog.Get("sonarr")
+	require.NoError(t, err)
+	consumer.Config = map[string]catalog.ConfigField{
+		"enabled": {Type: "bool", Default: false},
+	}
+	h.pass(t)
+
+	before, err := h.revs.GetNode(resyncNode)
+	require.NoError(t, err)
+	require.NotNil(t, before)
+	require.Equal(t, before.Desired, before.Applied)
+
+	require.NoError(t, h.apps.SetAppConfig("sonarr", map[string]any{"enabled": true}))
+	h.orch.revisions = &failingRevisionReads{
+		RevisionStore: h.revs,
+		nodeErr:       errors.New("read failed"),
+	}
+	h.pass(t)
+
+	after, err := h.revs.GetNode(resyncNode)
+	require.NoError(t, err)
+	require.NotNil(t, after)
+	assert.Equal(t, before.Desired, after.Desired, "a failed read must not overwrite the desired hash")
+	assert.Equal(t, before.Applied, after.Applied, "a failed read must not clear the applied hash")
+}

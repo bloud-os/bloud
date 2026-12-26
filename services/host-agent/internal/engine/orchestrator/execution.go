@@ -77,6 +77,7 @@ func (o *Orchestrator) runConfigurator(ctx context.Context, id string) bool {
 func (o *Orchestrator) runResync(ctx context.Context, id string) bool {
 	cfg := o.getConfigurator(id)
 	if cfg == nil {
+		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)))
 		return false
 	}
 
@@ -124,7 +125,7 @@ func (o *Orchestrator) runResync(ctx context.Context, id string) bool {
 		// Nothing changed: the app converged, so any earlier signal is stale.
 		o.clearResyncWatch(id)
 		if o.runResyncPostStart(ctx, id, appID, cfg, state) {
-			o.recordConfigApplied(id)
+			o.recordConfigApplied(id, true)
 		}
 		return false
 	}
@@ -184,7 +185,7 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 		o.logger.Info("resync: PreStart asks for a restart but the node has no container def",
 			"app", id, "reason", prestart.Reason)
 		if o.runResyncPostStart(ctx, id, appID, cfg, state) {
-			o.recordConfigApplied(id)
+			o.recordConfigApplied(id, true)
 		}
 		return false
 	}
@@ -206,7 +207,7 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 	if !o.runPostStartPhase(ctx, id, appID, cfg, state) {
 		return false
 	}
-	o.recordConfigApplied(id)
+	o.recordConfigApplied(id, true)
 	return true
 }
 
@@ -279,6 +280,20 @@ func (o *Orchestrator) getConfigurator(app string) configurator.NodeLifecycle {
 		return nil
 	}
 	return cfg
+}
+
+// singleNodeApp reports whether an app has at most one graph node. A node with
+// no configurator in a single-node app is the app's success point, so its
+// integration edges can be marked applied there.
+func (o *Orchestrator) singleNodeApp(appID string) bool {
+	if o.catalog == nil {
+		return true
+	}
+	app, err := o.catalog.Get(appID)
+	if err != nil || app == nil {
+		return true
+	}
+	return len(app.ContainerDefs()) <= 1
 }
 
 // callPreStart invokes a configurator's PreStart under the framework's
@@ -567,7 +582,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 
 	if cfg == nil && def == nil {
 		o.logger.Info("no configurator registered, will mark RUNNING after route generation", "app", id)
-		o.recordConfigApplied(id)
+		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)))
 		return true
 	}
 
@@ -608,7 +623,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 	}
 
 	o.recheckUpstreamHealth(owner)
-	o.recordConfigApplied(id)
+	o.recordConfigApplied(id, cfg != nil || o.singleNodeApp(owner))
 	o.logger.Info("lifecycle phases complete, will mark RUNNING after route generation", "app", id)
 	return true
 }

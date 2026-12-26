@@ -179,6 +179,7 @@ func (o *Orchestrator) refreshAppRevisions(
 	existing, err := o.revisions.GetByConsumer(appName)
 	if err != nil {
 		o.logger.Warn("failed to read integration revision rows", "consumer", appName, "error", err)
+		return nil
 	}
 	existingByKey := make(map[store.EdgeKey]*store.IntegrationRevision, len(existing))
 	for _, row := range existing {
@@ -333,6 +334,7 @@ func (o *Orchestrator) refreshNodeRevisions(
 		row, err := o.revisions.GetNode(nodeID)
 		if err != nil {
 			o.logger.Warn("failed to read node config revision", "node", nodeID, "error", err)
+			continue
 		}
 		prev, hasPrev := o.nodeSnapshots[nodeID]
 		if row == nil {
@@ -374,7 +376,11 @@ func nodeIDsForApp(appName string, catalogApp *catalog.App) []string {
 	return []string{appName}
 }
 
-func (o *Orchestrator) recordConfigApplied(nodeID string) {
+// recordConfigApplied marks the node revision applied and, when applyEdges is
+// true, marks the owning app's integration edges applied. A multi-container
+// app's non-configurator node must not apply the shared edge rows: the
+// configurator node has not run its phases yet.
+func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool) {
 	if o.revisions == nil {
 		return
 	}
@@ -382,21 +388,23 @@ func (o *Orchestrator) recordConfigApplied(nodeID string) {
 	defer o.revisionsMu.Unlock()
 	owner := o.ownerApp(nodeID)
 	now := time.Now().UTC().Format(time.RFC3339)
-	rows, err := o.revisions.GetByConsumer(owner)
-	if err != nil {
-		o.logger.Warn("failed to read integration revisions for apply", "consumer", owner, "error", err)
-	}
-	for _, row := range rows {
-		if row.Desired == "" || revisionApplied(row) {
-			continue
+	if applyEdges {
+		rows, err := o.revisions.GetByConsumer(owner)
+		if err != nil {
+			o.logger.Warn("failed to read integration revisions for apply", "consumer", owner, "error", err)
 		}
-		row.Applied = row.Desired
-		row.AppliedAt = now
-		row.Reason = ""
-		row.VerifyMismatch = false
-		row.LastError = ""
-		if err := o.revisions.Upsert(row); err != nil {
-			o.logger.Warn("failed to record applied integration revision", "consumer", row.Consumer, "error", err)
+		for _, row := range rows {
+			if row.Desired == "" || revisionApplied(row) {
+				continue
+			}
+			row.Applied = row.Desired
+			row.AppliedAt = now
+			row.Reason = ""
+			row.VerifyMismatch = false
+			row.LastError = ""
+			if err := o.revisions.Upsert(row); err != nil {
+				o.logger.Warn("failed to record applied integration revision", "consumer", row.Consumer, "error", err)
+			}
 		}
 	}
 	rev, err := o.revisions.GetNode(nodeID)
