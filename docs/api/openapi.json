@@ -2710,6 +2710,9 @@
           "label": {
             "type": "string"
           },
+          "reason": {
+            "type": "string"
+          },
           "source": {
             "type": "string"
           },

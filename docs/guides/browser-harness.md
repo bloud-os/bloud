@@ -273,6 +273,7 @@ worked example of the shape above.
 | `chat-approvals` | Do the approval cards show focus, choices, answers, reload, destructive and capability-off states in both schemes? |
 | `app-health <app>` | One app: orchestrator state, its own address, a signed-in page, an anonymous one. |
 | `dashboard` | Does the dashboard render the grid, the catalog, and the gate? |
+| `developer-edge-status` | Does a labeled developer graph edge show its state and age in both color schemes? |
 | `next-look` | The next look: its routes, the look toggle, install and remove, the terminal, and logs. |
 | `settings-roundtrip` | Does a setting saved through the API reach the page and come back? |
 | `signin-theme` | Does the sign-in page paint a different, readable palette in each color scheme? |
