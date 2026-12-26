@@ -249,7 +249,9 @@ func (o *Orchestrator) applyPassEdges() {
 	o.revisionsMu.Lock()
 	defer o.revisionsMu.Unlock()
 	results := o.configSuccess
+	readBacks := o.configReadBacks
 	o.configSuccess = nil
+	o.configReadBacks = nil
 	owners := make([]string, 0, len(results))
 	for owner := range results {
 		owners = append(owners, owner)
@@ -261,7 +263,12 @@ func (o *Orchestrator) applyPassEdges() {
 		if len(succeeded) == 0 || !o.allConfigNodesSucceeded(owner, succeeded) {
 			continue
 		}
-		o.applyOwnerEdgesLocked(owner, now)
+		contracts := make([]string, 0, len(readBacks[owner]))
+		for contract := range readBacks[owner] {
+			contracts = append(contracts, contract)
+		}
+		sort.Strings(contracts)
+		o.applyOwnerEdgesLocked(owner, now, contracts)
 	}
 }
 
@@ -281,21 +288,34 @@ func (o *Orchestrator) allConfigNodesSucceeded(owner string, succeeded map[strin
 	return true
 }
 
-func (o *Orchestrator) applyOwnerEdgesLocked(owner, now string) {
+func (o *Orchestrator) applyOwnerEdgesLocked(owner, now string, contracts []string) {
 	rows, err := o.revisions.GetByConsumer(owner)
 	if err != nil {
 		o.logger.Warn("failed to read integration revisions for apply", "consumer", owner, "error", err)
 		return
 	}
+	wanted := make(map[string]bool, len(contracts))
+	for _, contract := range contracts {
+		wanted[contract] = true
+	}
 	for _, row := range rows {
-		if row.Desired == "" || revisionApplied(row) {
+		needsApply := row.Desired != "" && !revisionApplied(row)
+		readBack := wanted[row.Contract]
+		if !needsApply && !readBack {
 			continue
 		}
-		row.Applied = row.Desired
-		row.AppliedAt = now
-		row.Reason = ""
-		row.VerifyMismatch = false
-		row.LastError = ""
+		if readBack {
+			row.VerifiedAt = now
+			row.VerifyMismatch = false
+			row.LastError = ""
+		}
+		if needsApply {
+			row.Applied = row.Desired
+			row.AppliedAt = now
+			row.Reason = ""
+			row.VerifyMismatch = false
+			row.LastError = ""
+		}
 		if err := o.revisions.Upsert(row); err != nil {
 			o.logger.Warn("failed to record applied integration revision", "consumer", row.Consumer, "error", err)
 		}

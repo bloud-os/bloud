@@ -423,10 +423,11 @@ func (o *Orchestrator) refreshOwnerRevisionsLocked(owner string, state *configur
 // bearing node of the owner succeeds, so one node cannot clear another node's
 // failed edge. A multi-container app's non-configurator node must not apply
 // the shared edge rows: the configurator node has not run its phases yet.
-func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool, state *configurator.AppState) {
+func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool, state *configurator.AppState, cfg configurator.NodeLifecycle) {
 	if o.revisions == nil {
 		return
 	}
+	contracts := o.readBackContracts(nodeID, cfg, state)
 	o.revisionsMu.Lock()
 	defer o.revisionsMu.Unlock()
 	owner := o.ownerApp(nodeID)
@@ -440,6 +441,15 @@ func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool, state
 			o.configSuccess[owner] = make(map[string]bool)
 		}
 		o.configSuccess[owner][nodeID] = true
+		if o.configReadBacks == nil {
+			o.configReadBacks = make(map[string]map[string]bool)
+		}
+		if o.configReadBacks[owner] == nil {
+			o.configReadBacks[owner] = make(map[string]bool)
+		}
+		for _, contract := range contracts {
+			o.configReadBacks[owner][contract] = true
+		}
 	}
 	rev, err := o.revisions.GetNode(nodeID)
 	if err != nil || rev == nil || rev.Desired == "" || revisionAppliedNode(rev) {

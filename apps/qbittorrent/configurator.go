@@ -221,6 +221,12 @@ func hostWritable(path string) bool {
 // unauthenticated requests from the proxy, and that the app's effective
 // queueing_enabled matches the configured value. Called on every
 // reconciliation, so it converges rather than acting once.
+// ReadBacks names the contract PostStart confirms by a live read: the WebUI
+// accepts unauthenticated requests from the proxy.
+func (c *Configurator) ReadBacks(_ *configurator.AppState) []string {
+	return []string{"proxy"}
+}
+
 func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppState) error {
 	if err := c.waitWebUIReachable(ctx); err != nil {
 		return fmt.Errorf("qbittorrent: WebUI auth bypass is not in effect: %w", err)

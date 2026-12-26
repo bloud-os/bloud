@@ -955,3 +955,15 @@ func TestProbeProxyTrustStates(t *testing.T) {
 	assert.Equal(t, 0, status)
 	assert.Error(t, perr)
 }
+
+func TestReadBacksNamesProxyContract(t *testing.T) {
+	c := NewConfigurator(0, configurator.Deps{})
+	data := t.TempDir()
+	writeConfig(t, filepath.Join(data, "config"), trustedStorageJSON)
+	assert.Equal(t, []string{"proxy"}, c.ReadBacks(&configurator.AppState{DataPath: data}))
+}
+
+func TestReadBacksSkipsProxyWithoutStoredTrust(t *testing.T) {
+	c := NewConfigurator(0, configurator.Deps{})
+	assert.Empty(t, c.ReadBacks(&configurator.AppState{DataPath: t.TempDir()}))
+}

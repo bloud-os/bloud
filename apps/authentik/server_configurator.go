@@ -141,6 +141,9 @@ func (c *ServerConfigurator) PreStart(_ context.Context, state *configurator.App
 	return configurator.RestartIf(blueprintChanged, "auth flow blueprint rewritten"), nil
 }
 
+// Authentik's blueprint read-back is provider-side verification, which is
+// outside configurator.ReadBacks.
+
 // PostStart configures Authentik after it is healthy:
 //  1. Ensures Bloud's API token exists, through the API when it answers and
 //     through the container's Django shell when it does not
