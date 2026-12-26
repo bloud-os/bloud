@@ -62,8 +62,11 @@ func TestPreStartNoToolSearchPinForUnusableProvider(t *testing.T) {
 	}
 
 	raw, err := os.ReadFile(filepath.Join(dir, "data", "config.yaml"))
-	if err == nil && strings.Contains(string(raw), toolsKey) {
-		t.Errorf("a binding that registers no namespace must write no tool-search policy, got:\n%s", raw)
+	if err == nil {
+		doc := readConfigDoc(t, dir)
+		if _, ok := doc[toolsKey]; ok {
+			t.Errorf("a binding that registers no namespace must write no tool-search policy, got:\n%s", raw)
+		}
 	}
 }
 

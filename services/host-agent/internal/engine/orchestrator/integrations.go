@@ -684,6 +684,10 @@ func (o *Orchestrator) contractValue(src providerSource, contract string, offer 
 // providerRef resolves where a provider is reachable: its node on the app
 // network, its published port, and the two URLs a consumer needs (what its app
 // stores, and what its configurator calls).
+//
+// A zero-container provider serves from host-agent's own listener, so it has
+// no container name or port. Its LocalURL is the host loopback for a host-networked
+// consumer, and its BaseURL is the host-gateway form for a bridge consumer.
 func (o *Orchestrator) providerRef(appID string, provider *catalog.App, installed bool) bindings.ProviderRef {
 	node := o.primaryContainerNode(appID)
 	ref := bindings.ProviderRef{
@@ -696,6 +700,16 @@ func (o *Orchestrator) providerRef(appID string, provider *catalog.App, installe
 	if provider.Port > 0 {
 		ref.BaseURL = fmt.Sprintf("http://%s:%d", node, provider.Port)
 		ref.LocalURL = fmt.Sprintf("http://localhost:%d", provider.Port)
+		return ref
+	}
+	if len(provider.Containers) == 0 {
+		port := o.config.Runtime.AgentPort
+		if port <= 0 {
+			port = defaultAgentPort
+		}
+		ref.Port = port
+		ref.BaseURL = fmt.Sprintf("http://%s:%d", hostGatewayHost, port)
+		ref.LocalURL = fmt.Sprintf("http://localhost:%d", port)
 	}
 	return ref
 }

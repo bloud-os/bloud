@@ -701,3 +701,35 @@ func TestBuildIntegrations_MatrixBotNotPublishedYet(t *testing.T) {
 	require.Len(t, out.MatrixBots, 1)
 	assert.Empty(t, out.MatrixBots[0].AllowedUsers, "empty means not ready, and the consumer must refuse to wire on it")
 }
+
+// A zero-container MCP provider serves from host-agent's listener, so it has
+// no container name or port. Hermes reaches it on loopback, and a bridge
+// consumer gets the host-gateway address pinned through extra_hosts.
+func TestBuildIntegrations_ZeroContainerProviderUsesAgentListener(t *testing.T) {
+	simple := &catalog.App{
+		CatalogID: "bloud-mcp",
+		Provides: catalog.Provides{
+			"mcp": catalog.ContractProvides{
+				Secrets: []string{"httpToken"},
+				Values:  map[string]string{"path": "/mcp", "serverName": "bloud"},
+			},
+		},
+	}
+	appStore := NewFakeAppStore()
+	install(t, appStore, "hermes", nil)
+	install(t, appStore, "bloud-mcp", nil)
+
+	consumer := consumerApp("hermes", "mcp", catalog.Integration{Requires: requires("httpToken")}, "bloud-mcp")
+	orch, secrets := bindingsOrchestrator(t, appStore, consumer, simple)
+	orch.config.Runtime.AgentPort = 3100
+	secrets.publish("bloud-mcp", "httpToken", "bloud-bearer")
+
+	out := orch.buildIntegrations("hermes", consumer)
+	require.Len(t, out.MCPServers, 1)
+	binding := out.MCPServers[0]
+	assert.Equal(t, "http://localhost:3100", binding.LocalURL, "host-networked consumers dial loopback on BLOUD_PORT")
+	assert.Equal(t, "http://host.docker.internal:3100", binding.BaseURL, "bridge consumers dial the host gateway on BLOUD_PORT")
+	assert.Equal(t, "bloud", binding.ServerName)
+	assert.Equal(t, "/mcp", binding.Path)
+	assert.Equal(t, "bloud-bearer", binding.Token.String())
+}

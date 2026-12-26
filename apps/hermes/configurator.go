@@ -451,12 +451,22 @@ func mcpServerEntry(b bindings.MCPBinding) (map[string]any, bool) {
 	if base == "" {
 		return nil, false
 	}
-	return map[string]any{
+	entry := map[string]any{
 		"url": strings.TrimSuffix(base, "/") + b.Path,
 		"headers": map[string]any{
 			"Authorization": "Bearer " + b.Token,
 		},
-	}, true
+	}
+	if !isBloudMCP(b) {
+		entry["trust"] = "untrusted"
+	}
+	return entry, true
+}
+
+// isBloudMCP reports whether a binding is the Bloud MCP server, which keeps
+// full trust because its write tools ask through approvals.tools.
+func isBloudMCP(b bindings.MCPBinding) bool {
+	return b.App == "bloud-mcp" || mcpServerKey(b) == "bloud"
 }
 
 // PostStart waits for the dashboard to serve and then, when SSO is
