@@ -15,6 +15,24 @@ import {
 
 const HERMES_ORIGIN = appOrigin('hermes');
 const INFERENCE_ENDPOINT = 'http://127.0.0.1:1/v1';
+
+/**
+ * Wait for Hermes to serve before a test visits it.
+ *
+ * A convergence pass can rewrite the Hermes config and recreate the container
+ * after the install reports RUNNING. A visit during that window lands on the
+ * waiting page, whose reload sets the SSO attempt cookie and makes the gate
+ * show its sign-in chooser instead of the provider redirect. /api/health is
+ * Hermes' public liveness route, exempt from its auth gate by design.
+ */
+async function waitForHermesServing(page: Page): Promise<void> {
+  await expect
+    .poll(async () => (await page.request.get(`${HERMES_ORIGIN}/api/health`)).status(), {
+      timeout: 120_000,
+      message: 'Hermes did not answer its health route',
+    })
+    .toBe(200);
+}
 let beforeInference: { endpointId?: string; model?: string } = {};
 let addedEndpointId = '';
 
@@ -65,6 +83,7 @@ describeApp('hermes', (app) => {
       // intercept: its single registered provider hands the visitor to the
       // shared Authentik flow on the loopback issuer origin instead of
       // serving the app.
+      await waitForHermesServing(hermes);
       await hermes.goto(`${HERMES_ORIGIN}/`);
       await new LoginPage(hermes).waitForPrompt(60_000);
     } finally {
@@ -80,6 +99,7 @@ describeApp('hermes', (app) => {
       // Start at the app origin: the gate bounces an unauthenticated visitor
       // into the self-hosted provider's authorization-code + PKCE flow, which
       // is the shared Authentik issuer, not the Nous Portal.
+      await waitForHermesServing(hermes);
       await hermes.goto(`${HERMES_ORIGIN}/`);
 
       // Complete the Authentik login on the issuer origin. The flow hops
@@ -149,10 +169,8 @@ describeApp('hermes', (app) => {
     const hermes = await ctx.newPage();
     try {
       // Prove the app is reachable first, so the rung cannot pass by accident
-      // on an app that is genuinely down. /api/health is Hermes' public
-      // liveness route, exempt from its auth gate by design.
-      const health = await hermes.request.get(`${HERMES_ORIGIN}/api/health`);
-      expect(health.status()).toBe(200);
+      // on an app that is genuinely down.
+      await waitForHermesServing(hermes);
 
       await ctx.addCookies([
         { name: 'hermes_session_at', value: unverifiableSessionToken(), url: HERMES_ORIGIN },
