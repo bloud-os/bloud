@@ -278,9 +278,11 @@ class ChatState implements ChatController {
 	}
 
 	async send(text: string) {
-		this.messagesState = [...this.messagesState, { role: 'user', content: text }];
+		const prompt = text.trim();
+		if (!prompt || this.pendingState) return;
+		this.messagesState = [...this.messagesState, { role: 'user', content: prompt }];
 		await this.streamTurn((signal) =>
-			postChat({ session_id: this.currentIdState, message: text }, signal)
+			postChat({ session_id: this.currentIdState, message: prompt }, signal)
 		);
 	}
 

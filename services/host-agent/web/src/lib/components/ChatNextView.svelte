@@ -2,19 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 	// The next-look Chat route: page header, sessions column, conversation card,
 	// and composer. The route page owns the shared controller, so the thread
-	// survives a switch between the classic and next looks. The composer reads
-	// the `?q=` handoff from the top search once and clears it without sending.
-	import { goto } from '$app/navigation';
-	import { resolve } from '$app/paths';
-	import { page } from '$app/state';
-	import type { RouteId } from '$app/types';
+	// survives a switch between the classic and next looks.
 	import ChatNextSessions from './ChatNextSessions.svelte';
 	import ChatNextTranscript from './ChatNextTranscript.svelte';
 	import ChatNextComposer from './ChatNextComposer.svelte';
 	import McpConnectionPanel from './McpConnectionPanel.svelte';
 	import type { ChatController } from './chatController.svelte';
 	import { useAIPool } from '$lib/store';
-	import { readChatQuery } from '$lib/utils/chatQuery';
 	import { chatSetupNotice } from '$lib/utils/chatSetupNotice';
 
 	interface Props {
@@ -48,25 +42,6 @@
 		chat.newChat();
 		draft = '';
 	}
-
-	// The top search hands a question in through `?q=`. Fill the composer and
-	// drop the parameter so a reload does not fill it again. Nothing is sent.
-	$effect(() => {
-		const url = page.url;
-		const query = readChatQuery(url.search);
-		if (!query.found) return;
-		if (query.prompt) {
-			draft = query.prompt;
-			focusRequest += 1;
-		}
-		const cleaned = `/chat${query.clearedSearch ?? ''}${url.hash}`;
-		void goto(resolve(cleaned as RouteId), {
-			replaceState: true,
-			noScroll: true,
-			keepFocus: true,
-			state: page.state
-		});
-	});
 </script>
 
 <svelte:head>
