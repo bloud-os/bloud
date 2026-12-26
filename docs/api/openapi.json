@@ -2704,13 +2704,22 @@
       },
       "graphEdge": {
         "properties": {
+          "appliedAt": {
+            "type": "string"
+          },
           "label": {
             "type": "string"
           },
           "source": {
             "type": "string"
           },
+          "state": {
+            "type": "string"
+          },
           "target": {
+            "type": "string"
+          },
+          "verifiedAt": {
             "type": "string"
           }
         },

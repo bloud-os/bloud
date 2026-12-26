@@ -39,6 +39,9 @@ type systemModule struct {
 	ai *endpoints.Reader
 	// externalApps holds the provider records the developer graph draws as nodes.
 	externalApps store.ExternalAppStoreInterface
+	// revisions reads durable integration edge revisions for the developer
+	// graph. Unwired, every edge reads unknown.
+	revisions EdgeRevisionStoreInterface
 	// dnsDiagnostics answers /system/diagnostics. Wired by the router; nil
 	// omits the endpoint.
 	dnsDiagnostics *system.DNSDiagnostics
@@ -81,10 +84,12 @@ func (m *systemModule) SetAIReader(reader *endpoints.Reader) {
 	m.ai = reader
 }
 
-// SetExternalApps wires the registry the AI upstreams live in. Unwired, the
-// graph never shows the AI Model node.
-func (m *systemModule) SetExternalApps(registry store.ExternalAppStoreInterface) {
-	m.externalApps = registry
+// SetDeveloperGraphSources wires the external provider registry and revision
+// reader the developer graph reads. Unwired, the graph omits external
+// providers and every edge reads unknown.
+func (m *systemModule) SetDeveloperGraphSources(external store.ExternalAppStoreInterface, revisions EdgeRevisionStoreInterface) {
+	m.externalApps = external
+	m.revisions = revisions
 }
 
 // SetDNSDiagnostics wires the container DNS diagnostic behind

@@ -77,6 +77,7 @@ func newSystemModule(t *testing.T, opts systemModuleOpts) *systemModule {
 		healthCheck:  opts.healthCheck,
 		ai:           opts.ai,
 		externalApps: opts.externalApps,
+		revisions:    opts.revisions,
 		hostState:    opts.hostState,
 		logger:       logger,
 	}
@@ -95,6 +96,8 @@ type systemModuleOpts struct {
 	// hostState is the live address, which names the developer graph's
 	// ingress node. Left nil, the graph falls back to the default address.
 	hostState *hostset.Resolver
+	// revisions reads edge revision rows for the developer graph.
+	revisions EdgeRevisionStoreInterface
 }
 
 // fakeAISettings answers Get from a fixed map, so a test can state exactly

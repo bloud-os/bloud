@@ -790,9 +790,12 @@ export interface externalProviderOption {
 }
 
 export interface graphEdge {
+	appliedAt?: string;
 	label: string;
 	source: string;
+	state?: string;
 	target: string;
+	verifiedAt?: string;
 }
 
 export interface graphNode {
