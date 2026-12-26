@@ -257,6 +257,11 @@ func TestAppLoading_PollAsksForTheRedirectInsteadOfFollowingIt(t *testing.T) {
 	call := pollFetch(t, body)
 	assert.Contains(t, call, "window.location.href", "the poll re-requests its own URL")
 	assert.Contains(t, call, `redirect: "manual"`, "a redirect must resolve, not be followed")
+	// A poll that stored cookies would consume a one-shot auth-gate cookie from
+	// the app's redirect (Hermes sets `hermes_sso_attempt`), and the reload
+	// would then land on the local sign-in page instead of the identity
+	// provider.
+	assert.Contains(t, call, `credentials: "omit"`, "the poll must not store response cookies")
 	// `no-cors` would also silence the CORS error, by making every response
 	// header-less. Then the marker header is unreadable and the page reloads
 	// onto a waiting page all over again, forever.

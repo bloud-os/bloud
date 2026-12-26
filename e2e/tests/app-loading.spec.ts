@@ -139,8 +139,20 @@ async function deploy(page: string, answer: AppAnswer): Promise<Deployment> {
     switch (answer) {
       case 'cross-origin-redirect':
         // Hermes once it is serving again: it sends you to the identity
-        // provider, and the second hop leaves the origin.
-        res.writeHead(302, { Location: '/auth/login?provider=self-hosted' });
+        // provider, and the second hop leaves the origin. It sets a one-shot
+        // cookie on that redirect so a visitor who comes straight back to `/`
+        // lands on the local sign-in page instead of looping through SSO.
+        if ((req.headers.cookie ?? '').includes('hermes_sso_attempt=1')) {
+          res.writeHead(302, {
+            Location: '/login',
+            'Set-Cookie': 'hermes_sso_attempt=; HttpOnly; Max-Age=0; Path=/; SameSite=lax',
+          });
+          break;
+        }
+        res.writeHead(302, {
+          Location: '/auth/login?provider=self-hosted',
+          'Set-Cookie': 'hermes_sso_attempt=1; HttpOnly; Max-Age=60; Path=/; SameSite=lax',
+        });
         break;
       case 'same-origin-redirect':
         res.writeHead(302, { Location: '/login' });

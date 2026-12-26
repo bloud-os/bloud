@@ -230,7 +230,14 @@
 					var ctrl = new AbortController();
 					fetch(window.location.href, {
 						cache: "no-store",
-						credentials: "same-origin",
+						// The poll must not store cookies. Hermes answers `/` with a
+						// one-shot `hermes_sso_attempt` cookie, so a poll that kept
+						// it would send the reload below back to `/` with the cookie
+						// set and land on the local sign-in page instead of the
+						// identity provider. `omit` sends no cookies and ignores
+						// Set-Cookie; the top-level reload still carries the user's
+						// session.
+						credentials: "omit",
 						// Ask for the redirect instead of following it, because a
 						// redirect is what "the app is back" actually looks like. An
 						// SSO-backed app answers `/` by redirecting twice and leaving
