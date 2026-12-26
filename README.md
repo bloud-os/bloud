@@ -6,7 +6,7 @@ An open-source home server inspired by kubernetes. Self-hosting is kind of unrea
 
 In bloud, you install an app and the reverse proxy, unified login, and all inter-app integrations happen for you.
 
-[![The Bloud demo: install Home Assistant and sign in through Bloud, add AFFiNE, MCP servers, and Hermes, then read the developer graph](docs/assets/bloud-demo.gif)](docs/assets/bloud-demo.mp4)
+[![The Bloud demo: install Home Assistant, sign in through Bloud, add Home Assistant MCP, and see how the apps connect](docs/assets/bloud-demo.gif)](docs/assets/bloud-demo.mp4)
 
 ## try it
 
