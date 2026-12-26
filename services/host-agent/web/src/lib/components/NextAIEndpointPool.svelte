@@ -1,7 +1,7 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The next-look endpoint pool: the empty state, the list, and the inline form.
+ * The endpoint pool: the empty state, the list, and the inline form.
  *
  * The pool stores each save and reports the discovery result. This component
  * only opens the form for the row the operator picks and shows what the pool

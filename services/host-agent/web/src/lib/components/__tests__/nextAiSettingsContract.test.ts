@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * The next-look AI settings source contract: the route branches on the UI mode,
- * the four role cards read their copy and state from the helper, the endpoint
- * form keeps the pool hook, and every component draws from theme tokens.
+ * The AI settings source contract: the route renders the AI view, the four role
+ * cards read their copy and state from the helper, the endpoint form keeps the
+ * pool hook, and every component draws from theme tokens.
  */
 
 const SRC = new URL('../../..', import.meta.url).pathname;
@@ -19,17 +19,14 @@ const POOL = read('lib/components/NextAIEndpointPool.svelte');
 const FORM = read('lib/components/NextAIEndpointForm.svelte');
 const CHAT = read('lib/components/ChatNextView.svelte');
 
-describe('next-look AI settings route', () => {
-	it('renders the next AI screen only when settings is in next mode', () => {
+describe('AI settings route', () => {
+	it('renders the AI screen directly', () => {
 		expect(ROUTE).toContain("import NextAISettings from '$lib/components/NextAISettings.svelte'");
-		expect(ROUTE).toContain("import AISettingsSection from '$lib/components/AISettingsSection.svelte'");
-		expect(ROUTE).toContain("screenUiMode('settings', uiMode.current)");
-		expect(ROUTE).toMatch(/\{#if next\}\s*<NextAISettings \/>/);
-		expect(ROUTE).toMatch(/\{:else\}\s*<AISettingsSection \/>/);
+		expect(ROUTE).toContain('<NextAISettings />');
 	});
 });
 
-describe('next-look AI roles and endpoint pool', () => {
+describe('AI roles and endpoint pool', () => {
 	it('reads the pool through the store hook and renders one card per role', () => {
 		expect(SCREEN).toContain('const pool = useAIPool()');
 		expect(SCREEN).toContain('AI_CAPABILITIES');

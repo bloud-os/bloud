@@ -1,18 +1,18 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// The next-look journeys from issue #246: open a next route, toggle looks, remove
-// and reinstall an app through the app sheet, open the terminal, and read logs.
+// The dashboard journeys from issue #246: open the routes, remove and reinstall
+// an app through the app sheet, open the terminal, and read logs.
 //
-//   node harness/bin/browser.mjs run next-look
-//   node harness/bin/browser.mjs run next-look --out /tmp/next-tests-shots
+//   node harness/bin/browser.mjs run journeys
+//   node harness/bin/browser.mjs run journeys --out /tmp/journeys-shots
 //
 // The check uses one installed, running user app, radicale by default. It
 // registers as an extra argument. The app is removed with its data kept and
 // installed again, so the instance ends with the same user apps it started with.
 
-export const name = 'next look';
+export const name = 'journeys';
 export const description =
-  'the next look: open its routes, toggle looks, install and remove an app, open the terminal, and read logs';
+  'open the routes, install and remove an app, open the terminal, and read logs';
 export const options = { target: 'bloud', timeoutMs: 15 * 60_000, open: false };
 
 const DEFAULT_APP = 'radicale';
@@ -76,60 +76,17 @@ export default async function ({ api, page, check, note, shot, session, harness,
 
   let aborted = null;
   try {
-    // 1. Open a next route and check the next shell is the one that rendered.
-    await check.must('the next home route opens', () => session.open('dashboard', 'next'));
-    const uiMode = await page.evaluate(() => document.documentElement.dataset.ui);
-    check.eq(uiMode, 'next', 'the home route reports the next look');
-    await check.appears('.next-shell .navpill', 'the next look navigation renders', 30_000);
+    // 1. Open the home route and check the shell rendered.
+    await check.must('the home route opens', () => session.open('dashboard'));
+    await check.appears('.next-shell .navpill', 'the top navigation renders', 30_000);
     check.ok(
       (await page.locator('.next-shell').count()) === 1,
-      'the next shell replaces the classic shell',
+      'the shell renders its navigation',
     );
-    await check.textIncludes(/Your apps|installed/i, 'the next home renders its launcher');
-    note(`home: ${await shot('next-home')}`);
+    await check.textIncludes(/Your apps|installed/i, 'the home renders its launcher');
+    note(`home: ${await shot('home')}`);
 
-    // 2. Toggle looks both ways: the account menu returns to classic, and the
-    // classic sidebar offers the new look again.
-    await page.getByRole('button', { name: 'Account menu' }).click();
-    const backToClassic = page.getByRole('menuitem', { name: 'Back to classic' });
-    await check.must('the account menu offers Back to classic', async () => {
-      await backToClassic.waitFor({ state: 'visible', timeout: 10_000 });
-      return true;
-    });
-    await backToClassic.click();
-    await check.poll(
-      'the account menu switches the page to the classic look',
-      async () =>
-        (await page.evaluate(() => document.documentElement.dataset.ui)) === 'classic' &&
-        (await page.locator('.app .sidebar').isVisible().catch(() => false)),
-      15_000,
-    );
-    check.eq(
-      await page.evaluate(() => localStorage.getItem('bloud-ui-mode')),
-      'classic',
-      'the classic choice is stored',
-    );
-
-    const tryNewLook = page.getByRole('button', { name: 'Try the new look' });
-    await check.must('the classic sidebar offers the new look', async () => {
-      await tryNewLook.waitFor({ state: 'visible', timeout: 10_000 });
-      return true;
-    });
-    await tryNewLook.click();
-    await check.poll(
-      'the sidebar switches the page back to the next look',
-      async () =>
-        (await page.evaluate(() => document.documentElement.dataset.ui)) === 'next' &&
-        (await page.locator('.next-shell .navpill').isVisible().catch(() => false)),
-      15_000,
-    );
-    check.eq(
-      await page.evaluate(() => localStorage.getItem('bloud-ui-mode')),
-      'next',
-      'the next choice is stored',
-    );
-
-    // 3. Remove the app through the next-look app sheet, keeping its data, then
+    // 2. Remove the app through the app sheet, keeping its data, then
     // install it again from the catalog sheet.
     const cardAction = page
       .locator('article.card .card-action')
@@ -142,8 +99,8 @@ export default async function ({ api, page, check, note, shot, session, harness,
       return sheet;
     };
 
-    await check.must('the next catalog route opens', () => session.open('catalog', 'next'));
-    await check.must('the next catalog paints the app card', async () => {
+    await check.must('the catalog route opens', () => session.open('catalog'));
+    await check.must('the catalog paints the app card', async () => {
       await cardAction.waitFor({ state: 'visible', timeout: 30_000 });
       return true;
     });
@@ -176,7 +133,7 @@ export default async function ({ api, page, check, note, shot, session, harness,
       return true;
     });
 
-    await check.must('the next catalog route opens after removal', () => session.open('catalog', 'next'));
+    await check.must('the catalog route opens after removal', () => session.open('catalog'));
     await check.must('the catalog offers the removed app again', async () => {
       await harness.waitFor(
         'the card offers installation',
@@ -197,7 +154,7 @@ export default async function ({ api, page, check, note, shot, session, harness,
       await waitForApp(api, app, 'running', 5 * 60_000);
       return true;
     });
-    await session.open('catalog', 'next');
+    await session.open('catalog');
     await check.must('the catalog marks the app installed again', async () => {
       await harness.waitFor(
         'the card offers Manage',
@@ -207,8 +164,8 @@ export default async function ({ api, page, check, note, shot, session, harness,
       return true;
     });
 
-    // 4. Open the terminal in the next look and run one command.
-    await check.must('the next terminal route opens', () => session.open('terminal', 'next'));
+    // 4. Open the terminal and run one command.
+    await check.must('the terminal route opens', () => session.open('terminal'));
     const picker = page.locator('[data-testid="terminal-app-select"]');
     await check.must('the terminal picker offers the app', async () => {
       await picker.waitFor({ state: 'visible', timeout: 30_000 });
@@ -237,10 +194,10 @@ export default async function ({ api, page, check, note, shot, session, harness,
       return true;
     });
     note(`terminal ends with: ${JSON.stringify(((await surface.innerText()) ?? '').trim().slice(-120))}`);
-    note(`terminal: ${await shot('next-terminal')}`);
+    note(`terminal: ${await shot('terminal')}`);
 
-    // 5. Read the app's logs in the next look, then filter them through the UI.
-    await check.must('the next logs route opens', () => session.open('logs', 'next'));
+    // 5. Read the app's logs, then filter them through the UI.
+    await check.must('the logs route opens', () => session.open('logs'));
     const appSelect = page.locator('select.log-select');
     await check.must('the logs page offers the app', async () => {
       await appSelect.waitFor({ state: 'visible', timeout: 30_000 });
@@ -287,7 +244,7 @@ export default async function ({ api, page, check, note, shot, session, harness,
       (await page.locator('.raw-line mark.log-hit').count()) > 0,
       'the log search marks the matching text',
     );
-    note(`logs: ${await shot('next-logs')}`);
+    note(`logs: ${await shot('logs')}`);
   } catch (err) {
     if (err instanceof harness.CheckAborted) aborted = err;
     else throw err;
@@ -310,7 +267,7 @@ export default async function ({ api, page, check, note, shot, session, harness,
   // so it answers 401 during a sign-in round trip. Catalog cards for apps with
   // no icon answer 404 on purpose. Both are set aside and printed, not hidden.
   const setAside = { auth: 0, icons: new Set() };
-  await check.noProblems('the next-look journeys recorded no problems', (problem) => {
+  await check.noProblems('the journeys recorded no problems', (problem) => {
     if (harness.isAuthRoundTripNoise(problem)) {
       setAside.auth += 1;
       return true;

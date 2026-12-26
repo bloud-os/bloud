@@ -11,8 +11,6 @@
 	import { isAdmin, select } from '$lib/store';
 	import { theme } from '$lib/theme.svelte';
 	import { themeLabel } from '$lib/theme';
-	import { uiMode } from '$lib/uiMode.svelte';
-	import { uiModeToggleLabel } from '$lib/uiMode';
 	import '../styles/next-shell.css';
 
 	const LOGO_PATH =
@@ -94,7 +92,7 @@
 	});
 
 	$effect(() => {
-		// A route change closes the menu and the app sheet, the same way the classic drawer closes.
+		// A route change closes the menu and the app sheet.
 		if (currentPath) {
 			menuOpen = false;
 			appSheet.close();
@@ -179,18 +177,6 @@
 								<Icon name="logs" size={16} />Logs
 							</a>
 						{/if}
-						<button
-							type="button"
-							class="um-item"
-							role="menuitem"
-							onclick={() => {
-								menuOpen = false;
-								uiMode.toggle();
-							}}
-						>
-							<Icon name={uiMode.current === 'next' ? 'arrow-left' : 'grid'} size={16} />
-							{uiModeToggleLabel(uiMode.current)}
-						</button>
 						<div class="um-sep"></div>
 						<form action="/auth/logout" method="POST" data-sveltekit-reload>
 							<button type="submit" class="um-item" role="menuitem">

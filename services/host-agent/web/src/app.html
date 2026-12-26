@@ -47,46 +47,6 @@
 				document.documentElement.style.colorScheme = theme;
 			})();
 		</script>
-		<!-- Chooses the experience before the first paint, the same way the theme
-		     does. A URL flag outranks the stored choice and is stripped from the
-		     address bar so the URL stays shareable. The module reads `data-ui`
-		     on first render, which keeps the wrong shell from flashing. -->
-		<script>
-			(function () {
-				var KEY = 'bloud-ui-mode';
-				var mode = null;
-				try {
-					var url = new URL(window.location.href);
-					var flag = url.searchParams.get('ui');
-					if (flag === 'classic' || flag === 'next') {
-						mode = flag;
-						try {
-							window.localStorage.setItem(KEY, mode);
-						} catch (err) {
-							// The choice still applies for this visit.
-						}
-						url.searchParams.delete('ui');
-						window.history.replaceState(
-							window.history.state,
-							'',
-							url.pathname + url.search + url.hash
-						);
-					}
-				} catch (err) {
-					// A malformed address or blocked history falls back to storage.
-				}
-				if (mode === null) {
-					try {
-						var stored = window.localStorage.getItem(KEY);
-						if (stored === 'classic' || stored === 'next') mode = stored;
-					} catch (err) {
-						// A blocked storage is a storage with nothing in it.
-					}
-				}
-				if (mode === null) mode = 'next';
-				document.documentElement.setAttribute('data-ui', mode);
-			})();
-		</script>
 		%sveltekit.head%
 	</head>
 	<body data-sveltekit-preload-data="hover">

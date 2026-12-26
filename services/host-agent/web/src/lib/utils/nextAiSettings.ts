@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Pure rules for the next-look AI settings screen.
+ * Pure rules for the AI settings screen.
  *
  * The four roles, their plain-language copy, and the model and endpoint states
  * live here so a component only draws what these functions return.

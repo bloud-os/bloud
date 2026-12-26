@@ -18,7 +18,7 @@ export default async function ({ page, api, check, note, shot, newPage, harness 
   const grid = apps.filter((app) => !app.is_system);
   note(`${grid.length} user apps installed: ${grid.map((a) => a.catalog_id).join(', ') || '(none)'}`);
 
-  await check.appears('.app-slot', 'the home screen paints a grid', 45_000);
+  await check.appears('.app-tile', 'the home screen paints a grid', 45_000);
   // The dashboard asks its own API who is signed in before the identity provider
   // has answered, so a cold load records a 401 on that probe.
   await check.noProblemsIgnoringSignIn('the home screen loaded without problems');
@@ -35,7 +35,7 @@ export default async function ({ page, api, check, note, shot, newPage, harness 
   await page.goto('/catalog');
   // The catalog paints its cards after it has fetched the catalog and the
   // installed list, so a count taken the moment the document lands reads zero.
-  await check.appears('.app-card', 'the catalog paints its cards', 30_000);
+  await check.appears('article.card', 'the catalog paints its cards', 30_000);
 
   for (const app of grid) {
     try {

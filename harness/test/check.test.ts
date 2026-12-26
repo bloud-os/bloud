@@ -105,11 +105,11 @@ describe('Check page assertions', () => {
 
   it('waits for a selector to appear and reports the wait it cost', async () => {
     const found = checkWith({ page: fakePage({ count: 3 }) });
-    await expect(found.appears('.app-slot', 'the grid paints', 1_000)).resolves.toBe(true);
+    await expect(found.appears('.app-tile', 'the grid paints', 1_000)).resolves.toBe(true);
     expect(found.results[0].status).toBe('pass');
 
     const missing = checkWith({ page: fakePage({ count: 0 }) });
-    await expect(missing.appears('.app-slot', 'the grid paints', 300)).resolves.toBe(false);
+    await expect(missing.appears('.app-tile', 'the grid paints', 300)).resolves.toBe(false);
     expect(missing.results[0].detail).toContain('did not become true within 300ms');
   });
 

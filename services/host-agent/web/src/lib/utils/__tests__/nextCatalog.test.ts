@@ -37,7 +37,7 @@ describe('filterNextCatalogApps', () => {
 		app('a', { displayName: 'Beta', category: 'tools', description: 'Notes' })
 	];
 
-	it('sorts by display name and keeps the classic category filter', () => {
+	it('sorts by display name and keeps the category filter', () => {
 		const result = filterNextCatalogApps(apps, { query: '', category: 'media' });
 		expect(result.map((entry) => entry.catalogId)).toEqual(['z', 'immich']);
 	});

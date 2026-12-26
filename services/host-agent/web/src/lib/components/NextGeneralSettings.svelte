@@ -7,7 +7,7 @@
 	import { usePublicUrl, useTimezone } from '$lib/store';
 
 	// The platform owns the draft, the read state and the consent gate. This
-	// component owns the next-look markup only.
+	// component owns the markup only.
 	const url = usePublicUrl();
 	const zone = useTimezone();
 	let copied = $state(false);

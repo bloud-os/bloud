@@ -16,8 +16,7 @@ import (
 // test, for the same reason an image-pin exception that matches nothing fails:
 // an exemption that guards nothing is worse than no exemption.
 var e2eSpecExceptions = map[string]string{
-	"diagnose.spec.ts":          "a manual diagnostic probe, not a regression gate",
-	"install-streaming.spec.ts": "the install lifecycle exceeds the app-leg timeout on slow runners, so the jellyfin spec and the lifecycle run cover it",
+	"diagnose.spec.ts": "a manual diagnostic probe, not a regression gate",
 }
 
 // TestEveryE2ESpecIsSelected is the guard that would have caught the specs CI

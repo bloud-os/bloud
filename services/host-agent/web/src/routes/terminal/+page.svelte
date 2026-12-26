@@ -1,7 +1,7 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The next-look terminal page: one dense shell into an app container.
+ * The terminal page: one dense shell into an app container.
  *
  * The session uses the same WebSocket contract as AppTerminal:
  * `/api/apps/<app>/terminal` carries stdin and output in binary frames and

@@ -18,7 +18,7 @@ describe('readChatQuery', () => {
 
 	it('reports no query when the parameter is absent', () => {
 		expect(readChatQuery('')).toEqual({ prompt: '', found: false, clearedSearch: null });
-		expect(readChatQuery('?ui=next')).toEqual({
+		expect(readChatQuery('?tab=other')).toEqual({
 			prompt: '',
 			found: false,
 			clearedSearch: null
@@ -30,10 +30,10 @@ describe('readChatQuery', () => {
 	});
 
 	it('keeps every other parameter while removing q', () => {
-		expect(readChatQuery('?ui=next&q=hello&tab=one')).toEqual({
+		expect(readChatQuery('?tab=other&q=hello&tab=one')).toEqual({
 			prompt: 'hello',
 			found: true,
-			clearedSearch: '?ui=next&tab=one'
+			clearedSearch: '?tab=other&tab=one'
 		});
 	});
 

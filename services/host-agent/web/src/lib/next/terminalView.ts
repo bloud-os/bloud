@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Pure view rules for the next-look terminal page.
+ * Pure view rules for the terminal page.
  *
  * The page reads the developer graph, picks the app from the URL, and renders
  * the toolbar from the session state. Keeping these rules here lets the unit

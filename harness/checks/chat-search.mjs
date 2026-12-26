@@ -73,7 +73,7 @@ export default async function ({ api, page, check, note, shot, session, harness 
     await api.setAICapability('inference', { endpointId: added.id, model: 'harness-model' });
 
     // 1. A question from the top search sends once and starts the reply.
-    await session.open('dashboard', 'next');
+    await session.open('dashboard');
     await check.appears('.gsearch.hero input', 'the home hero offers the top search', 30_000);
     const gate = holdRequest();
     holdGate = gate;
@@ -118,7 +118,7 @@ export default async function ({ api, page, check, note, shot, session, harness 
 
     // 3. Opening `/chat?q=...` directly sends the same way.
     const beforeDirect = requests.length;
-    await page.goto(`/chat?q=${encodeURIComponent('What is degraded?')}&ui=next`, {
+    await page.goto(`/chat?q=${encodeURIComponent('What is degraded?')}`, {
       waitUntil: 'domcontentloaded',
     });
     await check.must('the direct chat address opens and clears the query', async () => {
@@ -136,28 +136,9 @@ export default async function ({ api, page, check, note, shot, session, harness 
     await check.poll('the direct address sends once', async () => requests.length === beforeDirect + 1, 10_000);
     check.eq(requests.at(-1)?.message, 'What is degraded?', 'the direct address carries its prompt');
 
-    // The classic look reads the same address through the same send path.
-    const beforeClassic = requests.length;
-    await page.goto(`/chat?q=${encodeURIComponent('Classic question')}&ui=classic`, {
-      waitUntil: 'domcontentloaded',
-    });
-    await check.must('the classic look shows the direct question', async () => {
-      await page.waitForURL((url) => url.pathname === '/chat' && !url.searchParams.has('q'), {
-        timeout: 20_000,
-      });
-      await harness.waitFor(
-        'the classic user message appears',
-        async () =>
-          (await page.locator('.message.user .bubble').filter({ hasText: 'Classic question' }).count()) > 0,
-        20_000,
-      );
-      return true;
-    });
-    await check.poll('the classic address sends once', async () => requests.length === beforeClassic + 1, 10_000);
-
     // 4. An empty prompt starts no turn.
     const beforeEmpty = requests.length;
-    await page.goto('/chat?q=&ui=next', { waitUntil: 'domcontentloaded' });
+    await page.goto('/chat?q=', { waitUntil: 'domcontentloaded' });
     await check.must('an empty prompt drops the parameter', async () => {
       await page.waitForURL((url) => url.pathname === '/chat' && !url.searchParams.has('q'), {
         timeout: 20_000,
@@ -170,7 +151,7 @@ export default async function ({ api, page, check, note, shot, session, harness 
     // 5. The setup notice blocks the automatic turn when Chat has no model.
     await api.setAICapability('inference', { endpointId: '', model: '' });
     const beforeNotice = requests.length;
-    await page.goto(`/chat?q=${encodeURIComponent('Blocked question')}&ui=next`, {
+    await page.goto(`/chat?q=${encodeURIComponent('Blocked question')}`, {
       waitUntil: 'domcontentloaded',
     });
     await check.appears('.chat-notice', 'the setup notice shows without a Chat model', 20_000);
@@ -190,7 +171,7 @@ export default async function ({ api, page, check, note, shot, session, harness 
       await page.setViewportSize({ width: 390, height: 844 });
       const beforePhone = requests.length;
       const prompt = `Phone ${scheme} question`;
-      await page.goto(`/chat?q=${encodeURIComponent(prompt)}&ui=next`, {
+      await page.goto(`/chat?q=${encodeURIComponent(prompt)}`, {
         waitUntil: 'domcontentloaded',
       });
       await check.poll(`the ${scheme} phone prompt sends once`, async () => requests.length === beforePhone + 1, 15_000);

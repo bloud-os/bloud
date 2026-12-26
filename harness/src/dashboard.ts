@@ -21,9 +21,8 @@ import { waitFor } from './wait';
 function exactLabel(label: string): RegExp {
   // The `\s` padding is load-bearing. A RegExp in `hasText` is tested against
   // the element's raw textContent, which is only normalized for *string*
-  // matching, and the markup indents the name inside its element: the h3 in
-  // CatalogAppCard renders as "\n\t\t\t\tHome Assistant\n\t\t\t". Anchors
-  // alone match nothing.
+  // matching, and the markup indents the name inside its element: the title
+  // renders as "\n\t\t\t\tHome Assistant\n\t\t\t". Anchors alone match nothing.
   return new RegExp(`^\\s*${escapeRegExp(label.trim())}\\s*$`);
 }
 
@@ -47,17 +46,15 @@ function byLabel(
 /**
  * The catalog card for the app whose display name is exactly `label`.
  *
- * `scope` narrows the search, for example to the open catalog dialog. The
- * inner title lookup stays on the page root, because Playwright re-roots the
- * `has` locator under the card and an ancestor in its chain would never match.
+ * `scope` narrows the search, for example to the catalog page.
  */
 export function catalogCard(page: Page, label: string, scope: LocatorScope = page): Locator {
-  return byLabel(page, scope, 'app-card', '.app-title', label);
+  return byLabel(page, scope, 'card', '.title', label);
 }
 
 /** The home-screen tile for the app whose display name is exactly `label`. */
 export function homeTile(page: Page, label: string, scope: LocatorScope = page): Locator {
-  return byLabel(page, scope, 'app-slot', '.app-label', label);
+  return byLabel(page, scope, 'app-tile', '.tname', label);
 }
 
 /**
@@ -71,11 +68,6 @@ export async function openAppFromHome(page: Page, label: string): Promise<Page> 
   const tile = homeTile(page, label);
   await tile.waitFor({ state: 'visible', timeout: 15_000 });
 
-  // The tile opens the app through its own click handler: it is a div with
-  // role="button" rather than a link (GridStack's drag handler ignores
-  // buttons), so a click that lands before SvelteKit hydrates the handler, or
-  // one GridStack takes for a drag, does nothing at all. Retry until a popup
-  // actually appears instead of failing the rung on the first attempt.
   const deadline = Date.now() + 30_000;
   for (;;) {
     const popupPromise = page
@@ -95,16 +87,13 @@ export async function openAppFromHome(page: Page, label: string): Promise<Page> 
   }
 }
 
-/** Assert the home-screen tile for a converged app: visible, with no live
- * install phase label or spinner. */
+/** Assert the home-screen tile for a converged app: visible and running. */
 export async function assertRunningTile(page: Page, label: string): Promise<void> {
   const tile = homeTile(page, label);
   await tile.waitFor({ state: 'visible', timeout: 15_000 });
   await waitFor(
-    `the ${label} tile to finish installing (an install spinner or phase label is still visible)`,
-    async () =>
-      (await tile.locator('.install-spinner').count()) === 0 &&
-      (await tile.locator('.phase-label').count()) === 0,
+    `the ${label} tile to report Running`,
+    async () => (((await tile.getAttribute('aria-label')) ?? '').includes('Running')),
     15_000,
   );
 }
@@ -116,7 +105,7 @@ export async function assertInstalledInCatalog(page: Page, label: string): Promi
   await card.waitFor({ state: 'visible', timeout: 15_000 });
   await waitFor(
     `the catalog card for ${label} to be marked installed`,
-    async () => ((await card.getAttribute('class')) ?? '').includes('installed'),
+    async () => (await card.locator('.badge', { hasText: /^Installed$/ }).count()) > 0,
     15_000,
   );
 }

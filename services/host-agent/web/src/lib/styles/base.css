@@ -124,19 +124,6 @@ button {
    the whole page, and a result count would be noise next to the grid it
    describes. Clipping with clip-path rather than `display: none` because a
    hidden element is not announced at all. */
-/* The settings sections share one heading size.
-
-   The measure is not capped here. The page container caps the width, and a
-   section fills the column it is given: on a wide screen the settings grid puts
-   two short sections side by side, and a 560px cap inside a 600px column only
-   re-introduced the empty right side this pass removed. Each form still caps
-   its own controls. */
-.section h2 {
-	margin: 0 0 var(--space-xs) 0;
-	font-size: 1.125rem;
-	font-weight: 500;
-}
-
 /* One page container for every route.
 
    Home, Catalog, and Settings used to carry three different width rules: Home

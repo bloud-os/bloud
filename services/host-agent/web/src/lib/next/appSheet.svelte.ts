@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Which app the next-look sheet shows.
+ * Which app the sheet shows.
  *
  * One sheet lives in the shell. Every screen opens an app through this state,
  * and an integration chip inside the sheet switches it to the app it names.

@@ -301,8 +301,8 @@ inference:
 #
 # Every app leg selects its tests with `--grep <app name>`, so a spec that names
 # no app is selected by no leg and never runs in CI. That is how the address,
-# time-zone, launcher, waiting-page, and accessibility specs went unrun while
-# their comments claimed they were the gate. This list is the `framework`
+# time-zone, waiting-page, and accessibility specs went unrun while their
+# comments claimed they were the gate. This list is the `framework`
 # project: its own leg passes the files to Playwright by name. A spec file that
 # is neither `<app>.spec.ts` nor listed here fails
 # `TestEveryE2ESpecIsSelected` in cli, so the list cannot silently lose one.
@@ -310,11 +310,6 @@ e2e:
   framework:
     - a11y.spec.ts
     - app-loading.spec.ts
-    - chat.spec.ts
-    - launcher.spec.ts
-    - layout.spec.ts
-    - mobile-nav.spec.ts
     - settings-address.spec.ts
     - settings-ai.spec.ts
-    - settings-tabs.spec.ts
     - settings-timezone.spec.ts

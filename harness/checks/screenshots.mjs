@@ -5,9 +5,7 @@
 //
 //   npm run screenshots
 //   node harness/bin/browser.mjs run screenshots --out screenshots
-//   node harness/bin/browser.mjs run screenshots --look both --out screenshots
-//   node harness/bin/browser.mjs run screenshots --look next settings --out /tmp/shots
-//   node harness/bin/browser.mjs run screenshots settings --out screenshots
+//   node harness/bin/browser.mjs run screenshots settings --out /tmp/shots
 //   BLOUD_SHOT_WIDTHS=390,1440 npm run screenshots
 
 // A review of the interface needs the same screen at every width its layout
@@ -17,8 +15,7 @@
 // and the width already give it, and a refresh replaces the set in place.
 
 export const name = 'screenshots';
-export const description =
-  'photograph each Bloud screen at each breakpoint in the classic look, the next look, or both';
+export const description = 'photograph each Bloud screen at each breakpoint';
 export const options = { target: 'bloud', timeoutMs: 15 * 60_000, open: false };
 
 /** The widths a pass captures. `BLOUD_SHOT_WIDTHS` replaces the list. */
@@ -27,38 +24,26 @@ const WIDTHS = [390, 768, 1024, 1440];
 /** The viewport height. A full-page capture takes the whole scroll anyway. */
 const HEIGHT = 900;
 
-/** The looks this sweep can capture. */
-const LOOKS = ['classic', 'next'];
-
 /**
  * The screens, in the order a visitor meets them.
  *
- * `looks` names the looks a screen belongs to. The next look writes its images
- * under a `next-` prefix, so both looks can share one directory without one
- * overwriting the other. The sign-in page belongs to the identity provider, so
- * it needs a page with no session and has one set for both looks.
+ * The sign-in page belongs to the identity provider, so it needs a page with no
+ * session.
  */
 const SCREENS = [
-  { name: 'signin', target: 'bloud', signedIn: false, looks: ['classic'] },
-  { name: 'dashboard', target: 'dashboard', looks: ['classic', 'next'] },
-  { name: 'catalog', target: 'catalog', looks: ['classic', 'next'] },
-  { name: 'chat', target: 'chat', looks: ['next'] },
-  { name: 'settings', target: 'settings', looks: ['classic', 'next'] },
-  { name: 'settings-general', target: 'settings-general', looks: ['next'] },
-  { name: 'settings-users', target: 'settings-users', looks: ['classic', 'next'] },
-  { name: 'settings-ai', target: 'settings-ai', looks: ['classic', 'next'] },
-  { name: 'developer', target: 'developer', looks: ['classic'] },
-  { name: 'advanced', target: 'advanced', looks: ['next'] },
-  { name: 'logs', target: 'logs', looks: ['next'] },
-  { name: 'terminal', target: 'terminal', looks: ['next'] },
+  { name: 'signin', target: 'bloud', signedIn: false },
+  { name: 'dashboard', target: 'dashboard' },
+  { name: 'catalog', target: 'catalog' },
+  { name: 'chat', target: 'chat' },
+  { name: 'settings', target: 'settings' },
+  { name: 'settings-general', target: 'settings-general' },
+  { name: 'settings-users', target: 'settings-users' },
+  { name: 'settings-ai', target: 'settings-ai' },
+  { name: 'developer', target: 'developer' },
+  { name: 'advanced', target: 'advanced' },
+  { name: 'logs', target: 'logs' },
+  { name: 'terminal', target: 'terminal' },
 ];
-
-/** The looks a `--look` value names, or null for a word it does not know. */
-function lookList(value) {
-  if (value === 'both') return [...LOOKS];
-  if (LOOKS.includes(value)) return [value];
-  return null;
-}
 
 /**
  * The screens to capture, in the order the caller named them.
@@ -87,16 +72,6 @@ function describe(problems) {
 }
 
 export default async function ({ check, session, newPage, note, target, targetGiven, args, harness }) {
-  const lookValue = process.env.BLOUD_HARNESS_LOOK ?? 'classic';
-  const looks = lookList(lookValue);
-  if (!looks) {
-    check.fail(
-      `the look is one of: ${LOOKS.join(', ')}, both`,
-      `BLOUD_HARNESS_LOOK holds ${JSON.stringify(lookValue)}`,
-    );
-    return;
-  }
-
   const requested = targetGiven ? [target, ...args] : SCREENS.map((screen) => screen.name);
   const { picked, unknown } = screenList(requested);
   if (unknown.length > 0) {
@@ -106,33 +81,11 @@ export default async function ({ check, session, newPage, note, target, targetGi
     );
     return;
   }
-  if (targetGiven) {
-    const offLook = picked.filter((screen) => !looks.some((look) => screen.looks.includes(look)));
-    if (offLook.length > 0) {
-      check.fail(
-        `every named screen is part of the ${lookValue} look`,
-        `${offLook.map((screen) => screen.name).join(', ')} belongs to another look; ` +
-          'pass --look next, --look classic, or --look both',
-      );
-      return;
-    }
-  }
 
-  const captures = [];
-  for (const look of looks) {
-    for (const screen of picked) {
-      if (!screen.looks.includes(look)) continue;
-      captures.push({
-        ...screen,
-        look,
-        name: `${look === 'next' ? 'next-' : ''}${screen.name}`,
-      });
-    }
-  }
-
+  const captures = picked.map((screen) => ({ ...screen }));
   const widths = harness.parseShotWidths(WIDTHS);
   const outDir = process.env.BLOUD_HARNESS_OUT ?? '.bloud/screenshots';
-  note(`${captures.length} screen(s) x ${widths.length} width(s) into ${outDir} (look: ${lookValue})`);
+  note(`${captures.length} screen(s) x ${widths.length} width(s) into ${outDir}`);
 
   const paths = [];
   const iconless = new Set();
@@ -145,7 +98,7 @@ export default async function ({ check, session, newPage, note, target, targetGi
       const where = screen.signedIn === false ? await newPage({ signedIn: false }) : session;
       await where.setViewport(width, HEIGHT);
       try {
-        await where.open(screen.target, screen.look);
+        await where.open(screen.target);
         const path = await where.screenshot(`${screen.name}-${width}`, {
           fullPage: true,
           stamp: false,

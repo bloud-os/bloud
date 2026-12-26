@@ -4,10 +4,10 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * The next-look Home screen's source contract: the route branches on the UI
- * mode, the attention banner links to the app's logs, a running tile opens
- * the app in a new tab while a right-click opens the app sheet, and every
- * component reads theme tokens instead of literal colours.
+ * The Home screen's source contract: the route renders the Home view, the
+ * attention banner links to the app's logs, a running tile opens the app in a
+ * new tab while a right-click opens the app sheet, and every component reads
+ * theme tokens instead of literal colours.
  */
 
 const SRC = new URL('../../..', import.meta.url).pathname;
@@ -19,17 +19,14 @@ const SERVER = read('lib/components/NextHomeServerCard.svelte');
 const ACTIVITY = read('lib/components/NextHomeActivity.svelte');
 const ROUTE = read('routes/+page.svelte');
 
-describe('next-look Home route', () => {
-	it('renders the next Home only when the home screen is in next mode', () => {
+describe('Home route', () => {
+	it('renders the Home view directly', () => {
 		expect(ROUTE).toContain("import NextHome from '$lib/components/NextHome.svelte'");
-		expect(ROUTE).toContain("import HomeView from '$lib/components/HomeView.svelte'");
-		expect(ROUTE).toContain("screenUiMode('home', uiMode.current)");
-		expect(ROUTE).toMatch(/\{#if screenMode === 'next'\}\s*<NextHome \/>/);
-		expect(ROUTE).toMatch(/\{:else\}\s*<HomeView \/>/);
+		expect(ROUTE).toContain('<NextHome />');
 	});
 });
 
-describe('next-look Home header', () => {
+describe('Home header', () => {
 	it('greets the signed-in user, shows the address, and links to the catalog', () => {
 		expect(SCREEN).toContain('greetingLine(new Date(), user.current?.username ?? \'\')');
 		expect(SCREEN).toContain('const publicUrl = usePublicUrl()');
@@ -46,7 +43,7 @@ describe('next-look Home header', () => {
 	});
 });
 
-describe('next-look Home cards', () => {
+describe('Home cards', () => {
 	it('opens an app in a new tab and the shared sheet from a right-click', () => {
 		expect(LAUNCHER).toContain('getAppUrl(app.catalog_id)');
 		expect(LAUNCHER).toContain('target="_blank"');

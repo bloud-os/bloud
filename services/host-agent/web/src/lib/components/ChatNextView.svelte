@@ -1,8 +1,7 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
-	// The next-look Chat route: page header, sessions column, conversation card,
-	// and composer. The route page owns the shared controller, so the thread
-	// survives a switch between the classic and next looks.
+	// The Chat route: page header, sessions column, conversation card, and
+	// composer. The route page owns the controller.
 	import ChatNextSessions from './ChatNextSessions.svelte';
 	import ChatNextTranscript from './ChatNextTranscript.svelte';
 	import ChatNextComposer from './ChatNextComposer.svelte';
@@ -177,7 +176,7 @@
 		border: 1px solid color-mix(in srgb, var(--color-error) 30%, transparent);
 	}
 
-	/* The classic agent panel keeps its behavior and credentials; here it reads
+	/* The agent panel keeps its behavior and credentials; here it reads
 	   as the quiet disclosure row the reference places under the composer. */
 	.chat-composer :global(.connect) {
 		margin-top: 8px;

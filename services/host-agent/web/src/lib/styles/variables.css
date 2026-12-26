@@ -135,9 +135,6 @@
 	--color-icon-tile: transparent;
 	--color-icon-tile-letter: #EFE7D8;
 
-	/* Layout */
-	--sidebar-width: 220px;
-
 	/* The smallest tap target, in CSS rather than in habit. WCAG 2.5.5 asks for
 	   44x44 and Bloud is opened on a phone as often as on a laptop; the audit
 	   measured the sign-out control at 25x25 and the header actions 26px tall.

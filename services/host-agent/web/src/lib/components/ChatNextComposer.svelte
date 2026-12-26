@@ -1,8 +1,8 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
-	// The next-look message box: a filled pill, a round send control, and the
-	// stop control that replaces send while a turn streams. The box grows to its
-	// text up to eight lines, the same rule the classic composer uses.
+	// The message box: a filled pill, a round send control, and the stop control
+	// that replaces send while a turn streams. The box grows to its text up to
+	// eight lines.
 	import Icon from './Icon.svelte';
 
 	interface Props {

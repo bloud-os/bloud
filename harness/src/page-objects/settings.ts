@@ -194,11 +194,11 @@ export class CapabilityRow {
 /**
  * The Settings subpages, by the short name a caller uses.
  *
- * Settings is a tab bar over one route per tab, so a caller names the tab it
- * needs and the page object owns the URL that reaches it.
+ * Each section is its own route, so a caller names the section it needs and the
+ * page object owns the URL that reaches it.
  */
 export const SETTINGS_TABS = {
-  general: '/settings',
+  general: '/settings/general',
   users: '/settings/users',
   ai: '/settings/ai',
 } as const;
@@ -209,54 +209,35 @@ export type SettingsTab = keyof typeof SETTINGS_TABS;
 /**
  * Settings, seen from a browser.
  *
- * The page is a tab bar over three subpages, and each one holds its blocks.
- * Every block is a `SettingsSection`, so a caller reaches a field without
- * knowing that the address block carries the class `address-section` or that an
- * endpoint block is marked with `data-contract`. Those are the dashboard's own
- * DOM, and this is the one place that has to know it.
- *
- * A section is only on the page while its own tab is open, so `open()` names the
- * tab: `settings.open('ai')` then `settings.endpoint('transcription')`.
+ * The settings landing page links to three subpages, and each one holds its
+ * blocks. Every block is a `SettingsSection`, so a caller reaches a field
+ * without knowing the section's class or heading id. Those are the dashboard's
+ * own DOM, and this is the one place that has to know it.
  */
 export class SettingsPage extends PageObject {
-  /** Open one Settings tab and wait for the tab bar to render. */
+  /** Open one Settings section route and wait for the settings layout. */
   async open(tab: SettingsTab = 'general'): Promise<void> {
     await this.page.goto(SETTINGS_TABS[tab]);
     await this.page.waitForLoadState('domcontentloaded');
     try {
-      await this.tabs.waitFor({ state: 'visible', timeout: 15_000 });
+      await this.page.locator('.next-settings').waitFor({ state: 'visible', timeout: 15_000 });
     } catch {
       throw new Error(
-        `the Settings page rendered no tab bar at ${this.page.url()}. ` +
-          'Only an administrator sees them, and a session that is not an admin is redirected away.',
+        `the Settings page rendered no layout at ${this.page.url()}. ` +
+          'Only an administrator sees it, and a session that is not an admin is redirected away.',
       );
     }
   }
 
-  /** The tab bar itself. */
-  get tabs(): Locator {
-    return this.page.getByRole('navigation', { name: 'Settings sections' });
-  }
-
-  /** One tab by the label it shows. */
-  tab(label: string): Locator {
-    return this.tabs.getByRole('link', { name: label, exact: true });
-  }
-
-  /** The tab the page marks as current. */
-  get activeTab(): Locator {
-    return this.tabs.locator('[aria-current="page"]');
-  }
-
-  /** Switch tabs by clicking the label a person reads. */
-  async openTab(label: string): Promise<void> {
-    await this.tab(label).click();
-    await this.tabs.waitFor({ state: 'visible', timeout: 15_000 });
-  }
-
-  /** A block by the short name the page uses in its own class, e.g. `address`. */
+  /** A block by the short name the page uses, for example `address`. */
   section(name: string): SettingsSection {
-    return new SettingsSection(this.page.locator(`.${name}-section`), name);
+    const selectors: Record<string, string> = {
+      address: 'section[aria-labelledby="settings-host"]',
+      timezone: 'section[aria-labelledby="settings-timezone"]',
+      users: 'section[aria-labelledby="settings-accounts"]',
+      ai: '.ai-settings',
+    };
+    return new SettingsSection(this.page.locator(selectors[name] ?? `.${name}-section`), name);
   }
 
   get address(): SettingsSection {
@@ -287,7 +268,7 @@ export class SettingsPage extends PageObject {
 
   /** The control that opens the add form. */
   get addEndpoint(): Locator {
-    return this.endpoints.getByRole('button', { name: 'Add endpoint' });
+    return this.endpoints.getByRole('button', { name: /^Add( another)? endpoint$/ });
   }
 
   /** One endpoint row by the id the page writes into `data-endpoint`. */
@@ -317,11 +298,11 @@ export class SettingsPage extends PageObject {
   /**
    * The searchable zone field.
    *
-   * The listbox shares the label "Time zone", so this names the combobox role
-   * rather than a bare label lookup, which matches two elements.
+   * The listbox shares the same label, so this names the combobox role rather
+   * than a bare label lookup, which matches two elements.
    */
   get zoneField(): Locator {
-    return this.timezone.root.getByRole('combobox', { name: 'Time zone' });
+    return this.timezone.root.getByRole('combobox', { name: 'Instance time zone' });
   }
 
   /**

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Pure rules for the next-look Home dashboard.
+ * Pure rules for the Home dashboard.
  *
  * Every label and state the dashboard derives from the store lives here, so
  * the branches can be unit tested without a DOM or a store round trip.

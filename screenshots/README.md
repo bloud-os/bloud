@@ -4,24 +4,11 @@ This directory holds one picture of every Bloud screen at every breakpoint. It
 exists so a visual review needs no browser and no setup: open the folder, look at
 the images, and say what is wrong.
 
-Refresh both looks with one command:
+Refresh the set with one command:
 
 ```bash
-npm run screenshots -- --look both
+npm run screenshots
 ```
-
-The command can capture the classic look, the next look, or both:
-
-```bash
-node harness/bin/browser.mjs run screenshots --look classic --out screenshots
-node harness/bin/browser.mjs run screenshots --look next --out screenshots
-node harness/bin/browser.mjs run screenshots --look both --out screenshots
-```
-
-The next look is the default. The classic look stays reachable with
-`?ui=classic` for one release. The next look writes every file with a `next-`
-prefix, so both looks share this directory and one refresh replaces every image
-it names.
 
 The command drives a running instance through the browser harness, so `./bloud
 dev` must be up. It signs in with `BLOUD_E2E_USERNAME` and `BLOUD_E2E_PASSWORD`,
@@ -37,29 +24,17 @@ replaces the file in place, so a diff shows what moved.
 | Screen | What it shows |
 |---|---|
 | `signin` | The sign-in page, served by Authentik. Captured with no session. |
-| `dashboard` | The home grid: installed apps, launchers, and widgets. |
-| `catalog` | The app catalog: what can be installed, and what is installed. |
-| `settings` | Settings, General tab: the address and the clock. |
-| `settings-users` | Settings, Users tab: the accounts and the add form. |
-| `settings-ai` | Settings, AI tab: the chat, transcription, and embedding endpoints. |
-| `developer` | The developer graph, classic shell only: orchestrator state and warnings. |
-
-The next look adds these files, under the `next-` prefix:
-
-| Screen | What it shows |
-|---|---|
-| `next-dashboard` | Next home: greeting, app launcher, server card, and activity. |
-| `next-catalog` | Next catalog: search, category chips, and app cards. |
-| `next-chat` | Next chat: sessions, conversation, and composer. |
-| `next-settings` | Next Settings landing: the summary rows and their links. |
-| `next-settings-general` | Next Settings, General: the host address and the clock. |
-| `next-settings-users` | Next Settings, Users: the accounts and the add form. |
-| `next-settings-ai` | Next Settings, AI: the endpoint pool and the role cards. |
-| `next-advanced` | Advanced: the address, app status, tools, and system services. |
-| `next-logs` | Logs: the app selector, search, and the raw log lines. |
-| `next-terminal` | Terminal: the app picker and the container shell. |
-
-`signin` is one screen for both looks, because the identity provider serves it.
+| `dashboard` | Home: greeting, app launcher, server card, and activity. |
+| `catalog` | Catalog: search, category chips, and app cards. |
+| `chat` | Chat: sessions, conversation, and composer. |
+| `settings` | Settings landing: the summary rows and their links. |
+| `settings-general` | Settings, General: the host address and the clock. |
+| `settings-users` | Settings, Users: the accounts and the add form. |
+| `settings-ai` | Settings, AI: the endpoint pool and the role cards. |
+| `developer` | The developer graph: orchestrator state and warnings. |
+| `advanced` | Advanced: the address, app status, tools, and system services. |
+| `logs` | Logs: the app selector, search, and the raw log lines. |
+| `terminal` | Terminal: the app picker and the container shell. |
 
 | Width | What it stands for |
 |---|---|
@@ -69,7 +44,7 @@ The next look adds these files, under the `next-` prefix:
 | `1440` | A desktop. |
 
 So `settings-390.png` is Settings on a phone, and `dashboard-1440.png` is the
-home grid on a desktop.
+home screen on a desktop.
 
 ## How to use it for a review
 
@@ -77,7 +52,7 @@ home grid on a desktop.
 2. Run `npm run screenshots`.
 3. Read the image diff in the pull request.
 
-The images show the instance they were taken from. The catalog and the home grid
+The images show the instance they were taken from. The catalog and the home screen
 depend on which apps that instance has installed, so a set taken after an app is
 installed differs from one taken before it. Refresh the whole set in one run, so
 every image comes from the same instance in the same state.

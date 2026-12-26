@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The chat turns and sessions both chat views share.
+ * The chat turns and sessions.
  *
  * The page owns one controller for its lifetime, so a conversation survives a
- * switch between the classic and next look. The controller keeps the existing
- * generated client calls, the SSE parsing, and the session rules unchanged.
+ * route change. The controller keeps the existing generated client calls, the
+ * SSE parsing, and the session rules unchanged.
  */
 
 import {

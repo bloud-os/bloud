@@ -1,7 +1,7 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * The next-look AI settings screen: the endpoint pool and four role cards.
+ * The AI settings screen: the endpoint pool and four role cards.
  *
  * Every endpoint can serve every role, so the operator picks the pairing once
  * per role. The store hook owns the read and the writes.

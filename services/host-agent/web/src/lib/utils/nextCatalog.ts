@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Pure logic for the next-look catalog page: filtering, card state, progress
+ * Pure logic for the catalog page: filtering, card state, progress
  * text, and the empty-state copy.
  */
 import type { CatalogApp } from '$lib/types';
@@ -16,7 +16,7 @@ export interface NextCatalogFilter {
 
 /**
  * Filter the catalog by category, then by search text across the name, the
- * description, and the category. Sorting comes from the classic helper.
+ * description, and the category. Sorting comes from the shared catalog helper.
  */
 export function filterNextCatalogApps(apps: CatalogApp[], filter: NextCatalogFilter): CatalogApp[] {
 	const list = filterCatalogApps(apps, { query: '', category: filter.category });

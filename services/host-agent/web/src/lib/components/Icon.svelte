@@ -7,7 +7,7 @@
 
 	let { name, size = 20 }: Props = $props();
 
-	// Names added for the next-look screens, drawn inline so the icon set stays
+	// Names used by the screens, drawn inline so the icon set stays
 	// in one component instead of depending on a new static file.
 	const INLINE_PATHS: Record<string, string> = {
 		logs: 'M4 6h16M4 12h16M4 18h10',

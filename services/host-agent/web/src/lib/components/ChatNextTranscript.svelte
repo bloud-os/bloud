@@ -1,6 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
-	// The next-look conversation: the empty state with its suggested prompts and
+	// The conversation: the empty state with its suggested prompts and
 	// the honest no-endpoint notice, then the message transcript, the tool chips
 	// of the live turn, and the two in-flight states.
 	import { resolve } from '$app/paths';

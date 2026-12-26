@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Pure view data for the next-look app sheet.
+ * Pure view data for the app sheet.
  *
  * The sheet reads relationships and wiring from the catalog payload. System
  * plumbing never appears in the integration chips; it stays in the setup list.

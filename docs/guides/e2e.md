@@ -30,8 +30,8 @@
   (`describeApp` does that). A spec that belongs to no app cannot be selected
   that way. Such a file goes in `validation.yaml`'s `e2e.framework` list and
   runs as the `framework` leg, which passes the files to Playwright by name.
-  The list holds `a11y.spec.ts`, `app-loading.spec.ts`, `launcher.spec.ts`,
-  `settings-address.spec.ts`, `settings-ai.spec.ts`, `settings-tabs.spec.ts`, and
+  The list holds `a11y.spec.ts`, `app-loading.spec.ts`,
+  `settings-address.spec.ts`, `settings-ai.spec.ts`, and
   `settings-timezone.spec.ts`. `TestEveryE2ESpecIsSelected` in `cli` fails
   a spec file that neither mechanism selects, fails an exception that matches
   nothing, and prints which leg owns each file. Fixtures: `lib/fixtures.ts`

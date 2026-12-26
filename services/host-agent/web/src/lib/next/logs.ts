@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /**
- * Pure rules for the next-look logs page.
+ * Pure rules for the logs page.
  *
  * The page reads per-app log lines from the store and merges them for All apps.
  * Filtering, highlighting, line tone, and visible text live here so the markup

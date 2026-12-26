@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { afterEach, describe, expect, it } from 'vitest';
-import { LOOK_QUERY_PARAM, MOBILE_VIEWPORT, UI_ROUTES, screenshotFileName, targetUrl } from '../src/session';
+import { MOBILE_VIEWPORT, UI_ROUTES, screenshotFileName, targetUrl } from '../src/session';
 import { appOrigin } from '../src/origin';
 import { parseShotWidths } from '../src/config';
 
@@ -21,15 +21,6 @@ describe('targetUrl', () => {
     expect(targetUrl('advanced')).toBe('/advanced');
     expect(targetUrl('logs')).toBe('/logs');
     expect(targetUrl('terminal')).toBe('/terminal');
-  });
-
-  it('asks for a look on a Bloud route, and leaves an app or url alone', () => {
-    expect(targetUrl('dashboard', 'next')).toBe(`/?${LOOK_QUERY_PARAM}=next`);
-    expect(targetUrl('settings', 'classic')).toBe(`/settings?${LOOK_QUERY_PARAM}=classic`);
-    expect(targetUrl('logs', 'next')).toBe(`/logs?${LOOK_QUERY_PARAM}=next`);
-    expect(targetUrl('logs', null)).toBe('/logs');
-    expect(targetUrl('jellyfin', 'next')).toBe(appOrigin('jellyfin'));
-    expect(targetUrl('https://example.test/x', 'next')).toBe('https://example.test/x');
   });
 
   it('does not care how a screen name is typed', () => {

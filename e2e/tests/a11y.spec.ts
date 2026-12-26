@@ -22,7 +22,7 @@ import AxeBuilder from '@axe-core/playwright';
  */
 
 const ROUTES = [
-  { path: '/', name: 'Home', wait: 'h1, .app-tile, .empty-state' },
+  { path: '/', name: 'Home', wait: 'h1, .app-tile' },
   { path: '/catalog', name: 'Catalog', wait: 'h1' },
   { path: '/settings', name: 'Settings', wait: 'h2' },
   { path: '/settings/users', name: 'Settings users', wait: 'h2' },

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * Source contracts for the next-look primitives.
+ * Source contracts for the UI primitives.
  *
  * The web unit suite runs without a DOM, so these assert the behavior written
  * into each component: the sheet's dialog semantics and focus lifecycle, the
@@ -28,7 +28,7 @@ const PRIMITIVES = [
 
 
 describe('shared primitives', () => {
-	it('adds the icon names the next-look screens need', () => {
+	it('adds the icon names the screens need', () => {
 		const source = readFileSync(join(SRC, 'lib/components/Icon.svelte'), 'utf8');
 		for (const name of ['logs', 'chevron-right', 'chevron-down', 'chevron-up', 'download']) {
 			expect(source).toContain(name);
@@ -44,7 +44,7 @@ describe('shared primitives', () => {
 	});
 });
 
-describe('next-look primitives', () => {
+describe('UI primitives', () => {
 	it('ships the shared component set', () => {
 		expect(readdirSync(NEXT).filter((f) => f.endsWith('.svelte')).sort()).toEqual(PRIMITIVES);
 	});

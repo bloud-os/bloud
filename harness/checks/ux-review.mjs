@@ -25,13 +25,12 @@ export const options = { target: 'bloud', timeoutMs: 8 * 60_000, open: false };
 const SCREENS = ['dashboard', 'catalog', 'settings'];
 
 /**
- * The Settings tabs, in the order the tab bar shows them, with the block each
- * one has to paint. The labels are what a person reads on screen.
+ * The Settings subpages, with the block each one has to paint.
  */
-const SETTINGS_TABS = [
-  { label: 'General', block: (settings) => settings.address.root },
-  { label: 'Users', block: (settings) => settings.users.root },
-  { label: 'AI', block: (settings) => settings.ai.root },
+const SETTINGS_PAGES = [
+  { tab: 'general', label: 'General', block: (settings) => settings.address.root },
+  { tab: 'users', label: 'Users', block: (settings) => settings.users.root },
+  { tab: 'ai', label: 'AI', block: (settings) => settings.ai.root },
 ];
 
 export default async function ({
@@ -68,19 +67,19 @@ export default async function ({
     // objects the Playwright specs drive.
     if (screen === 'settings') {
       if (!session.signedIn) {
-        check.skip('every Settings tab paints its own block', 'the run is anonymous');
+        check.skip('every Settings page paints its own block', 'the run is anonymous');
       } else {
-        // The landing tab is already open and photographed above, so this walks
-        // the rest. A tab bar that renders and then shows nothing is exactly
-        // what one picture of one tab cannot see.
-        for (const tab of SETTINGS_TABS.slice(1)) {
-          const name = `${screen}-${tab.label.toLowerCase()}${suffix}`;
-          await check.must(`the ${tab.label} tab opens`, () => settings.openTab(tab.label));
+        // The landing page is already photographed above, so this walks the
+        // subpages. A page that renders and then shows nothing is exactly what
+        // one picture cannot see.
+        for (const page of SETTINGS_PAGES) {
+          const name = `${screen}-${page.tab}${suffix}`;
+          await check.must(`the ${page.label} settings page opens`, () => settings.open(page.tab));
           paths.push(`${name.padEnd(18)} ${await shot(name)}`);
           check.ok(
-            await tab.block(settings).isVisible(),
-            `the ${tab.label} tab paints its block`,
-            `nothing from that tab is on screen at ${session.page.url()}`,
+            await page.block(settings).isVisible(),
+            `the ${page.label} settings page paints its block`,
+            `nothing from that page is on screen at ${session.page.url()}`,
           );
         }
       }

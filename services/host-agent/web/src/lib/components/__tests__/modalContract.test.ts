@@ -56,7 +56,7 @@ describe('Modal.svelte', () => {
 
 describe('every modal caller', () => {
 	it('finds the modals to check', () => {
-		expect(modalCallers.length).toBeGreaterThanOrEqual(9);
+		expect(modalCallers.length).toBeGreaterThanOrEqual(2);
 	});
 
 	it.each(modalCallers.map((f) => [f.replace(SRC, 'src/'), readFileSync(f, 'utf8')]))(

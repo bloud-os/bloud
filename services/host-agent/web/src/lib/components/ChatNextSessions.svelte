@@ -1,6 +1,6 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
-	// The next-look conversation column: New chat, the session list, and the
+	// The conversation column: New chat, the session list, and the
 	// delete control on every row. Below the grid breakpoint only New chat
 	// stands; the session list stays out of the way of the conversation.
 	import Icon from './Icon.svelte';

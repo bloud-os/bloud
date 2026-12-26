@@ -69,61 +69,60 @@ export default async function ({ check, page, api, note, harness, bloud }) {
 
   async function openCatalog(caption) {
     await recorder.caption(caption, 150, page);
-    await recorder.click(bloud.addMenuButton);
-    await recorder.click(bloud.addMenuAppItem);
-    await bloud.catalogTitle.waitFor({ state: 'visible', timeout: 15_000 });
+    if (!new URL(page.url()).pathname.startsWith('/catalog')) {
+      await recorder.click(bloud.navLink('Catalog'));
+    }
+    await page.locator('article.card').first().waitFor({ state: 'visible', timeout: 15_000 });
     await recorder.sync(page);
   }
 
   async function searchCatalog(query, name) {
-    await bloud.catalogSearch.click();
-    await bloud.catalogSearch.fill('');
-    await recorder.typeInto(bloud.catalogSearch, query, { delay: 80 });
+    const search = page.locator('.catalog-page input.search-input');
+    await search.click();
+    await search.fill('');
+    await recorder.typeInto(search, query, { delay: 80 });
     await sleep(350);
-    await recorder.click(bloud.catalogCardAction(name));
-    await bloud.catalogDetailTitle.waitFor({ state: 'visible', timeout: 10_000 });
+    await recorder.click(bloud.card(name).locator('.card-action'));
+    await page.locator('.sheet.open #next-app-sheet-title').waitFor({ state: 'visible', timeout: 10_000 });
     await recorder.sync(page);
   }
 
   async function hoverBrief(ms) {
-    if ((await bloud.catalogBrief.count()) > 0) {
-      await recorder.moveTo(bloud.catalogBrief, { fx: 0.5, fy: 0.45 });
+    const desc = page.locator('.sheet.open .desc').first();
+    if ((await desc.count()) > 0) {
+      await recorder.moveTo(desc, { fx: 0.5, fy: 0.45 });
     }
     await sleep(ms);
   }
 
-  /** Install the app whose detail is open, then close its timeline. */
-  async function installWithTimeline(name, app, caption, targetMs) {
-    await recorder.click(bloud.installButton);
-    await bloud.catalogGrid.waitFor({ state: 'visible', timeout: 10_000 });
-    await recorder.click(bloud.catalogCloseButton);
-    await bloud.catalogTitle.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
-    const tile = bloud.tile(name);
-    await tile.waitFor({ state: 'visible', timeout: 20_000 });
-    await recorder.sync(page);
-    await recorder.click(tile);
-    await bloud.installTimeline.waitFor({ state: 'visible', timeout: 15_000 });
+  /** Install the app whose sheet is open, then close the sheet. */
+  async function installFromSheet(name, app, caption, targetMs) {
+    const sheet = page.locator('.sheet.open');
+    await recorder.click(sheet.getByRole('button', { name: /^Install$/ }));
     await recorder.sync(page);
     await recorder.caption(caption, 300, page);
     const start = Date.now();
     await api.waitForApp(app, 'running', 12 * 60_000);
-    await bloud.waitForInstallTimelineDone(60_000);
+    await sheet.locator('.state-card.ok').waitFor({ state: 'visible', timeout: 60_000 });
     recorder.addFastSegment(start, Date.now(), targetMs);
     await sleep(600);
-    await recorder.click(bloud.installCloseButton);
-    await bloud.installTimeline.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
+    await recorder.click(sheet.locator('button[aria-label="Close"]'));
+    await sheet.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
   }
 
-  /** Install a headless app whose card stays on the open catalog list. */
+  /** Install a headless app whose card stays on the catalog list. */
   async function installHeadless(app, name, targetMs) {
-    await recorder.click(bloud.installButton);
-    await bloud.catalogGrid.waitFor({ state: 'visible', timeout: 10_000 });
+    const sheet = page.locator('.sheet.open');
+    await recorder.click(sheet.getByRole('button', { name: /^Install$/ }));
     await recorder.sync(page);
     const start = Date.now();
     await api.waitForApp(app, 'running', 10 * 60_000);
+    await sheet.locator('.state-card.ok').waitFor({ state: 'visible', timeout: 60_000 });
     await bloud.waitForCatalogInstalled(name);
     recorder.addFastSegment(start, Date.now(), targetMs);
     await sleep(350);
+    await recorder.click(sheet.locator('button[aria-label="Close"]'));
+    await sheet.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
   }
 
   /** Walk the Home Assistant SSO gate to its dashboard. */
@@ -192,7 +191,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
 
     // Scene 2: the empty home screen.
     await page.waitForURL((url) => url.pathname === '/', { timeout: 60_000 });
-    await bloud.emptyState.waitFor({ state: 'visible', timeout: 30_000 });
+    await page.locator('.card.launcher').waitFor({ state: 'visible', timeout: 30_000 });
     recorder.addFastSegment(homeWaitStart, Date.now(), 700);
     await recorder.sync(page);
     await recorder.caption('Start with a clean home server.', 800, page);
@@ -202,7 +201,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     await searchCatalog(HA_NAME, HA_NAME);
     await recorder.caption('Bloud wires the route and the sign-in.', 300, page);
     await hoverBrief(400);
-    await installWithTimeline(HA_NAME, HA_APP, 'No keys to copy. No wiring steps.', HA_WAIT_MS);
+    await installFromSheet(HA_NAME, HA_APP, 'No keys to copy. No wiring steps.', HA_WAIT_MS);
 
     // Scene 4: Home Assistant signs in through Bloud.
     await recorder.sync(page);
@@ -233,7 +232,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     await searchCatalog(AFFINE_NAME, AFFINE_NAME);
     await recorder.caption('Bloud gives it a route and sign-in too.', 300, page);
     await hoverBrief(350);
-    await installWithTimeline(AFFINE_NAME, AFFINE_APP, 'Each install arrives already wired.', AFFINE_WAIT_MS);
+    await installFromSheet(AFFINE_NAME, AFFINE_APP, 'Each install arrives already wired.', AFFINE_WAIT_MS);
 
     // Scene 6: give each app an MCP server for agents.
     await recorder.sync(page);
@@ -248,16 +247,13 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     await hoverBrief(350);
     await recorder.caption('Home Assistant MCP gets the app token from Bloud.', 150, page);
     await installHeadless(HA_MCP_APP, HA_MCP_NAME, MCP_WAIT_MS);
-    await recorder.click(bloud.catalogCloseButton);
-    await bloud.catalogTitle.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
-
     // Scene 7: install Hermes.
     await recorder.sync(page);
     await openCatalog('Now add an agent to use them.');
     await searchCatalog(AGENT_NAME, AGENT_NAME);
     await recorder.caption('Hermes finds both MCP servers.', 300, page);
     await hoverBrief(400);
-    await installWithTimeline(AGENT_NAME, AGENT_APP, 'It connects to both on its own.', AGENT_WAIT_MS);
+    await installFromSheet(AGENT_NAME, AGENT_APP, 'It connects to both on its own.', AGENT_WAIT_MS);
 
     // Scene 8: the Hermes MCP page, already signed in through Bloud.
     await recorder.sync(page);
@@ -286,7 +282,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     recorder.usePage(page);
     await recorder.sync(page);
     await recorder.caption('Every app, container, and connection, in one graph.', 200, page);
-    await recorder.click(bloud.sidebarLink('Developer'));
+    await page.goto('/developer');
     await page.waitForURL((url) => url.pathname === '/developer', { timeout: 15_000 });
     const agentNode = bloud.developerNode(AGENT_NAME);
     await agentNode.waitFor({ state: 'visible', timeout: 30_000 });

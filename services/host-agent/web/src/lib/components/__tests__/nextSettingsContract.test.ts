@@ -4,9 +4,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 /**
- * The next-look General and Users screens' source contract: the routes switch on
- * the UI mode, keep the classic sections in classic mode, reuse the instance and
- * user hooks, and read theme tokens instead of literal colours.
+ * The General and Users settings screens' source contract: the routes render
+ * the views, reuse the instance and user hooks, and read theme tokens instead
+ * of literal colours.
  */
 
 const SRC = new URL('../../..', import.meta.url).pathname;
@@ -17,34 +17,23 @@ const USERS_ROUTE = read('routes/settings/users/+page.svelte');
 const GENERAL = read('lib/components/NextGeneralSettings.svelte');
 const USERS = read('lib/components/NextUsersSettings.svelte');
 
-describe('next-look settings routes', () => {
-	it('renders the next General view only in next mode and keeps the classic sections', () => {
+describe('settings routes', () => {
+	it('renders the General view directly', () => {
 		expect(GENERAL_ROUTE).toContain(
 			"import NextGeneralSettings from '$lib/components/NextGeneralSettings.svelte'"
 		);
-		expect(GENERAL_ROUTE).toContain(
-			"import AddressSettingsSection from '$lib/components/AddressSettingsSection.svelte'"
-		);
-		expect(GENERAL_ROUTE).toContain(
-			"import TimezoneSettingsSection from '$lib/components/TimezoneSettingsSection.svelte'"
-		);
-		expect(GENERAL_ROUTE).toContain("screenUiMode('settings', uiMode.current)");
-		expect(GENERAL_ROUTE).toMatch(/\{#if next\}\s*<NextGeneralSettings \/>\s*\{:else\}/);
+		expect(GENERAL_ROUTE).toContain('<NextGeneralSettings />');
 	});
 
-	it('renders the next Users view only in next mode and keeps the classic section', () => {
+	it('renders the Users view directly', () => {
 		expect(USERS_ROUTE).toContain(
 			"import NextUsersSettings from '$lib/components/NextUsersSettings.svelte'"
 		);
-		expect(USERS_ROUTE).toContain(
-			"import UsersSettingsSection from '$lib/components/UsersSettingsSection.svelte'"
-		);
-		expect(USERS_ROUTE).toContain("screenUiMode('settings', uiMode.current)");
-		expect(USERS_ROUTE).toMatch(/\{#if next\}\s*<NextUsersSettings \/>\s*\{:else\}/);
+		expect(USERS_ROUTE).toContain('<NextUsersSettings />');
 	});
 });
 
-describe('next-look General settings', () => {
+describe('General settings', () => {
 	it('reuses the instance hooks, the time zone picker and the copy flow', () => {
 		expect(GENERAL).toContain('const url = usePublicUrl()');
 		expect(GENERAL).toContain('const zone = useTimezone()');
@@ -62,7 +51,7 @@ describe('next-look General settings', () => {
 	});
 });
 
-describe('next-look Users settings', () => {
+describe('Users settings', () => {
 	it('reuses the users hook, the row guards and the delete dialog', () => {
 		expect(USERS).toContain('const users = useUsers()');
 		expect(USERS).toContain('guardUserRow(');
@@ -71,7 +60,7 @@ describe('next-look Users settings', () => {
 		expect(USERS).toContain('<DeleteUserModal');
 	});
 
-	it('keeps the classic field ids and the role controls', () => {
+	it('keeps the field ids and the role controls', () => {
 		expect(USERS).toContain('id="new-username"');
 		expect(USERS).toContain('id="new-password"');
 		expect(USERS).toContain('id="new-role"');
@@ -81,7 +70,7 @@ describe('next-look Users settings', () => {
 	});
 });
 
-describe('next-look settings keep colours on theme tokens', () => {
+describe('settings keep colours on theme tokens', () => {
 	it.each([
 		['NextGeneralSettings', GENERAL],
 		['NextUsersSettings', USERS]

@@ -102,14 +102,6 @@ describe('options', () => {
     expect(parseArgv(['shot', 'bloud', '--scheme']).error).toMatch(/--scheme needs a value/);
   });
 
-  it('takes a look for the screen or screenshot sweep, and refuses any other word', () => {
-    expect(parseArgv(['run', 'screenshots', '--look', 'both']).options?.look).toBe('both');
-    expect(parseArgv(['shot', 'settings', '--look', 'next']).options?.look).toBe('next');
-    expect(parseArgv(['shot', 'settings']).options?.look).toBeUndefined();
-    expect(parseArgv(['shot', 'settings', '--look', 'sepia']).error).toMatch(/--look needs/);
-    expect(parseArgv(['shot', 'settings', '--look']).error).toMatch(/--look needs a value/);
-  });
-
   it('says whether the caller named a target at all', () => {
     // A check that defaults to a set of screens needs this distinction, and the
     // resolved target alone cannot make it: `bloud` is both the default and a

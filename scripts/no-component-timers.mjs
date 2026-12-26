@@ -30,20 +30,6 @@ const FRONTEND = 'services/host-agent/web/src';
 // the component stops needing one: the check fails a stale entry on purpose.
 const EXCEPTIONS = [
   {
-    file: `${FRONTEND}/lib/widgets/QuickNotes.svelte`,
-    reason:
-      'debounce for the widget autosave and the "saved" hold. Local to one textarea, not a read of shared state.',
-  },
-  {
-    file: `${FRONTEND}/lib/components/GridStackGrid.svelte`,
-    reason:
-      'debounced reconcile against gridstack after a programmatic layout change; it is a third-party API timing, not a data poll.',
-  },
-  {
-    file: `${FRONTEND}/lib/components/RenameModal.svelte`,
-    reason: 'one-shot focus after the modal renders. DOM timing, no data.',
-  },
-  {
     file: `${FRONTEND}/lib/components/ClientAccessPanel.svelte`,
     reason: 'clears the "copied" badge 2s after a clipboard write. Local UI, no data.',
   },
