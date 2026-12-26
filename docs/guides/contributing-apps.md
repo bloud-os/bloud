@@ -754,6 +754,16 @@ contract is three small edits: an entry in that registry, a payload type in
 `pkg/configurator`, and one arm in the orchestrator's `bindContract`. Do not
 invent a private convention between two apps for something a contract can carry.
 
+A change to the contract table is a reviewed diff. `TestContractRegistryGolden`
+compares `AllContracts()` with `internal/catalog/testdata/contracts.golden`.
+The golden records each contract's name, secrets, value flags, and
+`SatisfiedBy` list. To update it after a deliberate contract change, run:
+
+```bash
+cd services/host-agent
+go test ./internal/catalog -run TestContractRegistryGolden -update
+```
+
 ### Register your configurator (self-registering)
 
 Create `apps/your-app/registration.go`. The package registers a factory in
@@ -891,6 +901,26 @@ file its own installer short-circuits on, the harness has a `Preseed` hook and
 an explicit network allowance. Declare them in your table row rather than
 exempting the check wholesale; Home Assistant uses `Preseed` so its pinned
 asset install does not reach the network.
+
+`TestConformanceCoverageIsCatalogDriven` checks the catalog itself. It walks
+every `apps/*/metadata.yaml` that has a `registration.go` and requires each
+registered node to have a row in `conformanceTable`. A new app without a row
+fails with:
+
+```
+app "foo" declares configurators [apps-foo] but has no conformance table row
+```
+
+Add the row to `apps/conformance_test.go` with the app's `Dir` and `Node`.
+
+`TestConformanceGolden` pins the files `PreStart` writes under
+`apps/<app>/testdata/golden/<node>/`. An intentional output change must update
+the snapshot and pass review:
+
+```bash
+cd apps
+go test . -run TestConformanceGolden -update
+```
 
 ### Integration and e2e
 

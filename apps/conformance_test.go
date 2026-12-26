@@ -3,8 +3,14 @@
 package apps
 
 import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/bloud-os/bloud/apps/configtest"
@@ -137,6 +143,257 @@ func TestConformanceTableIsComplete(t *testing.T) {
 			t.Errorf("conformance table lists %q which is not a registered node", node)
 		}
 	}
+}
+
+// TestConformanceCoverageIsCatalogDriven walks the catalog instead of
+// NodeNames(), so an app that declares registration.go and metadata.yaml
+// cannot land without a conformance table row.
+func TestConformanceCoverageIsCatalogDriven(t *testing.T) {
+	RegisterAll()
+
+	covered := map[string]bool{}
+	for _, spec := range conformanceTable {
+		covered[spec.Node] = true
+	}
+	issues, err := catalogConformanceCoverage(".", covered)
+	require.NoError(t, err)
+	for _, issue := range issues {
+		t.Error(issue)
+	}
+}
+
+func TestCatalogConformanceCoverageNamesMissingApp(t *testing.T) {
+	root := t.TempDir()
+	appDir := filepath.Join(root, "foo")
+	require.NoError(t, os.MkdirAll(appDir, 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "metadata.yaml"), []byte("name: foo\n"), 0o644))
+	require.NoError(t, os.WriteFile(filepath.Join(appDir, "registration.go"), []byte(`package foo
+
+import "github.com/bloud-os/bloud/pkg/configurator"
+
+const nodeName = "apps-foo"
+
+func init() {
+	configurator.MustRegisterFactory(nodeName, nil)
+}
+`), 0o644))
+
+	issues, err := catalogConformanceCoverage(root, map[string]bool{})
+	require.NoError(t, err)
+	require.Equal(t, []string{`app "foo" declares configurators [apps-foo] but has no conformance table row`}, issues)
+}
+
+func catalogConformanceCoverage(root string, covered map[string]bool) ([]string, error) {
+	metadataPaths, err := filepath.Glob(filepath.Join(root, "*", "metadata.yaml"))
+	if err != nil {
+		return nil, err
+	}
+	var issues []string
+	for _, metadataPath := range metadataPaths {
+		dir := filepath.Dir(metadataPath)
+		if _, err := os.Stat(filepath.Join(dir, "registration.go")); os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return nil, err
+		}
+		nodes, err := registeredNodesInDir(dir)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", dir, err)
+		}
+		var missing []string
+		for _, node := range nodes {
+			if !covered[node] {
+				missing = append(missing, node)
+			}
+		}
+		if len(missing) > 0 {
+			issues = append(issues, fmt.Sprintf("app %q declares configurators %v but has no conformance table row", filepath.Base(dir), missing))
+		}
+	}
+	return issues, nil
+}
+
+func registeredNodesInDir(dir string) ([]string, error) {
+	files, decls, err := parseNodeSources(dir)
+	if err != nil {
+		return nil, err
+	}
+	reg, ok := files["registration.go"]
+	if !ok {
+		return nil, fmt.Errorf("registration.go is missing")
+	}
+	nodes, err := registeredNodes(reg, decls)
+	if err != nil {
+		return nil, err
+	}
+	if len(nodes) == 0 {
+		return nil, fmt.Errorf("registration.go registers no node")
+	}
+	return nodes, nil
+}
+
+func parseNodeSources(dir string) (map[string]*ast.File, map[string]ast.Expr, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	fset := token.NewFileSet()
+	files := map[string]*ast.File{}
+	for _, entry := range entries {
+		name := entry.Name()
+		if entry.IsDir() || !strings.HasSuffix(name, ".go") || strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, filepath.Join(dir, name), nil, 0)
+		if err != nil {
+			return nil, nil, err
+		}
+		files[name] = f
+	}
+	decls := map[string]ast.Expr{}
+	for _, f := range files {
+		collectNodeDecls(f, decls)
+	}
+	return files, decls, nil
+}
+
+func collectNodeDecls(f *ast.File, decls map[string]ast.Expr) {
+	for _, decl := range f.Decls {
+		gen, ok := decl.(*ast.GenDecl)
+		if !ok || (gen.Tok != token.CONST && gen.Tok != token.VAR) {
+			continue
+		}
+		for _, spec := range gen.Specs {
+			if vs, ok := spec.(*ast.ValueSpec); ok {
+				collectValueSpec(vs, decls)
+			}
+		}
+	}
+}
+
+func collectValueSpec(vs *ast.ValueSpec, decls map[string]ast.Expr) {
+	for i, name := range vs.Names {
+		if len(vs.Values) == 0 {
+			continue
+		}
+		if len(vs.Values) != len(vs.Names) && len(vs.Values) != 1 {
+			continue
+		}
+		expr := vs.Values[0]
+		if len(vs.Values) == len(vs.Names) {
+			expr = vs.Values[i]
+		}
+		decls[name.Name] = expr
+	}
+}
+
+func registeredNodes(reg *ast.File, decls map[string]ast.Expr) ([]string, error) {
+	var nodes []string
+	var evalErr error
+	ast.Inspect(reg, func(n ast.Node) bool {
+		if evalErr != nil {
+			return false
+		}
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true
+		}
+		sel, ok := call.Fun.(*ast.SelectorExpr)
+		if !ok || sel.Sel.Name != "MustRegisterFactory" {
+			return true
+		}
+		if len(call.Args) == 0 {
+			evalErr = fmt.Errorf("MustRegisterFactory call has no node name")
+			return false
+		}
+		node, ok := evalStringExpr(call.Args[0], decls, map[string]bool{})
+		if !ok {
+			evalErr = fmt.Errorf("cannot evaluate the registered node name; use a string literal or a package constant")
+			return false
+		}
+		nodes = append(nodes, node)
+		return true
+	})
+	return nodes, evalErr
+}
+
+func evalStringExpr(e ast.Expr, decls map[string]ast.Expr, visiting map[string]bool) (string, bool) {
+	switch v := e.(type) {
+	case *ast.BasicLit:
+		return evalStringLit(v)
+	case *ast.Ident:
+		return evalIdent(v, decls, visiting)
+	case *ast.ParenExpr:
+		return evalStringExpr(v.X, decls, visiting)
+	case *ast.BinaryExpr:
+		return evalConcat(v, decls, visiting)
+	case *ast.CallExpr:
+		return evalNodeNameCall(v, decls, visiting)
+	}
+	return "", false
+}
+
+func evalStringLit(v *ast.BasicLit) (string, bool) {
+	if v.Kind != token.STRING {
+		return "", false
+	}
+	s, err := strconv.Unquote(v.Value)
+	return s, err == nil
+}
+
+func evalIdent(v *ast.Ident, decls map[string]ast.Expr, visiting map[string]bool) (string, bool) {
+	expr, ok := decls[v.Name]
+	if !ok || visiting[v.Name] {
+		return "", false
+	}
+	visiting[v.Name] = true
+	defer delete(visiting, v.Name)
+	return evalStringExpr(expr, decls, visiting)
+}
+
+func evalConcat(v *ast.BinaryExpr, decls map[string]ast.Expr, visiting map[string]bool) (string, bool) {
+	if v.Op != token.ADD {
+		return "", false
+	}
+	left, ok := evalStringExpr(v.X, decls, visiting)
+	if !ok {
+		return "", false
+	}
+	right, ok := evalStringExpr(v.Y, decls, visiting)
+	return left + right, ok
+}
+
+// evalNodeNameCall handles pkg/servarr.PVRApp.NodeName, which derives the node
+// from the app's Name field.
+func evalNodeNameCall(v *ast.CallExpr, decls map[string]ast.Expr, visiting map[string]bool) (string, bool) {
+	sel, ok := v.Fun.(*ast.SelectorExpr)
+	if !ok || sel.Sel.Name != "NodeName" || len(v.Args) != 0 {
+		return "", false
+	}
+	recv, ok := sel.X.(*ast.Ident)
+	if !ok {
+		return "", false
+	}
+	literal, ok := decls[recv.Name].(*ast.CompositeLit)
+	if !ok {
+		return "", false
+	}
+	for _, elt := range literal.Elts {
+		kv, ok := elt.(*ast.KeyValueExpr)
+		if !ok {
+			continue
+		}
+		key, ok := kv.Key.(*ast.Ident)
+		if !ok || key.Name != "Name" {
+			continue
+		}
+		name, ok := evalStringExpr(kv.Value, decls, visiting)
+		if !ok {
+			return "", false
+		}
+		return "apps-" + name, true
+	}
+	return "", false
 }
 
 // providerVariant is one SSO-provider condition a conformance row runs under.

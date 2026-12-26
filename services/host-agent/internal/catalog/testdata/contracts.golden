@@ -1,0 +1,302 @@
+[
+  {
+    "Name": "proxy",
+    "Secrets": null,
+    "Values": null,
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "downloadClient",
+    "Secrets": null,
+    "Values": null,
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "database",
+    "Secrets": null,
+    "Values": null,
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "pvr",
+    "Secrets": [
+      "apiKey"
+    ],
+    "Values": null,
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "prowlarr",
+    "Secrets": [
+      "apiKey"
+    ],
+    "Values": null,
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "requestManager",
+    "Secrets": [
+      "password"
+    ],
+    "Values": [
+      {
+        "Key": "username",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "icsFeed",
+    "Secrets": [
+      "apiKey"
+    ],
+    "Values": [
+      {
+        "Key": "path",
+        "AbsolutePath": true,
+        "Optional": false,
+        "PathSegment": false
+      },
+      {
+        "Key": "calendarName",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": true
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "mediaServer",
+    "Secrets": [
+      "adminPassword"
+    ],
+    "Values": [
+      {
+        "Key": "adminUsername",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "sso",
+    "Secrets": [
+      "apiToken"
+    ],
+    "Values": null,
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "modelSource",
+    "Secrets": null,
+    "Values": [
+      {
+        "Key": "path",
+        "AbsolutePath": true,
+        "Optional": false,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "inference",
+    "Secrets": [
+      "apiKey"
+    ],
+    "Values": [
+      {
+        "Key": "path",
+        "AbsolutePath": true,
+        "Optional": false,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": [
+      "modelSource"
+    ]
+  },
+  {
+    "Name": "agentApi",
+    "Secrets": [
+      "apiKey"
+    ],
+    "Values": [
+      {
+        "Key": "modelName",
+        "AbsolutePath": false,
+        "Optional": true,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "transcription",
+    "Secrets": [
+      "apiKey"
+    ],
+    "Values": [
+      {
+        "Key": "model",
+        "AbsolutePath": false,
+        "Optional": true,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "embeddings",
+    "Secrets": [
+      "apiKey"
+    ],
+    "Values": [
+      {
+        "Key": "model",
+        "AbsolutePath": false,
+        "Optional": true,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "tts",
+    "Secrets": [
+      "apiKey"
+    ],
+    "Values": [
+      {
+        "Key": "model",
+        "AbsolutePath": false,
+        "Optional": true,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "caldav",
+    "Secrets": null,
+    "Values": [
+      {
+        "Key": "path",
+        "AbsolutePath": true,
+        "Optional": false,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "mcp",
+    "Secrets": [
+      "httpToken"
+    ],
+    "Values": [
+      {
+        "Key": "path",
+        "AbsolutePath": true,
+        "Optional": false,
+        "PathSegment": false
+      },
+      {
+        "Key": "serverName",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "memory",
+    "Secrets": [
+      "httpToken"
+    ],
+    "Values": [
+      {
+        "Key": "pluginName",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": false
+      },
+      {
+        "Key": "pluginCommit",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": false
+      },
+      {
+        "Key": "pluginConfigPath",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "appApi",
+    "Secrets": [
+      "password"
+    ],
+    "Values": [
+      {
+        "Key": "username",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": false
+      },
+      {
+        "Key": "workspaceId",
+        "AbsolutePath": false,
+        "Optional": true,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "clientPassword",
+    "Secrets": [
+      "password"
+    ],
+    "Values": null,
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "matrixBot",
+    "Secrets": [
+      "accessToken"
+    ],
+    "Values": [
+      {
+        "Key": "bot",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": false
+      },
+      {
+        "Key": "allowedUsers",
+        "AbsolutePath": false,
+        "Optional": false,
+        "PathSegment": false
+      }
+    ],
+    "SatisfiedBy": null
+  },
+  {
+    "Name": "matrixHomeserver",
+    "Secrets": null,
+    "Values": null,
+    "SatisfiedBy": null
+  }
+]
