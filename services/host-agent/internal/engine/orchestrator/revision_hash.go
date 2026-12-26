@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/bloud-os/bloud/pkg/bindings"
+	"github.com/bloud-os/bloud/pkg/configurator"
 )
 
 type edgeHashInput struct {
@@ -341,4 +342,19 @@ func staleEdgeReason(prev, cur edgeSnapshot, hasPrev bool) string {
 	default:
 		return "catalog metadata changed"
 	}
+}
+
+func nodeBootstrapHash(state *configurator.AppState) (string, string) {
+	publicURL := ""
+	if state.PrimaryBaseURL != nil {
+		publicURL = state.PrimaryBaseURL()
+	}
+	bootstrap := canonicalHash(nodeBootstrapInput{
+		SSOEnabled: state.SSOEnabled,
+		LDAP:       state.LDAP,
+		OIDC:       state.OIDC,
+		Config:     state.Config,
+		PublicURL:  publicURL,
+	})
+	return bootstrap, publicURL
 }

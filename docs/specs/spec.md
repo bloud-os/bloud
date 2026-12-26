@@ -91,7 +91,6 @@ Not yet implemented:
 - Clean Debian VM acceptance as a release gate. CI builds the `.deb` and verifies its
   dependency model inside a `debian:trixie` container, and the full phase-7 journey below
   has not been run as written.
-- Durable desired-and-observed integration revisions with invalidation tracking.
 
 ## Product Promise
 
@@ -306,6 +305,14 @@ PostStart(ctx, state) error
 ```
 
 PostStart configuration does not itself require a restart.
+
+After a node reaches `RUNNING`, the orchestrator runs `PreStart` and `PostStart`
+on every pass, except when a direct dependency is in `ERROR`. The revision rows
+record the hash of the node bootstrap inputs and every edge desired hash in a
+stable order, plus the applied hash. The gate does not skip the config phases
+yet because read-back verification runs inside `PostStart`. Container state
+sync, catalog update reconciliation, and route generation also run on every
+pass.
 
 ### Routing and Shared Login
 

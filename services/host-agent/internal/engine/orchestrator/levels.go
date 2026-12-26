@@ -161,12 +161,12 @@ func (o *Orchestrator) blockingDependency(id string, changedIDs map[string]bool)
 // AFFiNE was installed never got its shared-workspace invitation and a
 // Navidrome account created after Navidrome was never synced.
 //
-// Every node at RUNNING is therefore queued, on every pass. The one thing that
-// stops the resync is a direct dependency sitting in ERROR: re-running a
-// config sync against a provider this same pass could not bring up buys a
-// guaranteed failure and nothing else, and the pass that heals that dependency
-// re-runs this node's config phases anyway, because a node that converges
-// lands in changedIDs.
+// Every node at RUNNING is therefore queued on every pass. The revision rows
+// record each node's desired hash, but the gate does not skip a clean node
+// while read-back verification runs inside those phases. The resync is
+// withheld only for a direct dependency in ERROR: a config sync against an
+// unready provider buys a guaranteed failure, and heals when that dependency
+// converges and the node lands in changedIDs.
 //
 // The cost is one PreStart and one PostStart per running app per pass. Every
 // configurator's phases are required to be idempotent (invariant 2), and an

@@ -61,6 +61,9 @@ func TestReadBacksStampVerifiedAtOnSuccess(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.NotEmpty(t, rows[0].VerifiedAt)
 	assert.False(t, rows[0].VerifyMismatch, "a successful read-back clears verify_mismatch")
+	prestarts, poststarts = cfg.counts()
+	assert.Equal(t, 2, prestarts, "a read-back mismatch re-runs PreStart")
+	assert.Equal(t, 2, poststarts, "a read-back mismatch re-runs PostStart")
 }
 
 func TestFailedPostStartLeavesVerifiedAtAlone(t *testing.T) {
@@ -74,6 +77,7 @@ func TestFailedPostStartLeavesVerifiedAtAlone(t *testing.T) {
 	verified := rows[0].VerifiedAt
 	require.NotEmpty(t, verified)
 
+	h.secrets.publish("prowlarr", "apiKey", "key-two")
 	h.cfg.mu.Lock()
 	h.cfg.postStartErr = errors.New("poststart failed")
 	h.cfg.mu.Unlock()

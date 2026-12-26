@@ -303,7 +303,12 @@ regenerating routes.
   direct. They have no side effects and no interaction with the reconciler.
 - **Auth endpoints.** Login, logout, callback, setup: unchanged.
 - **Configurator interface.** `PreStart`, `HealthCheck`, `PostStart` remain the same.
-  They are called by the reconciler during convergence, same as today.
+  They are called by the reconciler during convergence, same as today. After a node
+  reaches `RUNNING`, the orchestrator runs `PreStart` and `PostStart` on every pass,
+  except when a direct dependency is in `ERROR`. The revision rows record desired and
+  applied hashes, but the gate does not skip the config phases while drift detection
+  runs inside them. Container state sync, catalog update reconciliation, and route
+  generation also run on every pass.
 - **Catalog.** Read-only, unchanged.
 - **Idempotency guarantees.** All configurator methods remain idempotent. The convergence
   loop can safely re-run all phases.
