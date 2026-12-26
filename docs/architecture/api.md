@@ -92,7 +92,7 @@ calls a raw infrastructure client such as `podman.Client`, and it never
 reaches into another module's internals. The service owns the operation.
 The module that presents it keeps its own guards: the terminal module
 enforces the session cap and records start and end events, and the MCP
-module enforces write confirmation and records tool calls.
+module enforces the write gate, publishes tool annotations, and records tool calls.
 
 Container logs and exec use one internal service,
 `internal/containersvc`. The chat log tool, the MCP log and exec tools,
