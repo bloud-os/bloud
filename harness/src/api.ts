@@ -78,6 +78,8 @@ export interface InstalledApp {
   is_system: boolean;
   /** Set when Bloud installs this app automatically from a setting. */
   derived?: boolean;
+  /** The app has no browser UI, so the home screen draws no tile for it. */
+  headless?: boolean;
 }
 
 /** An OIDC/SSO strategy shape as the catalog reports it. */

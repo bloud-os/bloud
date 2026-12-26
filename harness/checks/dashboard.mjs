@@ -23,7 +23,7 @@ export default async function ({ page, api, check, note, shot, newPage, harness 
   // has answered, so a cold load records a 401 on that probe.
   await check.noProblemsIgnoringSignIn('the home screen loaded without problems');
 
-  for (const app of grid) {
+  for (const app of grid.filter((app) => !app.headless && app.status !== 'uninstalling')) {
     try {
       await harness.assertRunningTile(page, app.display_name);
       check.ok(true, `the home screen shows ${app.display_name} as converged`);
