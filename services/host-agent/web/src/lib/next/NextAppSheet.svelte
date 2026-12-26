@@ -65,6 +65,7 @@
 		return () => { cancelled = true; };
 	});
 	const lifecycle = $derived(sheetLifecycle(installed?.status));
+	const derivedApp = $derived(!!(app?.agentRuntime || app?.agentToolsFor?.length));
 	const displayName = $derived(
 		app?.displayName || installed?.display_name || (appId ? formatAppName(appId) : '')
 	);
@@ -396,7 +397,7 @@
 					</div>
 				</div>
 			{:else if lifecycle === 'available'}
-				{#if admin.current}
+				{#if admin.current && !derivedApp}
 					<Button variant="accent" block disabled={blocked} onclick={handleInstall}>
 						<Icon name="download" size={17} />Install
 					</Button>
@@ -427,7 +428,7 @@
 						<button class="linkbtn" type="button" onclick={() => void askRemove()}>
 							Remove app
 						</button>
-					{:else if !admin.current && (app.headless || !appUrl)}
+					{:else if app.headless || !appUrl}
 						<Button variant="soft" block onclick={() => appSheet.close()}>Close</Button>
 					{/if}
 				</div>

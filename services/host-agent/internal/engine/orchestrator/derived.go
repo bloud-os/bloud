@@ -38,19 +38,17 @@ func desiredDerivedApps(apps []*catalog.App, installed map[string]bool, inferenc
 	return out
 }
 
-// managedDerivedApps indexes the catalog apps that declare a derived condition.
-func managedDerivedApps(catalogApps []*catalog.App) (map[string]*catalog.App, []string) {
-	managed := make(map[string]*catalog.App)
+// managedDerivedApps returns the catalog IDs that declare a derived condition.
+func managedDerivedApps(catalogApps []*catalog.App) []string {
 	var ids []string
 	for _, app := range catalogApps {
 		if app == nil || !app.IsDerived() {
 			continue
 		}
-		managed[app.CatalogID] = app
 		ids = append(ids, app.CatalogID)
 	}
 	slices.Sort(ids)
-	return managed, ids
+	return ids
 }
 
 // adoptDerivedApps marks installed managed apps derived, including manuals
@@ -157,7 +155,7 @@ func (o *Orchestrator) reconcileDerivedApps(appMap map[string]*store.InstalledAp
 		byID[app.CatalogID] = app
 	}
 
-	_, managedIDs := managedDerivedApps(catalogApps)
+	managedIDs := managedDerivedApps(catalogApps)
 	o.adoptDerivedApps(byID, managedIDs)
 
 	desiredList := desiredDerivedApps(catalogApps, installed, o.inferenceConfigured())
