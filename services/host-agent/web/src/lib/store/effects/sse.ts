@@ -18,13 +18,11 @@ import {
 	appsUpserted,
 	connectionEvent,
 	homeSnapshot,
-	layoutElementAdded,
 	layoutElementRemoved,
 	progressActivity,
 	progressNode,
 	progressPull
 } from '../actions';
-import { isGridApp } from '../reducers/apps';
 import type { ActivityEvent, AppStatusEvent, ElementEvent, NodeEvent, PullEvent } from '../wire';
 import type { App, HomeData } from '$lib/types';
 
@@ -61,11 +59,6 @@ export function openStream(): void {
 	);
 	bind<ElementEvent>('element-added', (payload) => {
 		if (payload.app) dispatch(appsUpserted(payload.app));
-		// The record decides whether a tile is warranted: a system or headless
-		// app stays in the apps slice but never gets a grid tile.
-		if (!payload.app || isGridApp(payload.app)) {
-			dispatch(layoutElementAdded({ type: payload.type, id: payload.id, x: null, y: null, w: 1, h: 1 }));
-		}
 	});
 	bind<ElementEvent>('element-removed', (payload) =>
 		dispatch(layoutElementRemoved({ type: payload.type, id: payload.id }))

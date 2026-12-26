@@ -13,7 +13,6 @@
 
 import { bootstrapSession, signOut, startDashboard } from './session';
 import { installApp, renameApp, uninstallApp } from './apps';
-import { removeWidget, saveLayout, toggleWidget } from './layout';
 import {
 	addAIEndpoint,
 	editAIEndpoint,
@@ -27,13 +26,6 @@ import {
 	selectAICapability
 } from './settings';
 import { createUser, deleteUser, loadUsers, setUserRole } from './users';
-import {
-	addLauncher,
-	addProvider,
-	fetchExternalApps,
-	removeExternalApp,
-	updateExternalApp
-} from './external';
 import { fetchCatalog, fetchInstallPlan, fetchRemovePlan } from './catalog';
 import { fetchAppLogs } from './logs';
 import { createFirstUser } from './setup';
@@ -72,11 +64,6 @@ export const commands = {
 	uninstallApp,
 	renameApp,
 
-	// Grid
-	saveLayout,
-	toggleWidget,
-	removeWidget,
-
 	// Settings
 	loadPublicURL,
 	savePublicURL,
@@ -93,14 +80,7 @@ export const commands = {
 	loadUsers,
 	createUser,
 	deleteUser,
-	setUserRole,
-
-	// External apps
-	fetchExternalApps,
-	addLauncher,
-	addProvider,
-	updateExternalApp,
-	removeExternalApp
+	setUserRole
 } as const;
 
 export type Commands = typeof commands;

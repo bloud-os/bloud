@@ -12,7 +12,7 @@
 import { describe, it, expect } from 'vitest';
 import { createStore } from 'redux';
 import { rootReducer } from '../reducers';
-import { appView, gridApps, homeSummary, isLaunchable } from '../selectors';
+import { appView, gridApps, isLaunchable } from '../selectors';
 import { appsUpserted, commandStarted, homeSnapshot } from '../actions';
 import type { App, HomeData } from '$lib/types';
 
@@ -122,15 +122,5 @@ describe('selector identity', () => {
 		);
 
 		expect(appView(store.getState(), 'jellyfin')).toBe(jellyfin);
-	});
-
-	it('rebuilds the summary only when one of the three things it counts changes', () => {
-		const store = createStore(rootReducer);
-		store.dispatch(homeSnapshot(home('jellyfin')));
-		const first = homeSummary(store.getState());
-		expect(first).toMatchObject({ apps: 1, empty: false });
-
-		store.dispatch(commandStarted({ key: 'install:immich', kind: 'request', at: 1 }));
-		expect(homeSummary(store.getState())).toBe(first);
 	});
 });

@@ -21,7 +21,6 @@
 import { AppStatus, type App, type CatalogAppWithRelations } from '$lib/types';
 import type { AISettings } from '$lib/clients/settingsClient';
 import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
-import type { ExternalApp } from '$lib/clients/settingsClient';
 import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
 import type {
 	appLogLine,
@@ -161,29 +160,6 @@ export function isLaunchable(app: App | undefined): app is App {
 	if (!app) return false;
 	return !opensProgressInsteadOfLaunching(app) && app.status !== AppStatus.Uninstalling;
 }
-
-export const enabledWidgetIds = memo<string[], RootState>(
-	(s) => [s.layout],
-	(state) => state.layout.elements.filter((el) => el.type === 'widget').map((el) => el.id)
-);
-
-/** What the home page says in its subtitle, in one place. */
-export interface HomeSummary {
-	apps: number;
-	launchers: number;
-	widgets: number;
-	empty: boolean;
-}
-
-export const homeSummary = memo<HomeSummary, RootState>(
-	(state) => [resolvedApps(state), state.launchers, state.layout],
-	(state) => {
-		const apps = gridApps(state).length;
-		const launchers = state.launchers.items.length;
-		const widgets = enabledWidgetIds(state).length;
-		return { apps, launchers, widgets, empty: apps + launchers + widgets === 0 };
-	}
-);
 
 /** Is the dashboard still waiting for its first snapshot? */
 export function homeLoading(state: RootState): boolean {
@@ -335,33 +311,6 @@ export const appStatuses = memo<Record<string, AppStatus>, RootState>(
 			if (app) out[id] = app.status;
 		}
 		return out;
-	}
-);
-
-/** External app records in server order, with their request phase. */
-export interface ExternalAppsView {
-	phase: Phase;
-	apps: ExternalApp[];
-	byId: Record<string, ExternalApp>;
-	order: string[];
-	error: string;
-	loading: boolean;
-}
-
-export const externalAppsView = memo<ExternalAppsView, RootState>(
-	(state) => [state.external],
-	(state) => {
-		const external = state.external;
-		return {
-			phase: external.phase,
-			apps: external.order
-				.map((id) => external.byId[id])
-				.filter((record): record is ExternalApp => !!record),
-			byId: external.byId,
-			order: external.order,
-			error: external.error,
-			loading: external.phase === 'idle' || (external.phase === 'loading' && external.order.length === 0)
-		};
 	}
 );
 

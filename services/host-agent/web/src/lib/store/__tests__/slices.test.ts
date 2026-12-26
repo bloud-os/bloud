@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** The catalog, external, system, and setup slices: request phases and reads. */
+/** The catalog, system, and setup slices: request phases and reads. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dispatch, getState } from '../kernel';
 import { commands } from '../commands';
@@ -7,8 +7,6 @@ import {
 	catalogLoaded,
 	catalogReadFailed,
 	catalogReadStarted,
-	externalLoaded,
-	externalReadFailed,
 	systemLoaded,
 	systemReadFailed,
 	setupLoaded,
@@ -16,10 +14,9 @@ import {
 	setupReadFailed
 } from '../actions';
 import { initialCatalog, catalog } from '../reducers/catalog';
-import { initialExternal, external } from '../reducers/external';
 import { initialSystem, system } from '../reducers/system';
 import { initialSetup, setup } from '../reducers/setup';
-import { FakeServer, resetStore, toastMessages } from './harness';
+import { FakeServer, resetStore } from './harness';
 import type { CatalogAppWithRelations } from '$lib/types';
 
 const app: CatalogAppWithRelations = {
@@ -87,67 +84,6 @@ describe('the catalog slice', () => {
 		expect(result.ok).toBe(false);
 		expect(getState().catalog.phase).toBe('stale');
 		expect(getState().catalog.error).toBe('catalog unavailable');
-	});
-});
-
-describe('the external slice', () => {
-	const record = {
-		id: 'ext-1',
-		kind: 'launcher' as const,
-		source: 'launcher',
-		name: 'NAS',
-		url: 'https://nas.example',
-		icon: ''
-	};
-
-	it('replaces records whole and marks a failed refresh stale', () => {
-		let state = external(initialExternal, externalLoaded({ records: [record], at: 1 }));
-		expect(state.phase).toBe('ready');
-		expect(state.order).toEqual(['ext-1']);
-		state = external(state, externalReadFailed({ error: 'offline' }));
-		expect(state.phase).toBe('stale');
-		expect(state.byId['ext-1'].name).toBe('NAS');
-	});
-
-	it('rereads the list after a write resolves', async () => {
-		const server = new FakeServer()
-			.json('POST /api/external-apps', { intentId: '1' })
-			.json('GET /api/external-apps', [record])
-			.install();
-
-		const result = await commands.addLauncher({
-			name: 'NAS',
-			url: 'https://nas.example',
-			icon: ''
-		});
-		expect(result.ok).toBe(true);
-		expect(getState().external.phase).toBe('ready');
-		expect(getState().external.order).toEqual(['ext-1']);
-		expect(server.count('GET /api/external-apps')).toBe(1);
-	});
-
-	it('keeps a successful write when the reread fails, and records the read failure', async () => {
-		new FakeServer()
-			.json('POST /api/external-apps', { intentId: '1' })
-			.fail('GET /api/external-apps', 503, 'starting')
-			.install();
-
-		const result = await commands.addLauncher({
-			name: 'NAS',
-			url: 'https://nas.example',
-			icon: ''
-		});
-		expect(result.ok).toBe(true);
-		expect(getState().external.phase).toBe('error');
-		expect(getState().external.error).toBe('starting');
-		expect(toastMessages()).toEqual([]);
-	});
-
-	it('reads the list and reports a failure', async () => {
-		new FakeServer().fail('GET /api/external-apps', 503, 'starting').install();
-		const result = await commands.fetchExternalApps();
-		expect(result.ok).toBe(false);
-		expect(getState().external.phase).toBe('error');
 	});
 });
 

@@ -9,10 +9,7 @@ import { apps } from './apps';
 import { catalog } from './catalog';
 import { commands } from './commands';
 import { connection } from './connection';
-import { external } from './external';
 import { graph } from './graph';
-import { launchers } from './launchers';
-import { layout } from './layout';
 import { logs } from './logs';
 import { progress } from './progress';
 import { session } from './session';
@@ -25,13 +22,10 @@ export const rootReducer = combineReducers({
 	session,
 	connection,
 	apps,
-	layout,
-	launchers,
 	logs,
 	graph,
 	progress,
 	catalog,
-	external,
 	system,
 	setup,
 	settings,

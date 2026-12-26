@@ -1,16 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/**
- * The apps slice, and the tile rule it shares with the layout slice.
- *
- * The two halves are tested together on purpose: the count in the page subtitle
- * and the tiles on the grid come from different slices, and they disagree only
- * if this rule drifts between them.
- */
+/** The apps slice and the tile rule. */
 
 import { describe, it, expect } from 'vitest';
 import { apps, initialApps, isGridApp } from '../reducers/apps';
-import { layout, initialLayout } from '../reducers/layout';
-import { launchers, initialLaunchers } from '../reducers/launchers';
 import { homeSnapshot, layoutElementRemoved } from '../actions';
 import type { App, AppStatus, HomeData } from '$lib/types';
 
@@ -27,8 +19,8 @@ function app(overrides: Partial<App> & Pick<App, 'catalog_id'>): App {
 	};
 }
 
-function home(apps: HomeData['apps'], launchers: HomeData['launchers'] = []): HomeData {
-	return { apps, widgets: [], launchers };
+function home(apps: HomeData['apps']): HomeData {
+	return { apps, widgets: [] };
 }
 
 function homeApp(overrides: Partial<App> & Pick<App, 'catalog_id'>): HomeData['apps'][number] {
@@ -102,7 +94,7 @@ describe('apps slice', () => {
 
 // The element-removed delta is how an uninstall settles: the record leaves
 // the confirmed slice at once, instead of the command waiting for the next
-// snapshot. That is why the apps and launchers slices both handle it.
+// snapshot.
 describe('element-removed delta', () => {
 	it('drops the app record and its order entry', () => {
 		const base = apps(
@@ -118,49 +110,5 @@ describe('element-removed delta', () => {
 		const base = apps(initialApps, homeSnapshot(home([homeApp({ catalog_id: 'jellyfin' })])));
 		expect(apps(base, layoutElementRemoved({ type: 'widget', id: 'jellyfin' }))).toBe(base);
 		expect(apps(base, layoutElementRemoved({ type: 'app', id: 'sonarr' }))).toBe(base);
-	});
-
-	it('drops the launcher record when its tile leaves', () => {
-		const base = launchers(
-			initialLaunchers,
-			homeSnapshot(home([], [{ id: 'wiki', name: 'Wiki', url: 'https://wiki.example.com', icon: '', x: null, y: null, w: 1, h: 1 }]))
-		);
-		const after = launchers(base, layoutElementRemoved({ type: 'launcher', id: 'wiki' }));
-		expect(after.items).toHaveLength(0);
-	});
-
-	it('leaves the launcher slice alone for other element types', () => {
-		const base = launchers(
-			initialLaunchers,
-			homeSnapshot(home([], [{ id: 'wiki', name: 'Wiki', url: 'https://wiki.example.com', icon: '', x: null, y: null, w: 1, h: 1 }]))
-		);
-		expect(launchers(base, layoutElementRemoved({ type: 'app', id: 'wiki' }))).toBe(base);
-	});
-});
-
-describe('layout tiles', () => {
-	function appTileIds(state: ReturnType<typeof layout>) {
-		return state.elements.filter((el) => el.type === 'app').map((el) => el.id);
-	}
-
-	it('builds no tile for a headless app in the home snapshot', () => {
-		const state = layout(
-			initialLayout,
-			homeSnapshot(
-				home([
-					homeApp({ catalog_id: 'jellyfin' }),
-					homeApp({ catalog_id: 'affine-mcp', headless: true })
-				])
-			)
-		);
-		expect(appTileIds(state)).toEqual(['jellyfin']);
-	});
-
-	it('still builds no tile when a headless app carries a stored position', () => {
-		const state = layout(
-			initialLayout,
-			homeSnapshot(home([{ ...homeApp({ catalog_id: 'affine-mcp', headless: true }), x: 0, y: 0, w: 2, h: 2 }]))
-		);
-		expect(appTileIds(state)).toEqual([]);
 	});
 });

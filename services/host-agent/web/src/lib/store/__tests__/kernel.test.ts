@@ -70,8 +70,6 @@ describe('reducer swap', () => {
 function serverSlices(state: ReturnType<typeof rootReducer>) {
 	return {
 		apps: { ...state.apps, snapshotAt: 0 },
-		layout: state.layout,
-		launchers: state.launchers,
 		progress: state.progress
 	};
 }

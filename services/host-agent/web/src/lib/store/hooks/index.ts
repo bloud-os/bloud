@@ -20,18 +20,6 @@ export { useUsers } from './users.svelte';
 export type { UsersList } from './users.svelte';
 export { useAppActions } from './apps.svelte';
 export type { AppActions } from './apps.svelte';
-export { useGridActions } from './grid.svelte';
-export type { GridActions } from './grid.svelte';
-export {
-	useExternalAppActions,
-	useExternalApps
-} from './external.svelte';
-export type {
-	ExternalAppActions,
-	ExternalAppsList,
-	LauncherInput,
-	ProviderInput
-} from './external.svelte';
 export { useCatalog } from './catalog.svelte';
 export type { CatalogList } from './catalog.svelte';
 export { useSetupWizard } from './setup.svelte';

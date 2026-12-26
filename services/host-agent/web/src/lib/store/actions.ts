@@ -11,11 +11,9 @@
 import type {
 	App,
 	CatalogAppWithRelations,
-	GridElement,
 	GridElementRef,
 	HomeData,
 	InstallPlan,
-	Launcher,
 	RemovePlan,
 	Role
 } from '$lib/types';
@@ -26,7 +24,6 @@ import type { CommandKey, SettleKind } from './reducers/commands';
 import type { SettingsField, SettingsLoadedPayload } from './reducers/settings';
 import type { OptimisticPatch } from './overlay';
 import type { developerGraph as DeveloperGraph } from '$lib/clients/generated/types';
-import type { ExternalApp } from '$lib/clients/settingsClient';
 import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
 import type {
 	appLogLine,
@@ -155,15 +152,6 @@ export interface CatalogPlanLoadedPayload {
 	plan: InstallPlan | RemovePlan;
 }
 
-export interface ExternalLoadedPayload {
-	records: ExternalApp[];
-	at: number;
-}
-
-export interface ExternalReadFailedPayload {
-	error: string;
-}
-
 export interface SystemReadStartedPayload {
 	kind: SystemKind;
 }
@@ -246,12 +234,8 @@ export const appsStatusPatched = (payload: AppStatusPatchedPayload) =>
 export const appsReadFailed = (payload: AppsReadFailedPayload) =>
 	action(actionTypes.APPS_READ_FAILED, payload);
 
-export const layoutElementAdded = (payload: GridElement) => action(actionTypes.LAYOUT_ELEMENT_ADDED, payload);
 export const layoutElementRemoved = (payload: GridElementRef) =>
 	action(actionTypes.LAYOUT_ELEMENT_REMOVED, payload);
-export const layoutPositionsSet = (payload: GridElement[]) => action(actionTypes.LAYOUT_POSITIONS_SET, payload);
-export const layoutRevisionSet = (payload: number) => action(actionTypes.LAYOUT_REVISION_SET, payload);
-export const layoutReplaced = (payload: HomeData) => action(actionTypes.LAYOUT_REPLACED, payload);
 
 export const progressNode = (payload: NodeEvent) => action(actionTypes.PROGRESS_NODE, payload);
 export const progressPull = (payload: PullEvent) => action(actionTypes.PROGRESS_PULL, payload);
@@ -280,8 +264,6 @@ export const settingsLoaded = (payload: SettingsLoadedPayload) =>
 export const settingsReadFailed = (payload: SettingsReadFailedPayload) =>
 	action(actionTypes.SETTINGS_READ_FAILED, payload);
 
-export const launchersReplaced = (payload: Launcher[]) => action(actionTypes.LAUNCHERS_REPLACED, payload);
-
 /** A developer-graph read landed. Carries the clock so the reducer stays pure. */
 export const graphLoaded = (payload: DeveloperGraph, at: number) =>
 	action(actionTypes.GRAPH_LOADED, { payload, at } satisfies GraphLoadedPayload);
@@ -297,13 +279,6 @@ export const catalogReadFailed = (payload: CatalogReadFailedPayload) =>
 export const catalogPlanLoaded = (payload: CatalogPlanLoadedPayload) =>
 	action(actionTypes.CATALOG_PLAN_LOADED, payload);
 export const catalogReset = () => action(actionTypes.CATALOG_RESET, null);
-
-export const externalReadStarted = () => action(actionTypes.EXTERNAL_READ_STARTED, null);
-export const externalLoaded = (payload: ExternalLoadedPayload) =>
-	action(actionTypes.EXTERNAL_LOADED, payload);
-export const externalReadFailed = (payload: ExternalReadFailedPayload) =>
-	action(actionTypes.EXTERNAL_READ_FAILED, payload);
-export const externalReset = () => action(actionTypes.EXTERNAL_RESET, null);
 
 export const systemReadStarted = (payload: SystemReadStartedPayload) =>
 	action(actionTypes.SYSTEM_READ_STARTED, payload);

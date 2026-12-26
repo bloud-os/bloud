@@ -168,11 +168,6 @@ export class CapabilityRow {
     return this.root.locator(`#model-${this.contract}`);
   }
 
-  /** The line naming who downstream this row reaches. */
-  get served(): Locator {
-    return this.root.locator('.served');
-  }
-
   async chooseEndpoint(id: string): Promise<void> {
     await this.endpoint.selectOption(id);
   }

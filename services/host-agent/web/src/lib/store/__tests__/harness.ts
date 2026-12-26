@@ -13,7 +13,6 @@ import { dispatch, getState } from '../kernel';
 import {
 	catalogReset,
 	commandsAbandoned,
-	externalReset,
 	homeSnapshot,
 	logsReset,
 	settingsLoaded,
@@ -130,7 +129,6 @@ export function resetStore(): void {
 	for (const toast of getState().toasts.items) dispatch(toastDismissed({ id: toast.id }));
 	dispatch(commandsAbandoned());
 	dispatch(catalogReset());
-	dispatch(externalReset());
 	dispatch(logsReset());
 	dispatch(systemReset());
 	dispatch(setupReset());
