@@ -139,38 +139,11 @@ func TestMCPExec_WriteGateClosed(t *testing.T) {
 	result := callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "immich",
 		"command": []string{"echo", "hi"},
-		"confirm": "immich",
 	})
 	assert.True(t, result.IsError)
 	assert.Contains(t, toolErrorText(t, result), store.SettingMCPWriteEnabled)
 	assert.Empty(t, srv.containers.ExecCalls, "a refused exec never runs the command")
 	assert.Empty(t, srv.containers.InspectCalls, "a refused exec never inspects the container")
-}
-
-// The danger tier: a missing or wrong confirm refuses and never runs the
-// command. The error names the target, not the presented value.
-func TestMCPExec_Confirmation(t *testing.T) {
-	srv := newMCPExecServer(t)
-	enableExecWrites(t, srv)
-	session := execSession(t, srv.ts)
-
-	cases := []struct {
-		name string
-		args map[string]any
-	}{
-		{"missing_confirm", map[string]any{"app": "immich", "command": []string{"echo", "hi"}}},
-		{"empty_confirm", map[string]any{"app": "immich", "command": []string{"echo", "hi"}, "confirm": ""}},
-		{"wrong_case_confirm", map[string]any{"app": "immich", "command": []string{"echo", "hi"}, "confirm": "Immich"}},
-		{"wrong_confirm", map[string]any{"app": "immich", "command": []string{"echo", "hi"}, "confirm": "multi"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			result := callTool(t, session, "bloud_app_exec", c.args)
-			assert.True(t, result.IsError)
-			assert.Contains(t, toolErrorText(t, result), "immich")
-			assert.Empty(t, srv.containers.ExecCalls, "a refused exec never runs the command")
-		})
-	}
 }
 
 // An empty command refuses and never runs.
@@ -182,7 +155,6 @@ func TestMCPExec_EmptyCommand(t *testing.T) {
 	result := callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "immich",
 		"command": []string{},
-		"confirm": "immich",
 	})
 	assert.True(t, result.IsError)
 	assert.Empty(t, srv.containers.ExecCalls)
@@ -198,7 +170,6 @@ func TestMCPExec_AppResolutions(t *testing.T) {
 	result := callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "orphan",
 		"command": []string{"echo", "hi"},
-		"confirm": "orphan",
 	})
 	assert.True(t, result.IsError)
 	assert.Contains(t, toolErrorText(t, result), "orphan")
@@ -206,7 +177,6 @@ func TestMCPExec_AppResolutions(t *testing.T) {
 	result = callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "headless",
 		"command": []string{"echo", "hi"},
-		"confirm": "headless",
 	})
 	assert.True(t, result.IsError)
 	assert.Contains(t, toolErrorText(t, result), "headless")
@@ -225,7 +195,6 @@ func TestMCPExec_StoppedContainer(t *testing.T) {
 	result := callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "immich",
 		"command": []string{"echo", "hi"},
-		"confirm": "immich",
 	})
 	assert.True(t, result.IsError)
 	assert.Contains(t, toolErrorText(t, result), "apps-immich")
@@ -243,7 +212,6 @@ func TestMCPExec_ValidCall(t *testing.T) {
 	result := callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "immich",
 		"command": []string{"echo", "hi"},
-		"confirm": "immich",
 	})
 	require.False(t, result.IsError)
 	var doc appExecDoc
@@ -268,7 +236,6 @@ func TestMCPExec_NonZeroExit(t *testing.T) {
 	result := callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "immich",
 		"command": []string{"no-such-binary"},
-		"confirm": "immich",
 	})
 	require.False(t, result.IsError, "a non-zero exit is a result, not a tool error")
 	var doc appExecDoc
@@ -287,7 +254,6 @@ func TestMCPExec_TransportFailure(t *testing.T) {
 	result := callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "immich",
 		"command": []string{"echo", "hi"},
-		"confirm": "immich",
 	})
 	assert.True(t, result.IsError)
 }
@@ -303,7 +269,6 @@ func TestMCPExec_MultiContainerUsesLastDeclared(t *testing.T) {
 	result := callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "multi",
 		"command": []string{"true"},
-		"confirm": "multi",
 	})
 	require.False(t, result.IsError)
 	require.Len(t, srv.containers.ExecCalls, 1)
@@ -323,7 +288,6 @@ func TestMCPExec_ActivityEventIncludesCommand(t *testing.T) {
 	result := callTool(t, session, "bloud_app_exec", map[string]any{
 		"app":     "immich",
 		"command": []string{"echo", "hello world"},
-		"confirm": "immich",
 	})
 	require.False(t, result.IsError)
 

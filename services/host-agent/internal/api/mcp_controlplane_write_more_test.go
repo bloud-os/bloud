@@ -141,7 +141,7 @@ func TestMCPControlPlaneMore_WriteGateClosed(t *testing.T) {
 	}{
 		{"bloud_set_setting", map[string]any{"key": "timezone", "value": "Europe/Berlin"}},
 		{"bloud_create_user", map[string]any{"username": "alice", "password": "pw", "role": "member"}},
-		{"bloud_delete_user", map[string]any{"username": "bob", "confirm": "bob"}},
+		{"bloud_delete_user", map[string]any{"username": "bob"}},
 		{"bloud_add_external_app", map[string]any{
 			"kind": "launcher", "name": "Photos", "url": "https://photos.example.com",
 		}},
@@ -320,8 +320,8 @@ func TestMCPControlPlaneMore_CreateUserEventCarriesNoPassword(t *testing.T) {
 	}
 }
 
-// bloud_delete_user is the danger tier: a missing or wrong confirm refuses
-// and deletes nothing; the exact confirm deletes through the shared method.
+// bloud_delete_user deletes through the shared method without a separate
+// approval argument.
 func TestMCPControlPlaneMore_DeleteUser(t *testing.T) {
 	srv := newMCPMoreServer(t)
 	enableMCPMoreWrites(t, srv)
@@ -332,27 +332,8 @@ func TestMCPControlPlaneMore_DeleteUser(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, srv.prefs.EnsureUser("bob"))
 
-	cases := []struct {
-		name string
-		args map[string]any
-	}{
-		{"missing_confirm", map[string]any{"username": "bob"}},
-		{"empty_confirm", map[string]any{"username": "bob", "confirm": ""}},
-		{"wrong_confirm", map[string]any{"username": "bob", "confirm": "alice"}},
-		{"wrong_case_confirm", map[string]any{"username": "bob", "confirm": "Bob"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			result := callTool(t, session, "bloud_delete_user", c.args)
-			assert.True(t, result.IsError, c.name)
-			assert.Contains(t, toolErrorText(t, result), "bob", "the refusal names the target")
-			assert.Contains(t, srv.ak.users, "bob", "a refused delete keeps the user")
-		})
-	}
-
-	// The exact confirm deletes.
 	result := callTool(t, session, "bloud_delete_user",
-		map[string]any{"username": "bob", "confirm": "bob"})
+		map[string]any{"username": "bob"})
 	require.False(t, result.IsError)
 	var doc deleteUserDoc
 	structured(t, result, &doc)
@@ -476,7 +457,7 @@ func TestMCPControlPlaneMore_ActivityEvents(t *testing.T) {
 	}{
 		{"bloud_set_setting", "timezone", map[string]any{"key": "timezone", "value": "Europe/Berlin"}},
 		{"bloud_create_user", "carol", map[string]any{"username": "carol", "password": "pw"}},
-		{"bloud_delete_user", "bob", map[string]any{"username": "bob", "confirm": "bob"}},
+		{"bloud_delete_user", "bob", map[string]any{"username": "bob"}},
 		{"bloud_add_external_app", "Photos", map[string]any{
 			"name": "Photos", "url": "https://photos.example.com",
 		}},

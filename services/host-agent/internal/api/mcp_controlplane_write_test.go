@@ -22,11 +22,6 @@ import (
 
 const mcpWriteBearer = "write-plane-bearer-DO-NOT-LEAK"
 
-// mcpWriteSecretArg is a credential-shaped value that a tool call may carry.
-// No activity event detail may contain it: the event names the tool and the
-// target, never the argument values.
-const mcpWriteSecretArg = "sk-secret-value-DO-NOT-LEAK"
-
 // mcpWriteCatalogYAML is one loadable app definition, the metadata the
 // refresh-catalog tool reads from a real apps directory.
 const mcpWriteCatalogYAML = `name: test-app
@@ -163,7 +158,7 @@ func TestMCPControlPlane_WriteGateClosed(t *testing.T) {
 				args map[string]any
 			}{
 				{"bloud_install_app", map[string]any{"app": "jellyfin"}},
-				{"bloud_uninstall_app", map[string]any{"app": "immich", "confirm": "immich"}},
+				{"bloud_uninstall_app", map[string]any{"app": "immich"}},
 				{"bloud_rename_app", map[string]any{"app": "immich", "displayName": "New name"}},
 				{"bloud_refresh_catalog", nil},
 			}
@@ -203,7 +198,7 @@ func TestMCPControlPlane_WriteToolsWithFlagEnabled(t *testing.T) {
 	assert.Equal(t, "installing", string(installDoc.App.Status))
 
 	// Uninstall: clearData defaults to false.
-	result = callTool(t, session, "bloud_uninstall_app", map[string]any{"app": "immich", "confirm": "immich"})
+	result = callTool(t, session, "bloud_uninstall_app", map[string]any{"app": "immich"})
 	require.False(t, result.IsError)
 	var uninstallDoc uninstallAppDoc
 	structured(t, result, &uninstallDoc)
@@ -231,34 +226,6 @@ func TestMCPControlPlane_WriteToolsWithFlagEnabled(t *testing.T) {
 	assert.Equal(t, "catalog refreshed", refreshDoc.Status)
 }
 
-// Uninstall is the danger tier: a missing, empty, or wrong confirm refuses,
-// and no uninstall intent is submitted.
-func TestMCPControlPlane_UninstallConfirmation(t *testing.T) {
-	srv := newMCPWriteServer(t)
-	enableMCPWrites(t, srv)
-	session := mcpWriteSession(t, srv.ts)
-
-	cases := []struct {
-		name string
-		args map[string]any
-	}{
-		{"missing_confirm", map[string]any{"app": "immich"}},
-		{"empty_confirm", map[string]any{"app": "immich", "confirm": ""}},
-		{"wrong_case_confirm", map[string]any{"app": "immich", "confirm": "Immich"}},
-		{"wrong_confirm", map[string]any{"app": "immich", "confirm": "jellyfin"}},
-		{"padded_confirm", map[string]any{"app": "immich", "confirm": " immich"}},
-	}
-	for _, c := range cases {
-		t.Run(c.name, func(t *testing.T) {
-			before := len(srv.orch.intents)
-			result := callTool(t, session, "bloud_uninstall_app", c.args)
-			assert.True(t, result.IsError)
-			assert.Contains(t, toolErrorText(t, result), "immich", "the error names the target")
-			assert.Len(t, srv.orch.intents, before, "a refused uninstall submits no intent")
-		})
-	}
-}
-
 // clearData true passes through to the service.
 func TestMCPControlPlane_UninstallClearData(t *testing.T) {
 	srv := newMCPWriteServer(t)
@@ -266,7 +233,7 @@ func TestMCPControlPlane_UninstallClearData(t *testing.T) {
 	session := mcpWriteSession(t, srv.ts)
 
 	result := callTool(t, session, "bloud_uninstall_app", map[string]any{
-		"app": "immich", "confirm": "immich", "clearData": true,
+		"app": "immich", "clearData": true,
 	})
 	require.False(t, result.IsError)
 	uninstall := lastIntentOf[orchestrator.UninstallAppIntent](t, srv)
@@ -285,7 +252,7 @@ func TestMCPControlPlane_WriteUnknownApp(t *testing.T) {
 		args map[string]any
 	}{
 		{"bloud_install_app", map[string]any{"app": "no-such-app"}},
-		{"bloud_uninstall_app", map[string]any{"app": "no-such-app", "confirm": "no-such-app"}},
+		{"bloud_uninstall_app", map[string]any{"app": "no-such-app"}},
 		{"bloud_rename_app", map[string]any{"app": "no-such-app", "displayName": "Whatever"}},
 	}
 	for _, c := range calls {
@@ -311,7 +278,7 @@ func TestMCPControlPlane_WriteActivityEvents(t *testing.T) {
 		args   map[string]any
 	}{
 		{"bloud_install_app", "jellyfin", map[string]any{"app": "jellyfin"}},
-		{"bloud_uninstall_app", "immich", map[string]any{"app": "immich", "confirm": "immich"}},
+		{"bloud_uninstall_app", "immich", map[string]any{"app": "immich"}},
 		{"bloud_rename_app", "immich", map[string]any{"app": "immich", "displayName": "Family Photos"}},
 		{"bloud_refresh_catalog", "", nil},
 	}
@@ -332,20 +299,17 @@ func TestMCPControlPlane_WriteActivityEvents(t *testing.T) {
 }
 
 // A refused call is audited too: the activity event names the tool and the
-// target, and a credential-shaped argument value is not in the detail.
+// target even when the write gate refuses the call.
 func TestMCPControlPlane_WriteEventDetailCarriesNoArgumentValues(t *testing.T) {
 	srv := newMCPWriteServer(t)
-	enableMCPWrites(t, srv)
 	ch, cancel := srv.bus.Subscribe()
 	defer cancel()
 	session := mcpWriteSession(t, srv.ts)
 
 	result := callTool(t, session, "bloud_uninstall_app", map[string]any{
-		"app": "immich", "confirm": mcpWriteSecretArg,
+		"app": "immich",
 	})
 	require.True(t, result.IsError)
-	assert.NotContains(t, toolErrorText(t, result), mcpWriteSecretArg,
-		"the refusal does not echo the argument value")
 
 	select {
 	case evt := <-ch:
@@ -353,7 +317,6 @@ func TestMCPControlPlane_WriteEventDetailCarriesNoArgumentValues(t *testing.T) {
 		require.NotNil(t, evt.Activity)
 		assert.Equal(t, "mcp_tool", evt.Activity.Event)
 		assert.Equal(t, "bloud_uninstall_app immich", evt.Activity.Detail)
-		assert.NotContains(t, evt.Activity.Detail, mcpWriteSecretArg)
 	case <-time.After(5 * time.Second):
 		t.Fatal("no activity event published for the refused call")
 	}

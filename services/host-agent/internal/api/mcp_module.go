@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/bloud-os/bloud/pkg/configurator"
+	bloudmcp "github.com/bloud-os/bloud/pkg/mcp"
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 	"github.com/bloud-os/bloud/services/host-agent/internal/containersvc"
 	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
@@ -103,8 +104,19 @@ func (m *mcpModule) recordToolCall(tool, target string) {
 	})
 }
 
-// addMCPTool registers one tool and records its activity event under the
-// registered name, so the descriptor and the audit trail stay in step.
+// toolAnnotations maps the table tier to the MCP hints. destructiveHint is
+// always explicit because the MCP default for it is true.
+func toolAnnotations(tier bloudmcp.Tier) *mcp.ToolAnnotations {
+	destructive := tier == bloudmcp.TierDestructive
+	return &mcp.ToolAnnotations{
+		ReadOnlyHint:    tier == bloudmcp.TierRead,
+		DestructiveHint: &destructive,
+	}
+}
+
+// addMCPTool registers one tool from the table and records its activity event
+// under the registered name, so the descriptor and the audit trail stay in
+// step.
 func addMCPTool[In, Out any](
 	server *mcp.Server,
 	mod *mcpModule,
@@ -112,6 +124,11 @@ func addMCPTool[In, Out any](
 	target func(In) string,
 	handler func(context.Context, *mcp.CallToolRequest, In) (*mcp.CallToolResult, Out, error),
 ) {
+	spec, ok := bloudmcp.ToolSpecFor(tool.Name)
+	if !ok {
+		panic(fmt.Sprintf("bloud-mcp tool %q has no table entry", tool.Name))
+	}
+	tool.Annotations = toolAnnotations(spec.Tier)
 	mcp.AddTool(server, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
 		t := ""
 		if target != nil {
@@ -195,8 +212,7 @@ func registerMCPWriteTools(server *mcp.Server, mod *mcpModule) {
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_uninstall_app",
 		Description: "Uninstall an app by catalog ID. Destructive: requires MCP " +
-			"writes enabled and a confirm argument exactly equal to the app. " +
-			"Input: {\"app\": \"<id>\", \"confirm\": \"<id>\", \"clearData\": false}.",
+			"writes enabled. Input: {\"app\": \"<id>\", \"clearData\": false}.",
 	}, func(in uninstallAppInput) string { return in.App }, mod.bloudUninstallApp)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_rename_app",
@@ -501,17 +517,6 @@ func (m *mcpModule) requireWrite(_ context.Context) error {
 	return nil
 }
 
-// requireConfirmation is the danger-tier gate: the confirm argument must be
-// present and equal to the target exactly. The error names the target, never
-// the presented value, so a credential-shaped confirm is not echoed back.
-func (m *mcpModule) requireConfirmation(confirm, target string) error {
-	if confirm == "" || confirm != target {
-		return fmt.Errorf("destructive call refused: pass confirm %q to confirm the action on %s",
-			target, target)
-	}
-	return nil
-}
-
 // installAppInput is the bloud_install_app argument: one catalog ID.
 type installAppInput struct {
 	App string `json:"app"`
@@ -546,14 +551,10 @@ func (m *mcpModule) bloudInstallApp(
 	return nil, installAppDoc{IntentID: ref.ID, App: app}, nil
 }
 
-// uninstallAppInput is the bloud_uninstall_app argument: the catalog ID, the
-// exact confirmation, and whether the app's data is deleted with it.
-// confirm and clearData are optional on the wire: a missing confirm is
-// refused by the danger gate with an error that names the target, and
-// clearData defaults to false.
+// uninstallAppInput is the bloud_uninstall_app argument: the catalog ID and
+// whether the app's data is deleted with it. clearData defaults to false.
 type uninstallAppInput struct {
 	App       string `json:"app"`
-	Confirm   string `json:"confirm,omitempty"`
 	ClearData bool   `json:"clearData,omitempty"`
 }
 
@@ -563,8 +564,8 @@ type uninstallAppDoc struct {
 }
 
 // bloudUninstallApp uninstalls an app through the same service the uninstall
-// handler uses. It is the danger tier: the write gate plus a confirm argument
-// exactly equal to the app. An app the catalog does not know is a tool error.
+// handler uses. The write gate and the tool annotations gate the call. An app
+// the catalog does not know is a tool error.
 func (m *mcpModule) bloudUninstallApp(
 	ctx context.Context,
 	_ *mcp.CallToolRequest,
@@ -575,9 +576,6 @@ func (m *mcpModule) bloudUninstallApp(
 	}
 	if strings.TrimSpace(in.App) == "" {
 		return nil, uninstallAppDoc{}, errors.New("app is required")
-	}
-	if err := m.requireConfirmation(in.Confirm, in.App); err != nil {
-		return nil, uninstallAppDoc{}, err
 	}
 	if _, err := m.catalog.Get(in.App); err != nil {
 		return nil, uninstallAppDoc{}, fmt.Errorf("%w: %s", errAppNotFound, in.App)
