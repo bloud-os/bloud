@@ -77,6 +77,7 @@ func (o *Orchestrator) runConfigurator(ctx context.Context, id string) bool {
 func (o *Orchestrator) runResync(ctx context.Context, id string) bool {
 	cfg := o.getConfigurator(id)
 	if cfg == nil {
+		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)), nil)
 		return false
 	}
 
@@ -123,7 +124,9 @@ func (o *Orchestrator) runResync(ctx context.Context, id string) bool {
 	if !prestart.RestartNeeded {
 		// Nothing changed: the app converged, so any earlier signal is stale.
 		o.clearResyncWatch(id)
-		o.runResyncPostStart(ctx, id, appID, cfg, state)
+		if o.runResyncPostStart(ctx, id, appID, cfg, state) {
+			o.recordConfigApplied(id, true, state)
+		}
 		return false
 	}
 	return o.runResyncRestart(ctx, id, appID, cfg, state, prestart)
@@ -181,7 +184,9 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 		// count against the watchdog.
 		o.logger.Info("resync: PreStart asks for a restart but the node has no container def",
 			"app", id, "reason", prestart.Reason)
-		o.runResyncPostStart(ctx, id, appID, cfg, state)
+		if o.runResyncPostStart(ctx, id, appID, cfg, state) {
+			o.recordConfigApplied(id, true, state)
+		}
 		return false
 	}
 
@@ -199,7 +204,11 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 	if !o.runContainerPhases(ctx, id, appID, def, appCatalogID, prestart) {
 		return false
 	}
-	return o.runPostStartPhase(ctx, id, appID, cfg, state)
+	if !o.runPostStartPhase(ctx, id, appID, cfg, state) {
+		return false
+	}
+	o.recordConfigApplied(id, true, state)
+	return true
 }
 
 // runResyncPostStart re-runs PostStart for a resync that needed no restart:
@@ -209,18 +218,19 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 // A failure is recorded as retryable and leaves the node RUNNING, the same
 // convention as before: the app is serving, only the finalization did not
 // complete.
-func (o *Orchestrator) runResyncPostStart(ctx context.Context, id, appID string, cfg configurator.NodeLifecycle, state *configurator.AppState) {
+func (o *Orchestrator) runResyncPostStart(ctx context.Context, id, appID string, cfg configurator.NodeLifecycle, state *configurator.AppState) bool {
 	o.logger.Info("resync: running PostStart", "app", id)
 	if err := o.runPostStart(ctx, id, cfg, state); err != nil {
 		err = o.annotateUpstreamFailure(appID, err)
 		o.logger.Warn("resync: PostStart failed", "app", id, "error", err)
 		o.ensureOpDrive(appID, id)
 		o.recordOpFail(appID, id, store.OpPhasePoststart, opCause(id, appID, err))
-		return
+		return false
 	}
 	o.healOp(appID, id)
 	o.recheckUpstreamHealth(appID)
 	o.logger.Info("resync: PostStart complete", "app", id)
+	return true
 }
 
 // appPhaseCtx derives the per-phase budget context the framework owns. Every
@@ -270,6 +280,20 @@ func (o *Orchestrator) getConfigurator(app string) configurator.NodeLifecycle {
 		return nil
 	}
 	return cfg
+}
+
+// singleNodeApp reports whether an app has at most one graph node. A node with
+// no configurator in a single-node app is the app's success point, so its
+// integration edges can be marked applied there.
+func (o *Orchestrator) singleNodeApp(appID string) bool {
+	if o.catalog == nil {
+		return true
+	}
+	app, err := o.catalog.Get(appID)
+	if err != nil || app == nil {
+		return true
+	}
+	return len(app.ContainerDefs()) <= 1
 }
 
 // callPreStart invokes a configurator's PreStart under the framework's
@@ -558,6 +582,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 
 	if cfg == nil && def == nil {
 		o.logger.Info("no configurator registered, will mark RUNNING after route generation", "app", id)
+		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)), nil)
 		return true
 	}
 
@@ -598,6 +623,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 	}
 
 	o.recheckUpstreamHealth(owner)
+	o.recordConfigApplied(id, cfg != nil || o.singleNodeApp(owner), state)
 	o.logger.Info("lifecycle phases complete, will mark RUNNING after route generation", "app", id)
 	return true
 }
