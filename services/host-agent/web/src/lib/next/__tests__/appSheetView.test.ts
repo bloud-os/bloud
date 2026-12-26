@@ -5,6 +5,7 @@ import {
 	displayAppAddress,
 	integrationGroups,
 	isMcpHelper,
+	sheetApp,
 	sheetLifecycle,
 	setupItems
 } from '../appSheetView';
@@ -277,5 +278,22 @@ describe('displayAppAddress', () => {
 		expect(displayAppAddress('http://jellyfin.localhost:8080')).toBe('jellyfin.localhost:8080');
 		expect(displayAppAddress('https://seerr.example.com')).toBe('seerr.example.com');
 		expect(displayAppAddress('')).toBe('');
+	});
+});
+
+describe('sheetApp', () => {
+	const hermes = app({ catalogId: 'hermes', displayName: 'Hermes', agentRuntime: true });
+
+	it('shows an installed derived app from metadata missing from the catalog', () => {
+		expect(sheetApp('hermes', {}, hermes)).toBe(hermes);
+	});
+
+	it('prefers the catalog entry when the catalog carries the app', () => {
+		const listed = app({ catalogId: 'hermes', displayName: 'Listed Hermes' });
+		expect(sheetApp('hermes', { hermes: listed }, hermes)).toBe(listed);
+	});
+
+	it('ignores metadata fetched for another app', () => {
+		expect(sheetApp('hermes', {}, app({ catalogId: 'immich' }))).toBeUndefined();
 	});
 });

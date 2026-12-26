@@ -51,6 +51,9 @@ func (o *Orchestrator) applyInstallIntent(intent InstallAppIntent) {
 
 	// Skip if already running.
 	if existing, _ := o.appStore.GetByCatalogID(appName); existing != nil && existing.Status == store.AppStatusRunning {
+		if intent.Derived && !existing.Derived {
+			o.markDerived(appName, existing)
+		}
 		o.logger.Info("app already running, skipping install intent", "app", appName)
 		return
 	}
@@ -115,7 +118,7 @@ func (o *Orchestrator) applyInstallIntent(intent InstallAppIntent) {
 
 	// Record the target app. It carries no recorded integration config: the
 	// wiring is the declared compatible set, not a value chosen at install.
-	if err := o.recordIntent(appName); err != nil {
+	if err := o.recordIntentWithDerived(appName, intent.Derived); err != nil {
 		o.logger.Error("failed to record app", "app", appName, "error", err)
 		return
 	}
@@ -172,8 +175,21 @@ func (o *Orchestrator) applyUninstallIntent(intent UninstallAppIntent, pendingCl
 	pendingClearData[intent.AppName] = intent.ClearData
 }
 
+// markDerived adopts an already-installed app into automatic management.
+func (o *Orchestrator) markDerived(appName string, existing *store.InstalledApp) {
+	if err := o.appStore.SetDerived(appName, true); err != nil {
+		o.logger.Warn("failed to mark app as derived", "app", appName, "error", err)
+		return
+	}
+	existing.Derived = true
+}
+
 // recordIntent writes an app to the store if it's not already running.
 func (o *Orchestrator) recordIntent(appName string) error {
+	return o.recordIntentWithDerived(appName, false)
+}
+
+func (o *Orchestrator) recordIntentWithDerived(appName string, derived bool) error {
 	if o.appStore == nil || o.catalog == nil {
 		return nil
 	}
@@ -183,6 +199,9 @@ func (o *Orchestrator) recordIntent(appName string) error {
 		return err
 	}
 	if existing != nil && existing.Status == store.AppStatusRunning {
+		if derived && !existing.Derived {
+			o.markDerived(appName, existing)
+		}
 		o.logger.Info("skipping record: app already running", "app", appName)
 		return nil
 	}
@@ -195,6 +214,7 @@ func (o *Orchestrator) recordIntent(appName string) error {
 	return o.appStore.Install(app.CatalogID, app.DisplayName, app.Version, nil, &store.InstallOptions{
 		Port:     app.Port,
 		IsSystem: app.IsSystem,
+		Derived:  derived,
 	})
 }
 
@@ -259,6 +279,13 @@ func (o *Orchestrator) convergeFromStores(ctx context.Context, pendingClearData 
 	o.logger.Info("convergence step", "step", "handle-uninstalls")
 	o.recordActivity("converge_step", "handle-uninstalls")
 	o.convergeUninstalls(ctx, apps, appMap, pendingClearData)
+
+	// Step 2b: Derive automatic apps from the inference setting and the
+	// installed set. The pass submits install and keep-data uninstall intents
+	// into the same queue as an operator action.
+	o.logger.Info("convergence step", "step", "reconcile-derived")
+	o.recordActivity("converge_step", "reconcile-derived")
+	o.reconcileDerivedApps(appMap)
 
 	// Step 3: Set graph targets to RUNNING so the Orchestrator drives app lifecycle.
 	// Nodes and edges are populated here so the Orchestrator enforces dependency ordering.

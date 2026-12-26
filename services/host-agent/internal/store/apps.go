@@ -28,6 +28,10 @@ type InstalledApp struct {
 	// ClearData is the operator's data-reclamation choice for an in-flight
 	// uninstall. It lives on the row so a deferred retry makes the same choice.
 	ClearData bool `json:"clear_data,omitempty"`
+	// Derived marks an app the orchestrator installed from the inference
+	// setting or an agentToolsFor target. The operator cannot remove it
+	// directly; clearing the condition removes it.
+	Derived bool `json:"derived,omitempty"`
 	// Config holds the operator's values for the app's declared `config:`
 	// block. An app with no declared config keeps the empty map the store
 	// defaults to; it is never nil on a scanned row.
@@ -146,6 +150,7 @@ func (s *AppStore) GetInstalledCatalogIDs() ([]string, error) {
 type InstallOptions struct {
 	Port     int
 	IsSystem bool
+	Derived  bool
 }
 
 // Install records a new app installation (or re-install)
@@ -156,17 +161,18 @@ func (s *AppStore) Install(catalogID, displayName, version string, integrationCo
 	}
 
 	var port sql.NullInt64
-	var isSystem bool
+	var isSystem, derived bool
 	if opts != nil {
 		if opts.Port > 0 {
 			port = sql.NullInt64{Int64: int64(opts.Port), Valid: true}
 		}
 		isSystem = opts.IsSystem
+		derived = opts.Derived
 	}
 
 	_, err = s.db.Exec(`
-		INSERT INTO apps (catalog_id, display_name, version, status, port, is_system, integration_config, config)
-		VALUES (?, ?, ?, ?, ?, ?, ?, '{}')
+		INSERT INTO apps (catalog_id, display_name, version, status, port, is_system, integration_config, config, derived)
+		VALUES (?, ?, ?, ?, ?, ?, ?, '{}', ?)
 		ON CONFLICT(catalog_id) DO UPDATE SET
 			display_name = excluded.display_name,
 			version = excluded.version,
@@ -176,8 +182,9 @@ func (s *AppStore) Install(catalogID, displayName, version string, integrationCo
 			is_system = excluded.is_system,
 			integration_config = excluded.integration_config,
 			clear_data = 0,
+			derived = excluded.derived,
 			updated_at = datetime('now')
-	`, catalogID, displayName, version, AppStatusInstalling, port, isSystem, string(configJSON),
+	`, catalogID, displayName, version, AppStatusInstalling, port, isSystem, string(configJSON), derived,
 		AppStatusRunning, AppStatusRunning, AppStatusInstalling)
 	if err != nil {
 		return fmt.Errorf("failed to insert app: %w", err)
@@ -288,6 +295,18 @@ func (s *AppStore) SetSSOStrategy(catalogID, strategy string) error {
 		return fmt.Errorf("failed to set sso strategy: %w", err)
 	}
 	return nil
+}
+
+// SetDerived records whether Bloud installs this app automatically.
+func (s *AppStore) SetDerived(catalogID string, derived bool) error {
+	result, err := s.db.Exec(`
+		UPDATE apps SET derived = ?, updated_at = datetime('now')
+		WHERE catalog_id = ?
+	`, derived, catalogID)
+	if err != nil {
+		return fmt.Errorf("failed to set derived flag: %w", err)
+	}
+	return requireAppRow(result, catalogID)
 }
 
 // SetClearData records the operator's data-reclamation choice for an app's
@@ -418,7 +437,7 @@ func parseSQLiteTime(s string) time.Time {
 // appSelectColumns is the one column list every full-app reader selects.
 // Its order is the order scanAppColumns scans, so a schema change touches
 // one constant and one Scan list.
-const appSelectColumns = `id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, clear_data, config, installed_at, updated_at`
+const appSelectColumns = `id, catalog_id, display_name, version, status, last_error, port, is_system, integration_config, clear_data, derived, config, installed_at, updated_at`
 
 func (s *AppStore) scanApp(rows *sql.Rows) (*InstalledApp, error) {
 	app, err := s.scanAppColumns(rows.Scan)
@@ -460,6 +479,7 @@ func (s *AppStore) scanAppColumns(scan func(dest ...any) error) (*InstalledApp, 
 		&app.IsSystem,
 		&configJSON,
 		&app.ClearData,
+		&app.Derived,
 		&appConfigJSON,
 		&installedAt,
 		&updatedAt,

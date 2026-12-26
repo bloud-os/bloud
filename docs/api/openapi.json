@@ -58,6 +58,15 @@
       },
       "App": {
         "properties": {
+          "agentRuntime": {
+            "type": "boolean"
+          },
+          "agentToolsFor": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "catalogId": {
             "type": "string"
           },
@@ -1792,6 +1801,9 @@
             "additionalProperties": true,
             "type": "object"
           },
+          "derived": {
+            "type": "boolean"
+          },
           "display_name": {
             "type": "string"
           },
@@ -2243,6 +2255,12 @@
       },
       "graphNode": {
         "properties": {
+          "derived": {
+            "type": "boolean"
+          },
+          "derivedReason": {
+            "type": "string"
+          },
           "displayName": {
             "type": "string"
           },
@@ -2332,6 +2350,9 @@
           "config": {
             "additionalProperties": true,
             "type": "object"
+          },
+          "derived": {
+            "type": "boolean"
           },
           "display_name": {
             "type": "string"
@@ -4246,6 +4267,16 @@
               }
             },
             "description": "Unauthorized"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "500": {
             "content": {

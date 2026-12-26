@@ -47,7 +47,13 @@ func (o *Orchestrator) upstreamEndpointsForApp(appID string) []endpointUse {
 		if !namesSetting {
 			continue
 		}
-		endpoint, _, ok := o.ai.Resolve(capability)
+		var endpoint endpoints.Endpoint
+		var ok bool
+		if capability == endpoints.ContractInference {
+			endpoint, _, ok = o.ai.ResolveInference()
+		} else {
+			endpoint, _, ok = o.ai.Resolve(capability)
+		}
 		if !ok {
 			continue
 		}

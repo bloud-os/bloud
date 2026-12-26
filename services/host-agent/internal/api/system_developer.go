@@ -99,7 +99,14 @@ func (m *systemModule) servedEndpointIDs() map[string][]string {
 		return out
 	}
 	for _, capability := range endpoints.Capabilities {
-		if e, _, ok := m.ai.Resolve(capability); ok {
+		var e endpoints.Endpoint
+		var ok bool
+		if capability == endpoints.ContractInference {
+			e, _, ok = m.ai.ResolveInference()
+		} else {
+			e, _, ok = m.ai.Resolve(capability)
+		}
+		if ok {
 			out[e.ID] = append(out[e.ID], capability)
 		}
 	}
@@ -252,6 +259,10 @@ type graphNode struct {
 	// what lets the graph point at the current node rather than only at the
 	// pass.
 	InFlight bool `json:"inFlight,omitempty"`
+	// Derived marks an app Bloud installs from the inference setting or a
+	// target app. DerivedReason states the condition that controls it.
+	Derived       bool   `json:"derived,omitempty"`
+	DerivedReason string `json:"derivedReason,omitempty"`
 }
 
 type graphEdge struct {
@@ -497,15 +508,23 @@ func (m *systemModule) appNodesFor(
 ) (graphNode, []graphNode, []graphEdge) {
 	containers, containerEdges := m.containerNodes(app, states)
 	phase, reason, inFlight := rollup(containers)
+	derivedReason := ""
+	if app.Derived {
+		if def := m.catalogDefinition(app.CatalogID); def != nil {
+			derivedReason = def.DerivedCondition()
+		}
+	}
 	node := graphNode{
-		ID:          app.CatalogID,
-		DisplayName: app.DisplayName,
-		Status:      string(app.Status),
-		IsSystem:    app.IsSystem,
-		NodeType:    "app",
-		Phase:       phase,
-		Reason:      reason,
-		InFlight:    inFlight,
+		ID:            app.CatalogID,
+		DisplayName:   app.DisplayName,
+		Status:        string(app.Status),
+		IsSystem:      app.IsSystem,
+		NodeType:      "app",
+		Phase:         phase,
+		Reason:        reason,
+		InFlight:      inFlight,
+		Derived:       app.Derived,
+		DerivedReason: derivedReason,
 	}
 	return node, containers, containerEdges
 }

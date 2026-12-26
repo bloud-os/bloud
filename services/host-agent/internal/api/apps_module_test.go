@@ -720,3 +720,116 @@ func TestCatalogIndexHelpers(t *testing.T) {
 	assert.Empty(t, catalogHeadlessIndex(nil))
 	assert.Empty(t, catalogClientAccessIndex(nil))
 }
+
+func TestAppsModule_GetCatalog_HidesDerivedApps(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	addAppToCache(cache, &catalog.App{CatalogID: "jellyfin", DisplayName: "Jellyfin"})
+	addAppToCache(cache, &catalog.App{CatalogID: "hermes", DisplayName: "Hermes", AgentRuntime: true})
+	addAppToCache(cache, &catalog.App{CatalogID: "immich-mcp", DisplayName: "Immich MCP", AgentToolsFor: []string{"immich"}})
+	appStore := NewFakeAppStore()
+	orch := newFakeOrchestrator()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	mod := NewAppsModule(cache, appStore, orch, logger)
+	apps, err := mod.GetCatalog(context.Background())
+	require.NoError(t, err)
+	require.Len(t, apps, 1)
+	assert.Equal(t, "jellyfin", apps[0].CatalogID)
+}
+
+func TestAppsModule_Install_RefusesDerivedApp(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	addAppToCache(cache, &catalog.App{CatalogID: "hermes", DisplayName: "Hermes", AgentRuntime: true})
+	addAppToCache(cache, &catalog.App{
+		CatalogID: "immich-mcp", DisplayName: "Immich MCP", AgentToolsFor: []string{"immich"},
+	})
+	appStore := NewFakeAppStore()
+	orch := newFakeOrchestrator()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	mod := NewAppsModule(cache, appStore, orch, logger)
+
+	_, _, err := mod.Install("hermes")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "inference")
+	assert.Contains(t, err.Error(), "hermes")
+	assert.Equal(t, 0, orch.IntentCount())
+
+	_, _, err = mod.Install("immich-mcp")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "inference")
+	assert.Contains(t, err.Error(), "immich")
+	assert.Equal(t, 0, orch.IntentCount())
+}
+
+func TestAppsModule_Uninstall_RefusesDerivedApp(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	addAppToCache(cache, &catalog.App{CatalogID: "hermes", DisplayName: "Hermes", AgentRuntime: true})
+	appStore := NewFakeAppStore()
+	appStore.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running", Derived: true})
+	orch := newFakeOrchestrator()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	mod := NewAppsModule(cache, appStore, orch, logger)
+
+	_, err := mod.Uninstall("hermes", false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "inference")
+	assert.Equal(t, 0, orch.IntentCount())
+}
+
+func TestAppsModule_Uninstall_RefusesDerivedRowWithoutCatalogEntry(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	appStore := NewFakeAppStore()
+	appStore.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running", Derived: true})
+	orch := newFakeOrchestrator()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	mod := NewAppsModule(cache, appStore, orch, logger)
+
+	_, err := mod.Uninstall("hermes", false)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "inference")
+	assert.Equal(t, 0, orch.IntentCount())
+}
+
+func TestAppsHTTP_DerivedRefusalsReturn409(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	addAppToCache(cache, &catalog.App{CatalogID: "hermes", DisplayName: "Hermes", AgentRuntime: true})
+	appStore := NewFakeAppStore()
+	appStore.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running", Derived: true})
+	orch := newFakeOrchestrator()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	mod := NewAppsModule(cache, appStore, orch, logger)
+	r := chi.NewRouter()
+	NewAppsRouter(mod, r)
+
+	req := httptest.NewRequest(http.MethodPost, "/apps/hermes/install", nil)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "inference")
+
+	req = httptest.NewRequest(http.MethodPost, "/apps/hermes/uninstall", nil)
+	w = httptest.NewRecorder()
+	r.ServeHTTP(w, req)
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "inference")
+	assert.Equal(t, 0, orch.IntentCount())
+}
+
+func TestAppsModule_GetInstalled_CarriesDerivedFlag(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	addAppToCache(cache, &catalog.App{CatalogID: "hermes", DisplayName: "Hermes", AgentRuntime: true})
+	appStore := NewFakeAppStore()
+	appStore.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running", Derived: true})
+	orch := newFakeOrchestrator()
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	mod := NewAppsModule(cache, appStore, orch, logger)
+	installed, err := mod.GetInstalled()
+	require.NoError(t, err)
+	require.Len(t, installed, 1)
+	assert.True(t, installed[0].Derived)
+}

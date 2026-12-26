@@ -338,10 +338,11 @@ unknown screen name fails the run rather than being dropped.
 ### Record the demo
 
 `demo` produces the video at the top of the README. It starts with no user apps,
-installs Home Assistant and signs in to it through Bloud, installs AFFiNE, Home
-Assistant MCP, AFFiNE MCP, and Hermes, then holds on the Hermes MCP page and the
-developer graph. It draws a cursor and a caption over the page, speeds up the
-install waits, and removes the five apps with their data at the end.
+installs Home Assistant and signs in to it through Bloud, then installs AFFiNE.
+It configures an inference endpoint so Bloud derives Hermes and the two MCP
+servers, then holds on the Hermes MCP page and the developer graph. It draws a
+cursor and a caption over the page, speeds up the install waits, clears
+inference, and removes the two manual apps with their data at the end.
 
 ```bash
 npm run demo                              # writes docs/assets/bloud-demo.{mp4,gif}
@@ -349,9 +350,9 @@ node harness/bin/browser.mjs run demo --out /tmp/demo
 ```
 
 The check needs a running instance with no user apps installed and `ffmpeg` on
-the `PATH`. The recorder behind it lives in `harness/demo/recorder.mjs`; the
-page object in `harness/src/page-objects/bloud.ts` owns the controls the demo
-clicks.
+the `PATH`. It sets and clears the inference capability during the run. The
+recorder behind it lives in `harness/demo/recorder.mjs`; the page object in
+`harness/src/page-objects/bloud.ts` owns the controls the demo clicks.
 
 ### Rules a check follows
 

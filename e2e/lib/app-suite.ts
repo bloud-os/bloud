@@ -5,6 +5,7 @@ import type { BrowserContext, Page } from '@playwright/test';
 import {
   appHost,
   appOrigin,
+  assertAutomaticApp,
   assertForwardAuthGate,
   assertInstalledInCatalog,
   assertRunningTile,
@@ -103,6 +104,12 @@ export interface DescribeAppOptions {
    */
   forwardAuth?: Omit<ForwardAuthRungs, 'label'>;
   /**
+   * Mark an app Bloud installs automatically from a setting rather than from
+   * the catalog. The convergence rung waits for the derived install instead of
+   * calling the install API, and the Automatic group replaces the catalog rung.
+   */
+  derived?: boolean;
+  /**
    * Register the standard rung for an app that verifies a Bloud account against
    * the identity provider's LDAP outpost.
    *
@@ -130,12 +137,12 @@ export interface DescribeAppOptions {
  *    mutated mid-suite and the Authentik login happens exactly once.
  *
  * It also registers the three rungs that say nothing about the app: the
- * install converges, the app shows in the catalog, and the home tile
- * reaches RUNNING. Those were copied into all sixteen app specs, and a
- * copy is a thing that can be missing in one spec and right in fifteen.
- * They run first, so serial mode skips everything behind them when the
- * install itself is broken, which names the real failure instead of
- * reporting fifteen UI timeouts.
+ * install converges, the app shows in the catalog (or the Automatic group
+ * when derived), and the home tile reaches RUNNING. Those were copied into
+ * all sixteen app specs, and a copy is a thing that can be missing in one
+ * spec and right in fifteen. They run first, so serial mode skips everything
+ * behind them when the install itself is broken, which names the real failure
+ * instead of reporting fifteen UI timeouts.
  *
  * What is left in a spec is only what that app does:
  *
@@ -224,10 +231,17 @@ function registerConvergenceRungs(
     await ensureInstalled(name);
   });
 
-  test('appears in the catalog as installed', async () => {
-    test.setTimeout(60_000);
-    await assertInstalledInCatalog(app.page, options.label);
-  });
+  if (options.derived) {
+    test('appears under Automatic on the Advanced page', async () => {
+      test.setTimeout(60_000);
+      await assertAutomaticApp(app.page, options.label);
+    });
+  } else {
+    test('appears in the catalog as installed', async () => {
+      test.setTimeout(60_000);
+      await assertInstalledInCatalog(app.page, options.label);
+    });
+  }
 
   test('appears on the home screen as a converged tile', async () => {
     test.setTimeout(60_000);

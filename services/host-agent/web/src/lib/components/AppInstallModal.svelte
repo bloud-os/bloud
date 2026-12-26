@@ -115,10 +115,14 @@
 
 		{#if isFailed}
 			<footer class="modal-footer">
-				<button class="btn btn-primary" onclick={doRetry} disabled={retrying}>
-					<Icon name="refresh" size={16} />
-					{#if retrying}Retrying...{:else}Retry install{/if}
-				</button>
+				{#if app.derived}
+					<p class="derived-note">Bloud tries again automatically.</p>
+				{:else}
+					<button class="btn btn-primary" onclick={doRetry} disabled={retrying}>
+						<Icon name="refresh" size={16} />
+						{#if retrying}Retrying...{:else}Retry install{/if}
+					</button>
+				{/if}
 			</footer>
 		{/if}
 	{/if}
@@ -169,6 +173,12 @@
 		justify-content: flex-end;
 		padding: var(--space-lg);
 		border-top: 1px solid var(--color-border);
+	}
+
+	.derived-note {
+		margin: 0;
+		font-size: 0.875rem;
+		color: var(--color-text-muted);
 	}
 
 	.error-box {

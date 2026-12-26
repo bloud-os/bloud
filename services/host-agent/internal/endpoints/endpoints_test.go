@@ -220,3 +220,46 @@ func TestResolvedRecordsProjectsOnlyConfiguredCapabilities(t *testing.T) {
 	assert.Equal(t, "", transcription.Value(ContractTranscription, "model"))
 	assert.NotContains(t, byContract, ContractEmbeddings)
 }
+
+func TestResolveInferenceNeedsAnEndpointAndAModelSource(t *testing.T) {
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "ep1", Name: "One", BaseURL: "https://one.example.com/v1"}))
+
+	_, _, ok := r.ResolveInference()
+	assert.False(t, ok, "nothing selected")
+
+	require.NoError(t, r.SetSelection(ContractInference, Selection{EndpointID: "ep1"}))
+	_, _, ok = r.ResolveInference()
+	assert.False(t, ok, "endpoint has neither a selected model nor a discovered model list")
+
+	require.NoError(t, r.SetSelection(ContractInference, Selection{EndpointID: "ep1", Model: "gpt-4o"}))
+	_, sel, ok := r.ResolveInference()
+	require.True(t, ok)
+	assert.Equal(t, "gpt-4o", sel.Model)
+
+	require.NoError(t, r.SetSelection(ContractInference, Selection{EndpointID: "ep1"}))
+	require.NoError(t, r.Save(Endpoint{ID: "ep1", Name: "One", BaseURL: "https://one.example.com/v1", Models: []string{"m1"}}))
+	_, _, ok = r.ResolveInference()
+	assert.True(t, ok, "a discovered model list is a model source")
+
+	require.NoError(t, r.SetSelection(ContractInference, Selection{EndpointID: "gone", Model: "gpt-4o"}))
+	_, _, ok = r.ResolveInference()
+	assert.False(t, ok, "the endpoint must exist in the pool")
+}
+
+func TestResolvedRecordsOmitsInferenceWithoutAModelSource(t *testing.T) {
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "ep1", Name: "One", BaseURL: "https://one.example.com/v1"}))
+	require.NoError(t, r.SetSelection(ContractInference, Selection{EndpointID: "ep1"}))
+
+	assert.Empty(t, r.ResolvedRecords())
+}
+
+func TestResolveInferenceRejectsAnUnparseableEndpoint(t *testing.T) {
+	r, _ := newReader(t)
+	require.NoError(t, r.Save(Endpoint{ID: "bad", Name: "Bad", BaseURL: "ftp://example.com/v1"}))
+	require.NoError(t, r.SetSelection(ContractInference, Selection{EndpointID: "bad", Model: "m"}))
+
+	_, _, ok := r.ResolveInference()
+	assert.False(t, ok)
+}

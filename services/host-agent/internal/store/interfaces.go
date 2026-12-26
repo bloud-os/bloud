@@ -21,6 +21,7 @@ type AppStoreInterface interface {
 	GetSSOStrategy(catalogID string) (string, error)
 	SetSSOStrategy(catalogID, strategy string) error
 	SetClearData(catalogID string, clearData bool) error
+	SetDerived(catalogID string, derived bool) error
 	Uninstall(catalogID string) error
 	IsInstalled(catalogID string) (bool, error)
 	SetOnChange(fn func(Change))

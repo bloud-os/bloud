@@ -48,21 +48,23 @@ export default async function ({ api, check, open, settings, note }) {
     'the row says discovery failed instead of showing an empty list as a success',
   );
 
-  const chat = settings.capability('inference');
-  await chat.chooseEndpoint(added.id);
+  // Transcription keeps this check off the derived install that an inference
+  // selection starts, which pulls a large image.
+  const transcription = settings.capability('transcription');
+  await transcription.chooseEndpoint(added.id);
   check.eq(
-    await chat.selectedEndpoint(),
+    await transcription.selectedEndpoint(),
     added.id,
-    'the chat row holds the endpoint the operator chose',
+    'the transcription row holds the endpoint the operator chose',
   );
 
-  const stored = (await api.getAISettings()).capabilities.inference;
+  const stored = (await api.getAISettings()).capabilities.transcription;
   check.eq(stored?.endpointId, added.id, 'the choice reached the store, not just the page');
 
   await settings.page.reload();
   await settings.open('ai');
   check.eq(
-    await settings.capability('inference').selectedEndpoint(),
+    await settings.capability('transcription').selectedEndpoint(),
     added.id,
     'the choice survives a reload, so it was written and not just painted',
   );
@@ -73,13 +75,13 @@ export default async function ({ api, check, open, settings, note }) {
   const after = await api.getAISettings();
   check.eq(after.endpoints.length, 0, 'removing the endpoint empties the pool');
   check.ok(
-    !after.capabilities.inference?.endpointId,
-    'removing the endpoint clears the chat row that pointed at it',
+    !after.capabilities.transcription?.endpointId,
+    'removing the endpoint clears the transcription row that pointed at it',
   );
   check.eq(
-    await settings.capability('inference').selectedEndpoint(),
+    await settings.capability('transcription').selectedEndpoint(),
     '',
-    'the chat row reads "Not used" once nothing fills it',
+    'the transcription row reads "Not used" once nothing fills it',
   );
 
   const health = await api.getHealth();

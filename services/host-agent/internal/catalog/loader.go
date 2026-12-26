@@ -59,6 +59,9 @@ func (l *Loader) LoadAll() (map[string]*App, error) {
 	if err := validateSharedNamespaces(apps); err != nil {
 		return nil, err
 	}
+	if err := validateAgentToolsFor(apps); err != nil {
+		return nil, err
+	}
 
 	resolveIntegrationRelations(apps)
 
@@ -94,6 +97,9 @@ func (l *Loader) loadAppFromFile(filePath string) (*App, error) {
 	var app App
 	if err := yaml.Unmarshal(data, &app); err != nil {
 		return nil, fmt.Errorf("failed to parse YAML: %w", err)
+	}
+	if err := validateAgentToolsForPresence(data); err != nil {
+		return nil, fmt.Errorf("validation failed: %w", err)
 	}
 
 	if err := l.validateApp(&app); err != nil {

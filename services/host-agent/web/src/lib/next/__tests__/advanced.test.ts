@@ -194,3 +194,21 @@ describe('lastCheckText', () => {
 		);
 	});
 });
+
+describe('buildAdvancedView derived apps', () => {
+	it('keeps derived apps in the installed list with their reason', () => {
+		const view = buildAdvancedView(
+			graph([
+				node('immich', { displayName: 'Immich' }),
+				node('hermes', {
+					displayName: 'Hermes',
+					derived: true,
+					derivedReason: 'while an inference endpoint is configured'
+				})
+			])
+		);
+		const hermes = view.apps.find((app) => app.id === 'hermes');
+		expect(hermes?.derived).toBe(true);
+		expect(hermes?.derivedReason).toBe('while an inference endpoint is configured');
+	});
+});

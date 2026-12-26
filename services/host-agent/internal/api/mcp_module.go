@@ -335,7 +335,11 @@ func (m *mcpModule) wiringProvider(p catalog.BoundProvider, contract string, ins
 	if p.Source != "" {
 		ok := false
 		if m.ai != nil {
-			_, _, ok = m.ai.Resolve(contract)
+			if contract == endpoints.ContractInference {
+				_, _, ok = m.ai.ResolveInference()
+			} else {
+				_, _, ok = m.ai.Resolve(contract)
+			}
 		}
 		return wiringProvider{Source: p.Source, Installed: ok}
 	}

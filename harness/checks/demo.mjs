@@ -6,9 +6,10 @@
 //   node harness/bin/browser.mjs run demo --out docs/assets
 //
 // The demo starts with no user apps, installs Home Assistant and signs in
-// through Bloud, installs AFFiNE, the two MCP servers, and Hermes, then holds
-// on the Hermes MCP page and the developer graph. The script removes the five
-// apps with their data at the end.
+// through Bloud, installs AFFiNE, then sets an inference endpoint so Bloud
+// derives Hermes and the two MCP servers. It holds on the Hermes MCP page and
+// the developer graph, then clears inference and removes the manual apps with
+// their data.
 
 import { existsSync } from 'node:fs';
 import { createRecorder } from '../demo/recorder.mjs';
@@ -28,14 +29,16 @@ const AFFINE_MCP_NAME = 'AFFiNE MCP';
 const AGENT_APP = 'hermes';
 const AGENT_NAME = 'Hermes';
 
-/** The uninstall order: consumers first, then the apps they depend on. */
-const DEMO_APPS = [AGENT_APP, AFFINE_MCP_APP, HA_MCP_APP, AFFINE_APP, HA_APP];
+/** Derived apps Bloud installs and removes from the inference setting. */
+const DERIVED_APPS = [AGENT_APP, AFFINE_MCP_APP, HA_MCP_APP];
+
+/** The manual apps the demo removes with their data at the end. */
+const DEMO_APPS = [AFFINE_APP, HA_APP];
 
 /** Output length of a compressed install wait, in milliseconds. */
 const HA_WAIT_MS = 2_200;
 const AFFINE_WAIT_MS = 1_800;
-const MCP_WAIT_MS = 1_200;
-const AGENT_WAIT_MS = 2_200;
+const DERIVED_WAIT_MS = 2_600;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -65,6 +68,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
 
   const recorder = createRecorder(page);
   let recordedError = null;
+  let demoEndpointId = '';
   let ssoSubmittedAt = null;
 
   async function openCatalog(caption) {
@@ -112,18 +116,6 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     await sleep(600);
     await recorder.click(bloud.installCloseButton);
     await bloud.installTimeline.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
-  }
-
-  /** Install a headless app whose card stays on the open catalog list. */
-  async function installHeadless(app, name, targetMs) {
-    await recorder.click(bloud.installButton);
-    await bloud.catalogGrid.waitFor({ state: 'visible', timeout: 10_000 });
-    await recorder.sync(page);
-    const start = Date.now();
-    await api.waitForApp(app, 'running', 10 * 60_000);
-    await bloud.waitForCatalogInstalled(name);
-    recorder.addFastSegment(start, Date.now(), targetMs);
-    await sleep(350);
   }
 
   /** Walk the Home Assistant SSO gate to its dashboard. */
@@ -235,31 +227,26 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     await hoverBrief(350);
     await installWithTimeline(AFFINE_NAME, AFFINE_APP, 'Each install arrives already wired.', AFFINE_WAIT_MS);
 
-    // Scene 6: give each app an MCP server for agents.
+    // Scene 6: set an inference endpoint so Bloud derives Hermes and its tools.
     await recorder.sync(page);
-    await openCatalog('MCP servers give an app tools an agent can call.');
-    await searchCatalog('MCP', AFFINE_MCP_NAME);
-    await recorder.caption('The AFFiNE MCP server finds AFFiNE on its own.', 300, page);
-    await hoverBrief(350);
-    await recorder.caption('Install a server beside the app it serves.', 150, page);
-    await installHeadless(AFFINE_MCP_APP, AFFINE_MCP_NAME, MCP_WAIT_MS);
-    await searchCatalog('MCP', HA_MCP_NAME);
-    await recorder.caption('Every app can have its own tool server.', 300, page);
-    await hoverBrief(350);
-    await recorder.caption('Home Assistant MCP gets the app token from Bloud.', 150, page);
-    await installHeadless(HA_MCP_APP, HA_MCP_NAME, MCP_WAIT_MS);
-    await recorder.click(bloud.catalogCloseButton);
-    await bloud.catalogTitle.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
-
-    // Scene 7: install Hermes.
+    await recorder.caption('Connect a model once.', 350, page);
+    const demoEndpoint = await api.addAIEndpoint({
+      name: 'Demo model',
+      baseUrl: 'http://127.0.0.1:1/v1',
+    });
+    demoEndpointId = demoEndpoint.id;
+    const derivedStart = Date.now();
+    await api.setAICapability('inference', {
+      endpointId: demoEndpoint.id,
+      model: 'demo-model',
+    });
+    await Promise.all(DERIVED_APPS.map((app) => api.waitForApp(app, 'running', 20 * 60_000)));
+    recorder.addFastSegment(derivedStart, Date.now(), DERIVED_WAIT_MS);
+    await harness.assertRunningTile(page, AGENT_NAME);
     await recorder.sync(page);
-    await openCatalog('Now add an agent to use them.');
-    await searchCatalog(AGENT_NAME, AGENT_NAME);
-    await recorder.caption('Hermes finds both MCP servers.', 300, page);
-    await hoverBrief(400);
-    await installWithTimeline(AGENT_NAME, AGENT_APP, 'It connects to both on its own.', AGENT_WAIT_MS);
+    await recorder.caption('Hermes and both MCP servers arrive on their own.', 1_500, page);
 
-    // Scene 8: the Hermes MCP page, already signed in through Bloud.
+    // Scene 7: the Hermes MCP page, already signed in through Bloud.
     await recorder.sync(page);
     await recorder.caption('Hermes opens with your Bloud sign-in.', 200, page);
     const hermesPromise = page.waitForEvent('popup', { timeout: 30_000 });
@@ -282,7 +269,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     await recorder.sync(hermes);
     await recorder.caption('Both MCP servers are ready as agent tools.', 1_600, hermes);
 
-    // Scene 9: the developer graph with every app and connection.
+    // Scene 8: the developer graph with every app and connection.
     recorder.usePage(page);
     await recorder.sync(page);
     await recorder.caption('Every app, container, and connection, in one graph.', 200, page);
@@ -305,7 +292,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     note(err?.stack ?? String(err));
   } finally {
     await recorder.stop().catch(() => {});
-    await uninstall(api, note, check);
+    await cleanup(api, note, check, demoEndpointId);
   }
 
   if (recordedError) {
@@ -332,8 +319,28 @@ export default async function ({ check, page, api, note, harness, bloud }) {
   recorder.dispose();
 }
 
-/** Remove the demo apps with their data and wait until the instance drops them. */
-async function uninstall(api, note, check) {
+/**
+ * Clear inference so Bloud removes the derived apps, then remove the manual apps
+ * with their data and wait until the instance drops them.
+ */
+async function cleanup(api, note, check, endpointId) {
+  await api
+    .setAICapability('inference', { endpointId: '', model: '' })
+    .catch((err) => note(`clear inference: ${err.message}`));
+  for (const app of DERIVED_APPS) {
+    try {
+      await waitUntil(
+        `${app} to be removed`,
+        async () => (await api.getAppStatus(app)) === null,
+        5 * 60_000,
+      );
+    } catch (err) {
+      check.fail(`clearing inference removes ${app}`, err.message);
+    }
+  }
+  if (endpointId) {
+    await api.deleteAIEndpoint(endpointId).catch((err) => note(`delete endpoint: ${err.message}`));
+  }
   for (const app of DEMO_APPS) {
     const status = await api.getAppStatus(app).catch(() => null);
     if (status === null) continue;
@@ -351,5 +358,5 @@ async function uninstall(api, note, check) {
       return;
     }
   }
-  check.ok(true, 'the demo apps are removed after recording');
+  check.ok(true, 'the demo clears inference and removes its apps after recording');
 }

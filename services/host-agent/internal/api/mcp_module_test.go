@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
+	"github.com/bloud-os/bloud/services/host-agent/internal/endpoints"
 	"github.com/bloud-os/bloud/services/host-agent/internal/store"
 	"github.com/go-chi/chi/v5"
 	mcp "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -183,4 +184,62 @@ func TestMCPBloudWiringAnswersOverTheWire(t *testing.T) {
 	assert.False(t, inferenceContract.Satisfied, "the setting provider is unconfigured, so inference is not satisfied")
 	require.Len(t, inferenceContract.Providers, 1)
 	assert.Equal(t, catalog.SettingProviderSource, inferenceContract.Providers[0].Source)
+}
+
+// The wiring tool uses the same configured-inference answer as the binding and
+// the derived pass: a selection with no model source is unconfigured.
+func TestMCPBloudWiringReportsConfiguredInference(t *testing.T) {
+	hermes := &catalog.App{
+		CatalogID:   "hermes",
+		DisplayName: "Hermes",
+		Integrations: map[string]catalog.Integration{
+			"inference": {Compatible: []catalog.CompatibleApp{{Source: catalog.SettingProviderSource}}},
+		},
+	}
+	_, ai := aiPoolWith(t, endpoints.Endpoint{ID: "u1", Name: "Main", BaseURL: "https://api.example.com/v1"})
+	require.NoError(t, ai.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: "u1"}))
+
+	secrets := newFakeSecrets()
+	require.NoError(t, secrets.SetAppSecret("bloud-mcp", "httpToken", testBearer))
+	cat := NewFakeCatalogCache()
+	cat.AddApp(hermes)
+	appStore := NewFakeAppStore()
+	appStore.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running"})
+
+	mod := &mcpModule{catalog: cat, apps: appStore, ai: ai, secrets: secrets}
+	r := chi.NewRouter()
+	NewMCPRouter(mod, r)
+	ts := httptest.NewServer(r)
+	t.Cleanup(ts.Close)
+
+	client := mcp.NewClient(&mcp.Implementation{Name: "test"}, nil)
+	session, err := client.Connect(context.Background(), &mcp.StreamableClientTransport{
+		Endpoint:   ts.URL + "/mcp",
+		HTTPClient: bearerClient(testBearer),
+	}, nil)
+	require.NoError(t, err)
+	defer func() { _ = session.Close() }()
+
+	call := func() bool {
+		result, err := session.CallTool(context.Background(), &mcp.CallToolParams{Name: "bloud_wiring"})
+		require.NoError(t, err)
+		require.False(t, result.IsError)
+		var doc wiringDoc
+		raw, err := json.Marshal(result.StructuredContent)
+		require.NoError(t, err)
+		require.NoError(t, json.Unmarshal(raw, &doc))
+		require.Len(t, doc.Apps, 1)
+		for _, c := range doc.Apps[0].Contracts {
+			if c.Contract == "inference" {
+				return c.Satisfied
+			}
+		}
+		t.Fatal("inference contract missing from wiring")
+		return false
+	}
+
+	assert.False(t, call(), "a selection with no model source is not configured")
+	require.NoError(t, ai.SetSelection(endpoints.ContractInference,
+		endpoints.Selection{EndpointID: "u1", Model: "model"}))
+	assert.True(t, call())
 }

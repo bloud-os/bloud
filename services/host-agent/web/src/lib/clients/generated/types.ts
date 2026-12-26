@@ -19,6 +19,8 @@ export interface ActivityInfo {
 }
 
 export interface App {
+	agentRuntime?: boolean;
+	agentToolsFor?: string[];
 	catalogId: string;
 	category: string;
 	config?: Record<string, ConfigField>;
@@ -505,6 +507,7 @@ export interface appWithPosition {
 	catalog_id: string;
 	clear_data?: boolean;
 	config?: Record<string, unknown>;
+	derived?: boolean;
 	display_name: string;
 	h: number;
 	has_client_access?: boolean;
@@ -639,6 +642,8 @@ export interface graphEdge {
 }
 
 export interface graphNode {
+	derived?: boolean;
+	derivedReason?: string;
 	displayName: string;
 	health?: string;
 	id: string;
@@ -664,6 +669,7 @@ export interface installedAppResponse {
 	catalog_missing?: boolean;
 	clear_data?: boolean;
 	config?: Record<string, unknown>;
+	derived?: boolean;
 	display_name: string;
 	has_client_access?: boolean;
 	headless?: boolean;

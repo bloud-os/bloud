@@ -74,6 +74,7 @@ func newMCPWriteServer(t *testing.T) *mcpWriteServer {
 	cat := NewFakeCatalogCache()
 	cat.AddApp(&catalog.App{CatalogID: "immich", DisplayName: "Immich", Port: 2283})
 	cat.AddApp(&catalog.App{CatalogID: "jellyfin", DisplayName: "Jellyfin", Port: 8096})
+	cat.AddApp(&catalog.App{CatalogID: "hermes", DisplayName: "Hermes", AgentRuntime: true})
 
 	appStore := NewFakeAppStore()
 	appStore.AddApp(&store.InstalledApp{CatalogID: "immich", DisplayName: "Immich", Status: "running", Port: 2283})
@@ -320,4 +321,27 @@ func TestMCPControlPlane_WriteEventDetailCarriesNoArgumentValues(t *testing.T) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("no activity event published for the refused call")
 	}
+}
+
+// A derived app refuses install and uninstall through the MCP tools with the
+// same message the HTTP API returns, and submits no intent.
+func TestMCPControlPlane_DerivedAppRefused(t *testing.T) {
+	srv := newMCPWriteServer(t)
+	enableMCPWrites(t, srv)
+	session := mcpWriteSession(t, srv.ts)
+
+	for _, c := range []struct {
+		tool string
+		args map[string]any
+	}{
+		{"bloud_install_app", map[string]any{"app": "hermes"}},
+		{"bloud_uninstall_app", map[string]any{"app": "hermes", "confirm": "hermes"}},
+	} {
+		result := callTool(t, session, c.tool, c.args)
+		assert.True(t, result.IsError, c.tool)
+		text := toolErrorText(t, result)
+		assert.Contains(t, text, "inference", c.tool)
+		assert.Contains(t, text, "hermes", c.tool)
+	}
+	assert.Empty(t, srv.orch.intents, "a refused derived app submits no intent")
 }

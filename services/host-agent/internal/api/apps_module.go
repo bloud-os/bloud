@@ -134,9 +134,16 @@ func (m *appsModule) RefreshCatalog() error {
 // declared size estimate with the summed local image sizes when the images
 // are already present (so the catalog can set pull expectations either way).
 func (m *appsModule) GetCatalog(ctx context.Context) ([]*catalog.App, error) {
-	apps, err := m.catalog.GetUserApps()
+	all, err := m.catalog.GetUserApps()
 	if err != nil {
 		return nil, err
+	}
+	apps := make([]*catalog.App, 0, len(all))
+	for _, app := range all {
+		if app.IsDerived() {
+			continue
+		}
+		apps = append(apps, app)
 	}
 	if m.imageSizeResolver == nil {
 		return apps, nil
@@ -200,6 +207,9 @@ func (m *appsModule) Install(name string) (*IntentRef, *installedAppResponse, er
 	def, err := m.catalog.Get(name)
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %s", errAppNotFound, name)
+	}
+	if err := m.derivedRefusal(name); err != nil {
+		return nil, nil, err
 	}
 	if m.orch == nil {
 		return nil, nil, fmt.Errorf("orchestrator not available")
@@ -268,6 +278,9 @@ func (m *appsModule) Install(name string) (*IntentRef, *installedAppResponse, er
 // apps_disk.go.
 
 func (m *appsModule) Uninstall(name string, clearData bool) (*IntentRef, error) {
+	if err := m.derivedRefusal(name); err != nil {
+		return nil, err
+	}
 	if m.orch == nil {
 		return nil, fmt.Errorf("orchestrator not available")
 	}
@@ -476,6 +489,15 @@ func (m *appsModule) InstallHandler() http.HandlerFunc {
 				})
 				return
 			}
+			var derived *derivedAppError
+			if errors.As(err, &derived) {
+				respondJSON(w, http.StatusConflict, InstallBlockedResponse{
+					Blockers: []string{derived.Error()},
+					Code:     "derived_app",
+					Error:    derived.Error(),
+				})
+				return
+			}
 			var space *insufficientSpaceError
 			if errors.As(err, &space) {
 				respondJSON(w, http.StatusBadRequest, InsufficientSpaceResponse{
@@ -508,6 +530,11 @@ func (m *appsModule) UninstallHandler() http.HandlerFunc {
 		}
 		ref, err := m.Uninstall(name, req.ClearData)
 		if err != nil {
+			var derived *derivedAppError
+			if errors.As(err, &derived) {
+				respondErrorCode(w, http.StatusConflict, "derived_app", derived.Error())
+				return
+			}
 			respondError(w, http.StatusServiceUnavailable, err.Error())
 			return
 		}

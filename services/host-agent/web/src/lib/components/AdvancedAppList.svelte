@@ -13,6 +13,9 @@
 
 	let { apps }: Props = $props();
 
+	let manualApps = $derived(apps.filter((app) => !app.derived));
+	let automaticApps = $derived(apps.filter((app) => app.derived));
+
 	function appUrl(id: string): string {
 		return browser ? getAppUrl(id) : '';
 	}
@@ -26,38 +29,56 @@
 	{#if apps.length === 0}
 		<EmptyState title="No apps installed" description="Add an app from the catalog to see it here." />
 	{:else}
-		<div class="app-list">
-			{#each apps as app (app.id)}
-				{@const url = appUrl(app.id)}
-				<div class="app-row">
-					<span class="aicon">
-						<AppIcon appName={app.id} displayName={app.displayName} size="sm" />
-					</span>
-					<span class="app-text">
-						<b>{app.displayName}</b>
-						<span class="app-url">{url}</span>
-					</span>
-					<span class="pill {app.status.tone}">
-						<StatusDot tone={app.status.tone} size={7} />
-						{app.status.label}
-					</span>
-					<!-- The href is an absolute app origin, not a SvelteKit route. -->
-					<!-- eslint-disable svelte/no-navigation-without-resolve -->
-					<a
-						class="open-link"
-						href={url}
-						target="_blank"
-						rel="noopener noreferrer"
-						aria-label="Open {app.displayName}"
-					>
-						Open
-					</a>
-					<!-- eslint-enable svelte/no-navigation-without-resolve -->
-				</div>
-			{/each}
-		</div>
+		{#if manualApps.length > 0}
+			<div class="app-list">
+				{#each manualApps as app (app.id)}
+					{@render appRow(app)}
+				{/each}
+			</div>
+		{/if}
+		{#if automaticApps.length > 0}
+			<div class="ac-head compact automatic-head">
+				<h2>Automatic</h2>
+				<span class="sub">{automaticApps.length} {automaticApps.length === 1 ? 'app' : 'apps'}</span>
+			</div>
+			<p class="automatic-note">Bloud adds and removes these apps from your settings.</p>
+			<div class="app-list">
+				{#each automaticApps as app (app.id)}
+					{@render appRow(app)}
+				{/each}
+			</div>
+		{/if}
 	{/if}
 </section>
+
+{#snippet appRow(app: AppEntry)}
+	{@const url = appUrl(app.id)}
+	<div class="app-row">
+		<span class="aicon">
+			<AppIcon appName={app.id} displayName={app.displayName} size="sm" />
+		</span>
+		<span class="app-text">
+			<b>{app.displayName}</b>
+			<span class="app-url">{app.derivedReason || url}</span>
+		</span>
+		<span class="pill {app.status.tone}">
+			<StatusDot tone={app.status.tone} size={7} />
+			{app.status.label}
+		</span>
+		<!-- The href is an absolute app origin, not a SvelteKit route. -->
+		<!-- eslint-disable svelte/no-navigation-without-resolve -->
+		<a
+			class="open-link"
+			href={url}
+			target="_blank"
+			rel="noopener noreferrer"
+			aria-label="Open {app.displayName}"
+		>
+			Open
+		</a>
+		<!-- eslint-enable svelte/no-navigation-without-resolve -->
+	</div>
+{/snippet}
 
 <style>
 	.soft-card {
@@ -90,6 +111,16 @@
 
 	.ac-head.compact {
 		margin-bottom: 2px;
+	}
+
+	.automatic-head {
+		margin-top: 18px;
+	}
+
+	.automatic-note {
+		margin: 4px 0 0;
+		font-size: 12px;
+		color: var(--color-text-muted);
 	}
 
 	.ac-head .sub {

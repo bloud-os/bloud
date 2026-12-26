@@ -559,28 +559,36 @@ external provider is unreachable.
 
 ### Install
 
-1. Operator installs Hermes. The `mcp` integration is optional and multi, so
-   `PlanInstall` auto-configures every compatible provider it can.
-2. Installing `affine-mcp` requires AFFiNE: the `appApi` integration is required
+1. Operator configures an inference endpoint under Settings -> AI. The
+   derived-install pass installs Hermes while inference resolves.
+2. Operator installs AFFiNE. While inference resolves, the same pass installs
+   every wrapper whose `agentToolsFor` names an installed target, so
+   `affine-mcp` follows AFFiNE.
+3. Installing `affine-mcp` requires AFFiNE: the `appApi` integration is required
    and single-provider, so `computeAppDeps`
    (`internal/engine/orchestrator/pipeline.go`) turns it into a graph edge and
    AFFiNE converges first.
-3. AFFiNE's `PreStart` writes `config.json` (public URL, OIDC, the BYOK policy).
-4. AFFiNE's `PostStart` signs in as the bootstrap owner, settles the shared
+4. AFFiNE's `PreStart` writes `config.json` (public URL, OIDC, the BYOK policy).
+5. AFFiNE's `PostStart` signs in as the bootstrap owner, settles the shared
    workspace, and publishes `appApi.username`, `appApi.password`, and
    `appApi.workspaceId`.
-5. `affine-mcp`'s `PreStart` reads the resolved `appApi` binding, generates and
+6. `affine-mcp`'s `PreStart` reads the resolved `appApi` binding, generates and
    publishes its own `httpToken`, and writes the wrapper's config file
    (`AFFINE_BASE_URL`, `AFFINE_EMAIL`, `AFFINE_PASSWORD`, `AFFINE_WORKSPACE_ID`,
    `AFFINE_MCP_HTTP_TOKEN`).
-6. The wrapper starts, `PostStart` probes `/readyz`, and the node reaches
+7. The wrapper starts, `PostStart` probes `/readyz`, and the node reaches
    `RUNNING`.
-7. Hermes' `PreStart` reads `Integrations.MCPServers`, filters, and renders
+8. Hermes' `PreStart` reads `Integrations.MCPServers`, filters, and renders
    `mcp_servers.affine-mcp` into its own `config.yaml`.
-8. Hermes starts with the namespace registered.
+9. Hermes starts with the namespace registered.
 
-Steps 4 and 5 before step 7 are the graph edges. Without them Hermes would
+Steps 5 and 6 before step 8 are the graph edges. Without them Hermes would
 render nothing and pick the namespace up on a later pass.
+
+Hermes and the wrappers are derived apps. They are absent from the catalog,
+and the API refuses a direct install or uninstall. Set inference under
+Settings -> AI to install them, and clear inference to remove them with their
+data kept. Setting inference again restores them with their data.
 
 ### Reconcile
 
@@ -631,13 +639,16 @@ operator who wants to cut an agent off revokes it there.
 
 ### Uninstall the provider
 
-The binding arrives with `Installed: false`. The consumer's filter removes
-`mcp_servers.affine-mcp` and leaves any operator-added server untouched. If the
-section is empty it is deleted rather than left as an empty map.
+Clearing inference, or uninstalling the wrapper's target app, removes a derived
+provider on the next pass. The binding arrives with `Installed: false`. The
+consumer's filter removes `mcp_servers.affine-mcp` and leaves any operator-added
+server untouched. If the section is empty it is deleted rather than left as an
+empty map.
 
 ### Uninstall the consumer
 
-Nothing special: Hermes' config file goes with it.
+Clearing inference removes Hermes with its data kept. Hermes' config file stays
+in the kept data, so setting inference again restores the app with its wiring.
 
 ---
 

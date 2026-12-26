@@ -139,10 +139,12 @@
 			Copy link address
 		</button>
 		<hr class="context-divider" role="separator" />
-		<button class="context-item danger" role="menuitem" onclick={handleUninstall}>
-			<Icon name="trash" size={16} />
-			Uninstall
-		</button>
+		{#if !app.derived}
+			<button class="context-item danger" role="menuitem" onclick={handleUninstall}>
+				<Icon name="trash" size={16} />
+				Uninstall
+			</button>
+		{/if}
 	</div>
 {/if}
 

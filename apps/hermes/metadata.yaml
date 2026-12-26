@@ -6,6 +6,9 @@ category: productivity
 port: 9119
 estimatedSizeMB: 5000
 
+# Derived install: Bloud installs Hermes while an inference endpoint is configured.
+agentRuntime: true
+
 integrations:
   proxy:
     required: true

@@ -128,7 +128,7 @@ func (o *Orchestrator) settingInferenceSource(requires []string) (bindings.Infer
 	if o.ai == nil {
 		return bindings.InferenceBinding{}, false
 	}
-	endpoint, sel, ok := o.ai.Resolve(endpoints.ContractInference)
+	endpoint, sel, ok := o.ai.ResolveInference()
 	if !ok {
 		return bindings.InferenceBinding{}, false
 	}
@@ -154,6 +154,17 @@ func (o *Orchestrator) settingInferenceSource(requires []string) (bindings.Infer
 		binding.APIKey = bindings.Secret(o.ai.APIKey(endpoint.ID))
 	}
 	return binding, true
+}
+
+// inferenceConfigured is the inference condition the derived-install pass and
+// the settings inference binding both answer. Both call endpoints.Reader's
+// ResolveInference, so the trigger and the binding cannot disagree.
+func (o *Orchestrator) inferenceConfigured() bool {
+	if o.ai == nil {
+		return false
+	}
+	_, _, ok := o.ai.ResolveInference()
+	return ok
 }
 
 // providersOfContract returns every catalog app that declares `provides:` for the

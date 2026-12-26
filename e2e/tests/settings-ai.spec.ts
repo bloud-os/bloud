@@ -75,32 +75,36 @@ test.describe('framework: ai endpoint pool (Settings -> AI)', () => {
       await settings.open('ai');
       await expect(settings.endpoint(added.id).root).toBeVisible({ timeout: 15_000 });
 
-      const chat = settings.capability('inference');
-      await chat.chooseEndpoint(added.id);
-      await expect(chat.endpoint).toHaveValue(added.id);
+      // Transcription keeps this spec off the derived Hermes install that an
+      // inference selection starts, because that install pulls a large image.
+      const transcription = settings.capability('transcription');
+      await transcription.chooseEndpoint(added.id);
+      await expect(transcription.endpoint).toHaveValue(added.id);
 
       // The endpoint reported no models, so the row offers a typed field. A
       // server that does not implement /models is still usable this way.
-      await chat.model.fill('e2e-model');
-      await chat.model.blur();
+      await transcription.model.fill('e2e-model');
+      await transcription.model.blur();
       await expect
-        .poll(async () => (await apiLib.getAISettings()).capabilities.inference?.model, {
+        .poll(async () => (await apiLib.getAISettings()).capabilities.transcription?.model, {
           timeout: 60_000,
         })
         .toBe('e2e-model');
 
       await settings.page.reload();
       await settings.open('ai');
-      expect(await settings.capability('inference').selectedEndpoint()).toBe(added.id);
-      expect(await settings.capability('inference').selectedModel()).toBe('e2e-model');
+      expect(await settings.capability('transcription').selectedEndpoint()).toBe(added.id);
+      expect(await settings.capability('transcription').selectedModel()).toBe('e2e-model');
 
       await settings.endpoint(added.id).remove.click();
       await expect
-        .poll(async () => (await apiLib.getAISettings()).capabilities.inference?.endpointId ?? '', {
-          timeout: 60_000,
-        })
+        .poll(
+          async () =>
+            (await apiLib.getAISettings()).capabilities.transcription?.endpointId ?? '',
+          { timeout: 60_000 },
+        )
         .toBe('');
-      await expect(settings.capability('inference').endpoint).toHaveValue('');
+      await expect(settings.capability('transcription').endpoint).toHaveValue('');
     } finally {
       await restore(apiLib, before);
     }

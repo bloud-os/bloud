@@ -92,6 +92,11 @@ func (m *MockAppStore) SetSSOStrategy(catalogID, strategy string) error {
 	return args.Error(0)
 }
 
+func (m *MockAppStore) SetDerived(name string, derived bool) error {
+	args := m.Called(name, derived)
+	return args.Error(0)
+}
+
 func (m *MockAppStore) SetClearData(name string, clearData bool) error {
 	args := m.Called(name, clearData)
 	return args.Error(0)

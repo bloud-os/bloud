@@ -51,6 +51,8 @@ export interface App {
 	headless?: boolean;
 	/** Catalog-derived: the app publishes a credential for a human-held client. */
 	has_client_access?: boolean;
+	/** Bloud installs this app automatically from the inference setting. */
+	derived?: boolean;
 	integration_config?: Record<string, string>;
 	installed_at: string;
 	updated_at: string;
@@ -86,6 +88,9 @@ export interface CatalogApp {
 	containers?: ContainerDecl[];
 	// An app with no browser UI has no tile, but it is still installable and wired.
 	headless?: boolean;
+	// Derived installs are hidden from the catalog and installed by the engine.
+	agentRuntime?: boolean;
+	agentToolsFor?: string[];
 	// The contracts this app satisfies, so a surface can name what it offers.
 	provides?: Record<string, ContractOffer>;
 	/**

@@ -76,6 +76,10 @@ export interface InstalledApp {
   operation?: AppOperation | null;
   port?: number;
   is_system: boolean;
+  /** Set when Bloud installs this app automatically from a setting. */
+  derived?: boolean;
+  /** The app has no browser UI, so the home screen draws no tile for it. */
+  headless?: boolean;
 }
 
 /** An OIDC/SSO strategy shape as the catalog reports it. */
@@ -346,6 +350,24 @@ export async function getAppStatus(name: string): Promise<string | null> {
 }
 
 /**
+ * The fields of the catalog metadata that say Bloud derives the app from a
+ * setting rather than an operator install.
+ */
+interface DerivationMetadata {
+  agentRuntime?: boolean;
+  agentToolsFor?: string[];
+}
+
+/**
+ * Whether Bloud installs this app automatically from the inference setting.
+ * The install API refuses these apps with 409 derived_app.
+ */
+export async function isDerivedApp(name: string): Promise<boolean> {
+  const meta = await fetchJSON<DerivationMetadata>('/api/apps/' + name + '/metadata');
+  return meta.agentRuntime === true || (meta.agentToolsFor?.length ?? 0) > 0;
+}
+
+/**
  * The SSO strategy the catalog declares for an app: `native-oidc`, `ldap`,
  * `forward-auth`, or `none`. Read from the catalog rather than from a spec, so
  * a rung that only makes sense for one strategy can check that the app still
@@ -405,6 +427,11 @@ export async function waitForApp(
 export async function ensureInstalled(name: string): Promise<void> {
   const status = await getAppStatus(name);
   if (status === 'running') return;
+  if (await isDerivedApp(name)) {
+    // The derived pass installs this app; the install API refuses a direct call.
+    await waitForApp(name, 'running');
+    return;
+  }
   // Missing, errored, or mid-transition: submit an install intent (the
   // orchestrator's reset of ERROR nodes makes install idempotent: it is
   // the "Retry install" recovery path) and wait for convergence.

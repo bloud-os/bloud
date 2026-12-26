@@ -28,12 +28,19 @@ func (b intentBase) IntentID() string { return b.ID }
 type InstallAppIntent struct {
 	intentBase
 	AppName string
+	// Derived marks an install the orchestrator computed from the inference
+	// setting or a target app, not an operator request.
+	Derived bool
 }
 
 func (InstallAppIntent) intentMarker() {}
 
 func NewInstallAppIntent(appName string) InstallAppIntent {
 	return InstallAppIntent{intentBase: newIntentBase(), AppName: appName}
+}
+
+func NewDerivedInstallAppIntent(appName string) InstallAppIntent {
+	return InstallAppIntent{intentBase: newIntentBase(), AppName: appName, Derived: true}
 }
 
 // UninstallAppIntent requests removal of an app.

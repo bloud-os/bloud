@@ -15,10 +15,13 @@
 		integrationGroups,
 		isMcpHelper,
 		setupItems,
+		sheetApp,
 		sheetLifecycle,
 		type IntegrationChip,
 		type SetupIcon
 	} from './appSheetView';
+	import { fetchAppMetadata } from '$lib/clients/catalog';
+	import type { CatalogAppWithRelations } from '$lib/types';
 	import {
 		allApps,
 		appStatuses,
@@ -40,11 +43,29 @@
 	const appActions = useAppActions();
 
 	const appId = $derived(appSheet.current);
-	const app = $derived(appId ? catalogData.current.byId[appId] : undefined);
+	let fetchedMeta = $state<CatalogAppWithRelations | null>(null);
+	let metaLoading = $state(false);
+	const app = $derived(sheetApp(appId, catalogData.current.byId, fetchedMeta));
 	const installed = $derived(
 		appId ? installedApps.current.find((entry) => entry.catalog_id === appId) : undefined
 	);
+
+	$effect(() => {
+		const id = appId;
+		const hidden = !!id && !catalogData.current.byId[id] &&
+			installedApps.current.some((entry) => entry.catalog_id === id);
+		fetchedMeta = null;
+		metaLoading = hidden;
+		if (!hidden || !id) return;
+		let cancelled = false;
+		fetchAppMetadata(id)
+			.then((meta) => { if (!cancelled) fetchedMeta = meta; })
+			.catch(() => { if (!cancelled) fetchedMeta = null; })
+			.finally(() => { if (!cancelled) metaLoading = false; });
+		return () => { cancelled = true; };
+	});
 	const lifecycle = $derived(sheetLifecycle(installed?.status));
+	const derivedApp = $derived(!!(app?.agentRuntime || app?.agentToolsFor?.length));
 	const displayName = $derived(
 		app?.displayName || installed?.display_name || (appId ? formatAppName(appId) : '')
 	);
@@ -235,7 +256,11 @@
 						{@render stateIcon('warn')}
 						<div>
 							<b>Stopped</b>
-							<span>Something went wrong on the last restart. Try again to bring it back.</span>
+							<span>
+								{installed?.derived
+									? 'Bloud tries again automatically.'
+									: 'Something went wrong on the last restart. Try again to bring it back.'}
+							</span>
 						</div>
 					</div>
 				{:else if lifecycle === 'attention'}
@@ -245,7 +270,9 @@
 							<b>Needs attention</b>
 							<span>
 								{installed?.last_error ||
-									'Something went wrong on the last restart. Try again to bring it back.'}
+									(installed?.derived
+										? 'Bloud tries again automatically.'
+										: 'Something went wrong on the last restart. Try again to bring it back.')}
 							</span>
 						</div>
 					</div>
@@ -332,10 +359,12 @@
 		<div class="app-sheet-body" bind:this={bodyEl}>
 			<div class="hero">
 				<h2 id="next-app-sheet-title" tabindex="-1" data-autofocus bind:this={headingEl}>
-					{catalog.loading ? 'Loading app' : 'App not available'}
+					{catalog.loading || metaLoading ? 'Loading app' : 'App not available'}
 				</h2>
 				<p class="desc">
-					{catalog.loading ? 'Bloud is loading the catalog.' : 'This app is not in the catalog.'}
+					{catalog.loading || metaLoading
+						? 'Bloud is loading the catalog.'
+						: 'This app is not in the catalog.'}
 				</p>
 			</div>
 		</div>
@@ -345,7 +374,7 @@
 
 	{#snippet footer()}
 		{#if appId && app}
-			{#if confirmingRemove && installed && admin.current}
+			{#if confirmingRemove && installed && admin.current && !installed.derived}
 				<div
 					class="confirm-box"
 					role="group"
@@ -368,7 +397,7 @@
 					</div>
 				</div>
 			{:else if lifecycle === 'available'}
-				{#if admin.current}
+				{#if admin.current && !derivedApp}
 					<Button variant="accent" block disabled={blocked} onclick={handleInstall}>
 						<Icon name="download" size={17} />Install
 					</Button>
@@ -379,7 +408,7 @@
 			{:else if lifecycle === 'installing' || lifecycle === 'uninstalling'}
 				<Button variant="soft" block onclick={() => appSheet.close()}>Close</Button>
 			{:else if lifecycle === 'stopped' || lifecycle === 'attention'}
-				{#if admin.current}
+				{#if admin.current && !installed?.derived}
 					<div class="foot-row">
 						<Button variant="accent" onclick={handleInstall}>Try again</Button>
 						<button class="linkbtn" type="button" onclick={() => void askRemove()}>
@@ -395,7 +424,7 @@
 						<!-- eslint-disable-next-line svelte/no-navigation-without-resolve -->
 						<a class="action-primary" href={appUrl} onclick={() => appSheet.close()}>Open app</a>
 					{/if}
-					{#if admin.current}
+					{#if admin.current && !installed?.derived}
 						<button class="linkbtn" type="button" onclick={() => void askRemove()}>
 							Remove app
 						</button>
