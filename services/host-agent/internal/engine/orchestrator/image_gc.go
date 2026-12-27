@@ -39,13 +39,17 @@ const DefaultImageGCGrace = 72 * time.Hour
 // pass; the next one starts over.
 const imageGCBudget = 30 * time.Second
 
-// imageGCState is the collector's durable memory: when it first saw each
-// candidate image. Podman records an image's build time but not its pull
-// time, so the review's "pulled more than N days ago" is answered with the
-// first moment the collector observed the image as a candidate, which is
-// never earlier than the pull and errs conservative.
+// imageGCState is the collector's durable memory. FirstSeen holds the first
+// moment the collector saw each candidate image. Podman records an image's
+// build time but not its pull time, so the review's "pulled more than N days
+// ago" is answered with the first moment the collector observed the image as
+// a candidate, which is never earlier than the pull and errs conservative.
+// Tracked holds the image references the catalog declared in any pass, so an
+// old pin stays owned by Bloud after a catalog change. An untracked image is
+// the operator's and is never a candidate.
 type imageGCState struct {
 	FirstSeen map[string]time.Time `json:"firstSeen"`
+	Tracked   map[string]bool      `json:"tracked"`
 }
 
 // imageGCCandidate is one local image the collector considers for removal.
@@ -80,7 +84,7 @@ func (o *Orchestrator) runImageGC(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, imageGCBudget)
 	defer cancel()
 
-	wantedTags, wantedDigests, err := o.declaredImageRefs()
+	wantedTags, wantedDigests, catalogRefs, err := o.declaredImageRefs()
 	if err != nil {
 		o.logger.Warn("image gc: failed to read the wanted set, skipping the pass", "error", err)
 		return
@@ -97,13 +101,13 @@ func (o *Orchestrator) runImageGC(ctx context.Context) {
 		return
 	}
 
-	candidates := o.imageGCCandidates(images, wantedTags, wantedDigests, inUseNames, inUseIDs)
-	if len(candidates) == 0 {
-		return
+	state := o.loadImageGCState()
+	for ref := range catalogRefs {
+		state.Tracked[ref] = true
 	}
 
-	state := o.loadImageGCState()
-	o.applyImageGC(ctx, imageStore, candidates, state, grace)
+	candidates := o.imageGCCandidates(images, wantedTags, wantedDigests, state.Tracked, inUseNames, inUseIDs)
+	removedIDs := o.applyImageGC(ctx, imageStore, candidates, state, grace)
 
 	// Entries whose image is no longer a candidate are stale: the image came
 	// back into the wanted set, or it is already gone. Dropping them keeps the
@@ -117,8 +121,26 @@ func (o *Orchestrator) runImageGC(ctx context.Context) {
 			delete(state.FirstSeen, id)
 		}
 	}
-	if len(state.FirstSeen) == 0 {
-		// No live candidates: the file has nothing to remember.
+
+	// Keep the tracked set bounded. A reference stays tracked while the
+	// catalog declares it or a local image still carries its tag.
+	localTags := make(map[string]bool)
+	for _, img := range images {
+		if removedIDs[img.ID] {
+			continue
+		}
+		for _, tag := range img.Tags {
+			localTags[podman.NormalizeReference(tag)] = true
+		}
+	}
+	for ref := range state.Tracked {
+		if !catalogRefs[ref] && !localTags[ref] {
+			delete(state.Tracked, ref)
+		}
+	}
+
+	if len(state.FirstSeen) == 0 && len(state.Tracked) == 0 {
+		// Nothing to remember: drop the file.
 		_ = os.Remove(o.imageGCStatePath())
 		return
 	}
@@ -128,14 +150,16 @@ func (o *Orchestrator) runImageGC(ctx context.Context) {
 // applyImageGC walks the candidates and applies the grace rule to each: the
 // first observation reports the candidate and starts its clock, and only once
 // the clock has run past the grace is the image removed. It mutates the state
-// in place; the caller decides whether the result is durable.
+// in place and returns the IDs it removed; the caller decides whether the
+// result is durable.
 func (o *Orchestrator) applyImageGC(
 	ctx context.Context,
 	imageStore containerruntime.ImageStore,
 	candidates []imageGCCandidate,
 	state *imageGCState,
 	grace time.Duration,
-) {
+) map[string]bool {
+	removed := make(map[string]bool)
 	now := time.Now()
 	for _, cand := range candidates {
 		first, seen := state.FirstSeen[cand.id]
@@ -144,7 +168,7 @@ func (o *Orchestrator) applyImageGC(
 			// its size, and the clock starts now. Nothing is removed on the
 			// first observation, whatever the grace.
 			state.FirstSeen[cand.id] = now
-			o.logger.Warn("image gc: undeclared image is a removal candidate",
+			o.logger.Warn("image gc: unused catalog image is a removal candidate",
 				"image", strings.Join(cand.tags, ","),
 				"size", humanBytes(cand.size),
 				"grace", grace.String())
@@ -160,11 +184,13 @@ func (o *Orchestrator) applyImageGC(
 			continue
 		}
 		delete(state.FirstSeen, cand.id)
-		o.logger.Info("image gc: removed an undeclared image",
+		removed[cand.id] = true
+		o.logger.Info("image gc: removed an unused catalog image",
 			"image", strings.Join(cand.tags, ","),
 			"size", humanBytes(cand.size),
 			"age", cand.age.Round(time.Second).String())
 	}
+	return removed
 }
 
 // removeImageCandidate removes every tag of a candidate image. An image with
@@ -183,18 +209,38 @@ func (o *Orchestrator) removeImageCandidate(ctx context.Context, imageStore cont
 	return lastErr
 }
 
-// declaredImageRefs is the wanted set: every image reference an installed app
-// declares, as tags and as digests. Installed system apps are included, and
-// shared images are kept because every app that declares one puts it in the
-// set. An app mid-uninstall still declares its images: the row leaves the
-// store only when the teardown is complete, and the grace period covers the
-// window between the two.
-func (o *Orchestrator) declaredImageRefs() (tags, digests map[string]bool, err error) {
+// declaredImageRefs returns the wanted set and the catalog reference set.
+// The wanted set holds every image reference an installed app declares, as
+// tags and as digests. The catalog set holds every reference any catalog app
+// declares, installed or not. Installed system apps are included, and shared
+// images are kept because every app that declares one puts it in the set. An
+// app mid-uninstall still declares its images: the row leaves the store only
+// when the teardown is complete, and the grace period covers the window
+// between the two.
+func (o *Orchestrator) declaredImageRefs() (tags, digests, catalogRefs map[string]bool, err error) {
 	tags = make(map[string]bool)
 	digests = make(map[string]bool)
+	catalogRefs = make(map[string]bool)
+
+	catalogApps, err := o.catalog.GetAll()
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	for _, catalogApp := range catalogApps {
+		if catalogApp == nil {
+			continue
+		}
+		for _, def := range catalogApp.ContainerDefs() {
+			if def.Image == "" {
+				continue
+			}
+			catalogRefs[podman.NormalizeReference(def.Image)] = true
+		}
+	}
+
 	apps, err := o.appStore.GetAll()
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	for _, app := range apps {
 		catalogApp, err := o.catalog.Get(app.CatalogID)
@@ -211,7 +257,7 @@ func (o *Orchestrator) declaredImageRefs() (tags, digests map[string]bool, err e
 			}
 		}
 	}
-	return tags, digests, nil
+	return tags, digests, catalogRefs, nil
 }
 
 // liveContainerImages is the set of image references and IDs every live
@@ -234,14 +280,16 @@ func (o *Orchestrator) liveContainerImages(ctx context.Context) (names, ids map[
 	return names, ids, nil
 }
 
-// imageGCCandidates applies the review's image rule: delete an image when no
-// installed app declares the reference, no container uses it, and it is older
-// than a grace period. Never delete when any installed app declares it, and
-// never touch an untagged image: it has no tag to check, and the conservative
-// move is to leave it.
+// imageGCCandidates selects the removal candidates. An image is a candidate
+// only when it is tagged, no installed app declares its tag or its digest, no
+// container uses it, and one of its tags is in the tracked catalog reference
+// set. The tracked set is the ownership rule: an image that no catalog pass
+// ever declared is the operator's, so the collector never touches it. Never
+// touch an untagged image: it has no tag to check, and the conservative move
+// is to leave it.
 func (o *Orchestrator) imageGCCandidates(
 	images []containerruntime.ImageInfo,
-	wantedTags, wantedDigests, inUseNames, inUseIDs map[string]bool,
+	wantedTags, wantedDigests, tracked, inUseNames, inUseIDs map[string]bool,
 ) []imageGCCandidate {
 	var candidates []imageGCCandidate
 	for _, img := range images {
@@ -253,6 +301,7 @@ func (o *Orchestrator) imageGCCandidates(
 		}
 		wanted := false
 		nameInUse := false
+		trackedTag := false
 		for _, tag := range img.Tags {
 			normalized := podman.NormalizeReference(tag)
 			if wantedTags[normalized] {
@@ -261,8 +310,11 @@ func (o *Orchestrator) imageGCCandidates(
 			if inUseNames[normalized] {
 				nameInUse = true
 			}
+			if tracked[normalized] {
+				trackedTag = true
+			}
 		}
-		if wanted || nameInUse || inUseIDs[img.ID] {
+		if wanted || nameInUse || inUseIDs[img.ID] || !trackedTag {
 			continue
 		}
 		candidates = append(candidates, imageGCCandidate{id: img.ID, tags: img.Tags, size: img.Size})
@@ -279,21 +331,31 @@ func (o *Orchestrator) imageGCStatePath() string {
 	return filepath.Join(o.dataDir, "image-gc.json")
 }
 
-// loadImageGCState reads the first-seen file. A missing or unreadable file
-// starts the clock over, which is the conservative direction: nothing is
-// removed before the grace has run from this moment.
+// loadImageGCState reads the collector state file. A missing or unreadable
+// file starts the clocks over, which is the conservative direction: nothing
+// is removed before the grace has run from this moment. An old file with no
+// tracked field starts with an empty tracked set, so unknown images stay.
 func (o *Orchestrator) loadImageGCState() *imageGCState {
-	state := &imageGCState{FirstSeen: make(map[string]time.Time)}
+	state := &imageGCState{
+		FirstSeen: make(map[string]time.Time),
+		Tracked:   make(map[string]bool),
+	}
 	raw, err := os.ReadFile(o.imageGCStatePath())
 	if err != nil {
 		return state
 	}
 	if err := json.Unmarshal(raw, state); err != nil {
 		o.logger.Warn("image gc: state file is unreadable, starting the clocks over", "error", err)
-		return &imageGCState{FirstSeen: make(map[string]time.Time)}
+		return &imageGCState{
+			FirstSeen: make(map[string]time.Time),
+			Tracked:   make(map[string]bool),
+		}
 	}
 	if state.FirstSeen == nil {
 		state.FirstSeen = make(map[string]time.Time)
+	}
+	if state.Tracked == nil {
+		state.Tracked = make(map[string]bool)
 	}
 	return state
 }
