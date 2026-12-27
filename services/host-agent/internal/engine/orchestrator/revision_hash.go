@@ -13,7 +13,6 @@ import (
 
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/pkg/configurator"
-	"github.com/bloud-os/bloud/services/host-agent/internal/catalog"
 )
 
 type edgeHashInput struct {
@@ -358,86 +357,4 @@ func nodeBootstrapHash(state *configurator.AppState) (string, string) {
 		PublicURL:  publicURL,
 	})
 	return bootstrap, publicURL
-}
-
-func (o *Orchestrator) desiredNodeConfigHashForApp(
-	appName string,
-	catalogApp *catalog.App,
-	state *configurator.AppState,
-	installed map[string]bool,
-	external externalRegistry,
-) string {
-	var entries []edgeHashEntry
-	for _, item := range o.edgeInputsForApp(appName, catalogApp, state.Integrations, installed, external) {
-		entries = append(entries, edgeHashEntry{
-			Consumer: item.key.Consumer,
-			Contract: item.key.Contract,
-			Provider: item.key.Provider,
-			Desired:  desiredEdgeHash(item.input),
-		})
-	}
-	sort.Slice(entries, func(i, j int) bool {
-		if entries[i].Contract != entries[j].Contract {
-			return entries[i].Contract < entries[j].Contract
-		}
-		return entries[i].Provider < entries[j].Provider
-	})
-	bootstrap, _ := nodeBootstrapHash(state)
-	return nodeConfigHash(bootstrap, entries)
-}
-
-func (o *Orchestrator) currentNodeDesiredHash(owner string, catalogApp *catalog.App) (string, bool) {
-	apps, err := o.appStore.GetAll()
-	if err != nil {
-		o.logger.Warn("failed to read installed apps for revision gate", "consumer", owner, "error", err)
-		return "", false
-	}
-	installed := make(map[string]bool, len(apps))
-	for _, app := range apps {
-		installed[app.CatalogID] = true
-	}
-	state := o.buildAppState(owner)
-	return o.desiredNodeConfigHashForApp(owner, catalogApp, state, installed, o.loadExternalRegistry()), true
-}
-
-func (o *Orchestrator) ownerEdgesClean(owner string) bool {
-	edges, err := o.revisions.GetByConsumer(owner)
-	if err != nil {
-		o.logger.Warn("failed to read integration revisions for gate", "consumer", owner, "error", err)
-		return false
-	}
-	for _, edge := range edges {
-		if !revisionApplied(edge) {
-			return false
-		}
-	}
-	return true
-}
-
-// nodeRevisionClean reports whether a RUNNING node can skip its config phases.
-// It recomputes the desired node hash from the current bootstrap inputs and
-// edge desired hashes, then requires the node and every edge row to be applied
-// without a read-back mismatch or error.
-func (o *Orchestrator) nodeRevisionClean(id string) bool {
-	if o.revisions == nil || o.catalog == nil || o.appStore == nil {
-		return false
-	}
-	owner := o.ownerApp(id)
-	catalogApp, err := o.catalog.Get(owner)
-	if err != nil || catalogApp == nil {
-		return false
-	}
-	row, err := o.revisions.GetNode(id)
-	if err != nil {
-		o.logger.Warn("failed to read node config revision", "node", id, "error", err)
-		return false
-	}
-	if row == nil || !revisionAppliedNode(row) {
-		return false
-	}
-	desired, ok := o.currentNodeDesiredHash(owner, catalogApp)
-	if !ok || row.Desired != desired || row.Applied != desired {
-		return false
-	}
-	return o.ownerEdgesClean(owner)
 }

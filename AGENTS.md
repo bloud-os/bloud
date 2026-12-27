@@ -443,35 +443,39 @@ flags. The ones you use every day: `./bloud dev`, `status`, `services`, `logs`,
    [`docs/architecture/work-colors.md`](docs/architecture/work-colors.md) for why the
    nudge stays empty, and `internal/api/settings_write.go` for the one call that
    submits it.
-2. **Configurators are idempotent.** `PreStart` and `PostStart` run when the
-   engine-visible inputs changed or a read-back found drift: the config resync
-   (`orchestrator/levels.go:readyForConfigResync`
-   → `orchestrator/execution.go:runResync`). A node already at `RUNNING` skips
-   both phases when its applied config revision equals the hash of its bootstrap
-   inputs and every edge desired hash in a stable order, every edge row is
-   applied with no read-back mismatch or error, and no direct dependency is in
-   `ERROR`. The revision rows record the resolved inputs, so a provider install,
-   uninstall, or update, a rotated credential, a settings change, or a public
-   URL change makes the node stale and re-runs its config phases. A read-back
-   mismatch also re-runs them. A configurator that can't run twice is a bug.
-   The pass still checks container state, catalog updates, and routes on every
-   pass. `PreStart` is part of the resync because it is the only phase that
-   writes the files an app reads at boot, so it is the only way a later-resolved
-   binding can reach them (an MCP server installed after its harness reaches
-   Hermes' `mcp_servers` this way, and nothing else). The container is recreated
-   only when `PreStart` reports `RestartNeeded`: it reports that rather than
-   restarting on its own, and `managedfile.Write` reports `changed=false` when
-   the bytes already match, so a steady-state resync is a read-only diff that
-   touches no container and no node status. Both configurator phases run under
-   the framework's `AppPhaseBudget` (`configurator.PhaseBudget`, default 5m
-   each), because the orchestrator is the single writer: a wedged `PreStart` --
-   a hung `podman exec`, a black-holed app API -- would otherwise hold every
-   install, uninstall, and address change queued behind it with nothing to cut
-   it off. An app's declared `appclient` `Wait.Within` budget must fit inside
-   that budget with room to spare, and `apps/configtest/waitbudget_test.go`
-   fails the build if it does not. The resync is still withheld when a direct
-   dependency is in `ERROR`. Because the resync can restart a container it is
-   watched, never suppressed: a node that crosses
+2. **Configurators are idempotent.** `PreStart` and `PostStart` run on *every*
+   pass that touches the node, including every pass for a node already at
+   `RUNNING`: the config resync (`orchestrator/levels.go:readyForConfigResync`
+   → `orchestrator/execution.go:runResync`). A configurator that can't run
+   twice is a bug. The resync is what makes the periodic self-healing pass
+   (~60s, see invariant 8) a real diff against the outside world instead of a
+   no-op, because the outside world moves without raising an intent: a user
+   created in Settings after the install, a credential rotated by hand, a
+   provider's address changed, a provider app installed after this one. The
+   revision rows record each node's desired config hash and each edge's
+   desired and applied hash, so a provider install, uninstall, or update, a
+   rotated credential, a settings change, or a public URL change shows as
+   stale and in developer status. The revision gate does not skip the config
+   phases yet: read-back verification runs inside `PostStart`, so a skipped
+   node would stop detecting drift. Enable the skip only when drift detection
+   runs independently of the skipped phases. `PreStart` is part of the resync
+   because it is the only phase that writes the files an app reads at boot, so
+   it is the only way a later-resolved binding can reach them (an MCP server
+   installed after its harness reaches Hermes' `mcp_servers` this way, and
+   nothing else). The container is recreated only when `PreStart` reports
+   `RestartNeeded`: it reports that rather than restarting on its own, and
+   `managedfile.Write` reports `changed=false` when the bytes already match,
+   so a steady-state resync is a read-only diff that touches no container and
+   no node status. Both configurator phases run under the framework's
+   `AppPhaseBudget` (`configurator.PhaseBudget`, default 5m each), because the
+   orchestrator is the single writer: a wedged `PreStart` -- a hung `podman
+   exec`, a black-holed app API -- would otherwise hold every install,
+   uninstall, and address change queued behind it with nothing to cut it off.
+   An app's declared `appclient` `Wait.Within` budget must fit inside that
+   budget with room to spare, and `apps/configtest/waitbudget_test.go` fails
+   the build if it does not. The resync is withheld when a direct dependency is
+   in `ERROR`. Because the resync can restart a container it is watched, never
+   suppressed: a node that crosses
    `DefaultResyncRestartWarnAt` (5) consecutive resync restarts raises a WARN,
    an activity event, and an entry on the developer status snapshot
    (`OrchestratorStatus.ResyncRestartSignals`), and the boundary repeats every
@@ -493,10 +497,10 @@ flags. The ones you use every day: `./bloud dev`, `status`, `services`, `logs`,
    spending 15.6s of every pass re-provisioning itself; the fix was to make the
    no-op path a read. A second pass on 2026-10-19 took the remaining 6s to about
    2.2s, by making one provider read answer four questions and running the
-   independent steps concurrently. The revision gate now skips that no-op read
-   for a clean node, and the cost watch stays the measure for every node whose
-   config phases still run. What is left is Authentik's own password hashing and
-   flow lookup, recorded in the same document. See
+   independent steps concurrently. The revision rows record the stale edges,
+   and the cost watch stays the measure for every node's config phases. What is
+   left is Authentik's own password hashing and flow lookup, recorded in the
+   same document. See
    `apps/authentik/integration.md`.
 3. **Apps own their infrastructure.** Apps that need databases declare their own
    postgres/redis containers in `containers:` (e.g. Immich: pgvector postgres +

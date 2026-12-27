@@ -638,7 +638,7 @@ func TestRevisionReadErrorPreservesNodeRow(t *testing.T) {
 	assert.Equal(t, before.Applied, after.Applied, "a failed read must not clear the applied hash")
 }
 
-func TestRevisionCleanNodeSkipsConfigResync(t *testing.T) {
+func TestRevisionCleanNodeStillRunsConfigPhases(t *testing.T) {
 	h := newRevisionHarness(t)
 
 	h.pass(t)
@@ -648,8 +648,8 @@ func TestRevisionCleanNodeSkipsConfigResync(t *testing.T) {
 
 	h.pass(t)
 	prestarts, poststarts = h.cfg.counts()
-	assert.Equal(t, 1, prestarts, "a node with a clean revision runs no PreStart on the next pass")
-	assert.Equal(t, 1, poststarts, "a node with a clean revision runs no PostStart on the next pass")
+	assert.Equal(t, 2, prestarts, "a clean revision does not skip PreStart while drift detection runs inside the phases")
+	assert.Equal(t, 2, poststarts, "a clean revision does not skip PostStart while drift detection runs inside the phases")
 }
 
 func TestRevisionRotatedSecretStaleRerunsConfigurator(t *testing.T) {

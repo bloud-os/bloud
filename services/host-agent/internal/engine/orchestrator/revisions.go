@@ -121,7 +121,8 @@ func (o *Orchestrator) resolvedProviderKey(consumer, contract string, src provid
 
 // refreshRevisions computes the desired hashes for every edge and node and
 // records them. It keeps the applied hash until a lifecycle success path
-// writes it. The skip stays off, so lifecycle still runs every pass.
+// writes it. The revision gate is recorded for status and drift tracking, but
+// it does not skip the config phases while drift detection runs inside them.
 func (o *Orchestrator) refreshRevisions(appMap map[string]*store.InstalledApp) {
 	if o.revisions == nil || o.catalog == nil {
 		return

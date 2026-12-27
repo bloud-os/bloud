@@ -307,12 +307,12 @@ PostStart(ctx, state) error
 PostStart configuration does not itself require a restart.
 
 After a node reaches `RUNNING`, the orchestrator runs `PreStart` and `PostStart`
-when the engine-visible inputs changed or a read-back found drift. The applied
-config revision is the hash of the node bootstrap inputs and every edge desired
-hash in a stable order. A node whose applied config revision matches that hash
-and whose edge rows have no read-back mismatch or error skips both config
-phases. Container state sync, catalog update reconciliation, and route
-generation still run on every pass.
+on every pass, except when a direct dependency is in `ERROR`. The revision rows
+record the hash of the node bootstrap inputs and every edge desired hash in a
+stable order, plus the applied hash. The gate does not skip the config phases
+yet because read-back verification runs inside `PostStart`. Container state
+sync, catalog update reconciliation, and route generation also run on every
+pass.
 
 ### Routing and Shared Login
 
