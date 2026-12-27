@@ -94,13 +94,11 @@ type ExternalAppStoreInterface interface {
 var _ ExternalAppStoreInterface = (*ExternalAppStore)(nil)
 
 // RevisionStoreInterface is the read/write surface for durable integration
-// edge revisions and node config revisions.
+// edge revisions.
 type RevisionStoreInterface interface {
 	Upsert(rev *IntegrationRevision) error
 	GetByConsumer(consumer string) ([]*IntegrationRevision, error)
 	ReconcileDelete(keep []EdgeKey) error
-	UpsertNode(rev *NodeConfigRevision) error
-	GetNode(node string) (*NodeConfigRevision, error)
 }
 
 // Compile-time assertion that RevisionStore implements RevisionStoreInterface

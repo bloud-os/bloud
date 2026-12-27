@@ -412,26 +412,15 @@ func TestMigrate_LayoutRevisionColumn(t *testing.T) {
 }
 
 // TestMigrate_RevisionsTables covers migration 19: a database from before the
-// revision tables gains both tables, a fresh database already has them, and a
-// second run keeps existing rows.
+// revision tables gains integration_revisions, a fresh database already has it,
+// and the dead node table and verify_mismatch column are gone by latest.
 func TestMigrate_RevisionsTables(t *testing.T) {
 	fresh := setupMigrated(t)
-	for _, table := range []string{"integration_revisions", "node_config_revisions"} {
-		has, err := tableExists(fresh, table)
-		if err != nil {
-			t.Fatalf("tableExists %s: %v", table, err)
-		}
-		if !has {
-			t.Fatalf("fresh database missing %s", table)
-		}
-	}
+	assertRevisionShape(t, fresh)
 
 	db := setupMigrated(t)
 	if _, err := db.Exec(`DROP TABLE integration_revisions`); err != nil {
 		t.Fatalf("drop integration_revisions: %v", err)
-	}
-	if _, err := db.Exec(`DROP TABLE node_config_revisions`); err != nil {
-		t.Fatalf("drop node_config_revisions: %v", err)
 	}
 	dropLedgerVersionsAbove(t, db, 18)
 
@@ -441,13 +430,10 @@ func TestMigrate_RevisionsTables(t *testing.T) {
 	if got := ledgerMaxVersion(t, db); got != LatestVersion() {
 		t.Fatalf("ledger max = %d, want %d", got, LatestVersion())
 	}
+	assertRevisionShape(t, db)
 	if _, err := db.Exec(`INSERT INTO integration_revisions
 		(consumer, contract, provider, desired) VALUES ('sonarr', 'pvr', 'prowlarr', 'abc')`); err != nil {
 		t.Fatalf("insert integration revision: %v", err)
-	}
-	if _, err := db.Exec(`INSERT INTO node_config_revisions (node, desired)
-		VALUES ('apps-sonarr', 'abc')`); err != nil {
-		t.Fatalf("insert node config revision: %v", err)
 	}
 
 	dropLedgerVersionsAbove(t, db, 18)
@@ -461,10 +447,71 @@ func TestMigrate_RevisionsTables(t *testing.T) {
 	if count != 1 {
 		t.Errorf("integration_revisions rows after rerun = %d, want 1", count)
 	}
-	if err := db.QueryRow(`SELECT COUNT(*) FROM node_config_revisions`).Scan(&count); err != nil {
-		t.Fatalf("count node config revisions: %v", err)
+}
+
+func assertRevisionShape(t *testing.T, db *sql.DB) {
+	t.Helper()
+	has, err := tableExists(db, "integration_revisions")
+	if err != nil {
+		t.Fatalf("tableExists integration_revisions: %v", err)
+	}
+	if !has {
+		t.Fatal("database missing integration_revisions")
+	}
+	has, err = tableExists(db, "node_config_revisions")
+	if err != nil {
+		t.Fatalf("tableExists node_config_revisions: %v", err)
+	}
+	if has {
+		t.Fatal("database still has node_config_revisions")
+	}
+	has, err = columnExists(db, "integration_revisions", "verify_mismatch")
+	if err != nil {
+		t.Fatalf("columnExists integration_revisions.verify_mismatch: %v", err)
+	}
+	if has {
+		t.Fatal("integration_revisions still has verify_mismatch")
+	}
+}
+
+// TestMigrate_DropsDeadRevisionState covers migration 21: an upgraded database
+// loses the node config table and the verify_mismatch column, and keeps its
+// integration revision rows.
+func TestMigrate_DropsDeadRevisionState(t *testing.T) {
+	db := setupMigrated(t)
+	if _, err := db.Exec(`INSERT INTO integration_revisions
+		(consumer, contract, provider, desired) VALUES ('sonarr', 'pvr', 'prowlarr', 'abc')`); err != nil {
+		t.Fatalf("insert integration revision: %v", err)
+	}
+	if _, err := db.Exec(`ALTER TABLE integration_revisions
+		ADD COLUMN verify_mismatch INTEGER NOT NULL DEFAULT 0`); err != nil {
+		t.Fatalf("add legacy verify_mismatch: %v", err)
+	}
+	if _, err := db.Exec(`CREATE TABLE node_config_revisions (
+		node       TEXT PRIMARY KEY,
+		desired    TEXT NOT NULL,
+		applied    TEXT NOT NULL DEFAULT '',
+		reason     TEXT NOT NULL DEFAULT '',
+		applied_at TEXT NOT NULL DEFAULT '',
+		updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+	)`); err != nil {
+		t.Fatalf("create legacy node_config_revisions: %v", err)
+	}
+	if _, err := db.Exec(`INSERT INTO node_config_revisions (node, desired)
+		VALUES ('apps-sonarr', 'abc')`); err != nil {
+		t.Fatalf("insert node config revision: %v", err)
+	}
+
+	dropLedgerVersionsAbove(t, db, 20)
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate from version 20: %v", err)
+	}
+	assertRevisionShape(t, db)
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM integration_revisions`).Scan(&count); err != nil {
+		t.Fatalf("count integration revisions: %v", err)
 	}
 	if count != 1 {
-		t.Errorf("node_config_revisions rows after rerun = %d, want 1", count)
+		t.Errorf("integration_revisions rows after migration = %d, want 1", count)
 	}
 }

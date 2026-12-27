@@ -58,9 +58,6 @@ type OrchestratorStatus struct {
 	// instance, not a broken one, and it is invisible to every other watch.
 	// Empty when no node has crossed the threshold.
 	ResyncCostSignals []ResyncCostSignal `json:"resyncCostSignals,omitempty"`
-	// StaleIntegrations lists the edges whose desired inputs differ from the
-	// hash last applied, with the reason the pass recorded.
-	StaleIntegrations []StaleEdge `json:"staleIntegrations,omitempty"`
 }
 
 // ActivityEvent records a single orchestrator lifecycle event.
@@ -141,16 +138,14 @@ type Orchestrator struct {
 	// positions cleans up grid layout rows when an app is uninstalled. Nil
 	// leaves an uninstalled app's saved position orphaned.
 	positions store.PositionStoreInterface
-	// revisions stores durable integration edge and node config revisions. Nil
-	// disables the row reconcile step.
+	// revisions stores durable integration edge revisions. Nil disables the row
+	// reconcile step.
 	revisions   store.RevisionStoreInterface
 	revisionsMu sync.Mutex
-	// edgeSnapshots and nodeSnapshots name the input components that changed.
-	// They live in memory only, so a change made while host-agent is stopped
-	// reports the generic reason on the first pass after a restart.
+	// edgeSnapshots names the input components that changed. They live in
+	// memory only, so a change made while host-agent is stopped reports the
+	// generic reason on the first pass after a restart.
 	edgeSnapshots map[store.EdgeKey]edgeSnapshot
-	nodeSnapshots map[string]nodeSnapshot
-	staleEdges    []StaleEdge
 	// configSuccess tracks the nodes that completed their config phases in the
 	// current pass, keyed by owner. Shared edge rows apply only after every
 	// configuration-bearing node of the owner succeeds. configReadBacks holds

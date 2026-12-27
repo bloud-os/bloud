@@ -20,16 +20,15 @@ func TestComputeEdgeState(t *testing.T) {
 	old := now.Add(-6 * time.Minute)
 
 	tests := []struct {
-		name           string
-		desired        string
-		applied        string
-		appliedAt      time.Time
-		verifiedAt     time.Time
-		verifyMismatch bool
-		lastErr        string
-		now            time.Time
-		cutoff         time.Duration
-		want           EdgeState
+		name       string
+		desired    string
+		applied    string
+		appliedAt  time.Time
+		verifiedAt time.Time
+		lastErr    string
+		now        time.Time
+		cutoff     time.Duration
+		want       EdgeState
 	}{
 		{
 			name:       "verified within cutoff",
@@ -42,18 +41,6 @@ func TestComputeEdgeState(t *testing.T) {
 			want:       EdgeStateVerified,
 		},
 		{
-			name:           "last error wins over mismatch",
-			desired:        "hash-a",
-			applied:        "hash-a",
-			appliedAt:      recent,
-			verifiedAt:     recent,
-			verifyMismatch: true,
-			lastErr:        "read-back failed",
-			now:            now,
-			cutoff:         cutoff,
-			want:           EdgeStateFailed,
-		},
-		{
 			name:      "last error wins over stale",
 			desired:   "hash-b",
 			applied:   "hash-a",
@@ -62,28 +49,6 @@ func TestComputeEdgeState(t *testing.T) {
 			now:       now,
 			cutoff:    cutoff,
 			want:      EdgeStateFailed,
-		},
-		{
-			name:           "mismatch without error drifts",
-			desired:        "hash-a",
-			applied:        "hash-a",
-			appliedAt:      recent,
-			verifiedAt:     recent,
-			verifyMismatch: true,
-			now:            now,
-			cutoff:         cutoff,
-			want:           EdgeStateDrifted,
-		},
-		{
-			name:           "mismatch outranks stale",
-			desired:        "hash-b",
-			applied:        "hash-a",
-			appliedAt:      recent,
-			verifiedAt:     recent,
-			verifyMismatch: true,
-			now:            now,
-			cutoff:         cutoff,
-			want:           EdgeStateDrifted,
 		},
 		{
 			name:       "desired differs from applied is stale",
@@ -148,7 +113,7 @@ func TestComputeEdgeState(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			got := computeEdgeState(
 				tc.desired, tc.applied, tc.appliedAt, tc.verifiedAt,
-				tc.verifyMismatch, tc.lastErr, tc.now, tc.cutoff,
+				tc.lastErr, tc.now, tc.cutoff,
 			)
 			if got != tc.want {
 				t.Fatalf("computeEdgeState() = %q, want %q", got, tc.want)
@@ -157,15 +122,14 @@ func TestComputeEdgeState(t *testing.T) {
 	}
 }
 
-// TestEdgeStateClosedSet pins the five edge state words. The wire encoding
+// TestEdgeStateClosedSet pins the four edge state words. The wire encoding
 // depends on these exact strings, so an added, removed, or renamed value must
 // be a deliberate edit here, not an accident at a call site. The test reads
-// the constant declarations from the package source so a sixth EdgeState
+// the constant declarations from the package source so an extra EdgeState
 // constant fails even when this file is not edited.
 func TestEdgeStateClosedSet(t *testing.T) {
 	want := map[string]string{
 		"EdgeStateFailed":   "failed",
-		"EdgeStateDrifted":  "drifted",
 		"EdgeStateStale":    "stale",
 		"EdgeStateUnknown":  "unknown",
 		"EdgeStateVerified": "verified",

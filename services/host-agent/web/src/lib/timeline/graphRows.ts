@@ -63,8 +63,6 @@ const STATE_WORDING: Record<
 	verified: (_a, verified) => (verified ? `verified ${verified}` : 'verified'),
 	unknown: (applied) => (applied ? `applied ${applied}, not verified` : 'not confirmed'),
 	stale: (applied) => (applied ? `change pending, applied ${applied}` : 'change pending'),
-	drifted: (_a, verified) =>
-		verified ? `does not match, verified ${verified}` : 'does not match',
 	failed: (_a, _v, reason) => (reason ? `failed: ${reason}` : 'failed')
 };
 

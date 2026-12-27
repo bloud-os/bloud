@@ -341,7 +341,7 @@ func (m *systemModule) buildGraphEdges(app *store.InstalledApp, present map[stri
 			state = orchestrator.ComputeEdgeState(
 				row.Desired, row.Applied,
 				parseRevisionTime(row.AppliedAt), parseRevisionTime(row.VerifiedAt),
-				row.VerifyMismatch, row.LastError,
+				row.LastError,
 				now, orchestrator.DefaultVerificationCutoff,
 			)
 		}

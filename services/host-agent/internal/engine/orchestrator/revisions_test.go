@@ -31,6 +31,9 @@ func TestReconcileIntegrationRevisions_DeletesOrphanRows(t *testing.T) {
 
 	revisions := store.NewRevisionStore(testdb.SetupTestDB(t))
 	orch.revisions = revisions
+	keepKey := store.EdgeKey{Consumer: "sonarr", Contract: "pvr", Provider: "prowlarr"}
+	dropKey := store.EdgeKey{Consumer: "radarr", Contract: "pvr", Provider: "prowlarr"}
+	orch.edgeSnapshots = map[store.EdgeKey]edgeSnapshot{keepKey: {}, dropKey: {}}
 	for _, rev := range []*store.IntegrationRevision{
 		{Consumer: "sonarr", Contract: "pvr", Provider: "prowlarr", Desired: "keep"},
 		{Consumer: "sonarr", Contract: "pvr", Provider: "removed-provider", Desired: "stale"},
@@ -56,6 +59,8 @@ func TestReconcileIntegrationRevisions_DeletesOrphanRows(t *testing.T) {
 	radarr, err := revisions.GetByConsumer("radarr")
 	require.NoError(t, err)
 	assert.Empty(t, radarr)
+	assert.Contains(t, orch.edgeSnapshots, keepKey)
+	assert.NotContains(t, orch.edgeSnapshots, dropKey, "a removed edge snapshot is pruned with its row")
 }
 
 func TestDesiredEdgeHash_DeterministicAndInputSensitive(t *testing.T) {
@@ -147,6 +152,22 @@ func (h *revisionHarness) pass(t *testing.T) {
 	require.NoError(t, h.orch.Reconcile(context.Background()))
 }
 
+func edgeStateFor(t *testing.T, row *store.IntegrationRevision) EdgeState {
+	t.Helper()
+	parse := func(value string) time.Time {
+		if value == "" {
+			return time.Time{}
+		}
+		parsed, err := time.Parse(time.RFC3339, value)
+		require.NoError(t, err)
+		return parsed
+	}
+	return computeEdgeState(
+		row.Desired, row.Applied, parse(row.AppliedAt), parse(row.VerifiedAt),
+		row.LastError, time.Now().UTC(), DefaultVerificationCutoff,
+	)
+}
+
 func TestRevisionAppliedOnSuccessAndStaleOnRotationFailure(t *testing.T) {
 	h := newRevisionHarness(t)
 
@@ -157,7 +178,7 @@ func TestRevisionAppliedOnSuccessAndStaleOnRotationFailure(t *testing.T) {
 	first := *rows[0]
 	require.NotEmpty(t, first.Desired)
 	assert.Equal(t, first.Desired, first.Applied, "a successful resync records the desired hash as applied")
-	assert.Empty(t, h.orch.Status().StaleIntegrations)
+	assert.NotEqual(t, EdgeStateStale, edgeStateFor(t, rows[0]))
 
 	h.secrets.publish("prowlarr", "apiKey", "key-two")
 	h.cfg.postStartErr = errors.New("poststart failed")
@@ -169,12 +190,10 @@ func TestRevisionAppliedOnSuccessAndStaleOnRotationFailure(t *testing.T) {
 	assert.NotEqual(t, rows[0].Applied, rows[0].Desired, "the row stays stale")
 	assert.Equal(t, "provider credential changed", rows[0].Reason)
 
-	stale := h.orch.Status().StaleIntegrations
-	require.Len(t, stale, 1)
-	assert.Equal(t, "sonarr", stale[0].Consumer)
-	assert.Equal(t, "pvr", stale[0].Contract)
-	assert.Equal(t, "prowlarr", stale[0].Provider)
-	assert.Equal(t, "provider credential changed", stale[0].Reason)
+	assert.Equal(t, "sonarr", rows[0].Consumer)
+	assert.Equal(t, "pvr", rows[0].Contract)
+	assert.Equal(t, "prowlarr", rows[0].Provider)
+	assert.Equal(t, EdgeStateFailed, edgeStateFor(t, rows[0]))
 
 	h.cfg.postStartErr = nil
 	h.cfg.prestartErr = errors.New("prestart failed")
@@ -183,29 +202,6 @@ func TestRevisionAppliedOnSuccessAndStaleOnRotationFailure(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, first.Applied, rows[0].Applied, "a failed PreStart leaves applied at the old hash")
 	assert.Equal(t, "provider credential changed", rows[0].Reason)
-}
-
-func TestRevisionSettingsChangeUpdatesNodeHash(t *testing.T) {
-	h := newRevisionHarness(t)
-	cache := h.orch.catalog.(*FakeCatalogCache)
-	consumer, err := cache.Get("sonarr")
-	require.NoError(t, err)
-	consumer.Config = map[string]catalog.ConfigField{
-		"enabled": {Type: "bool", Default: false},
-	}
-
-	h.pass(t)
-	before, err := h.revs.GetNode(resyncNode)
-	require.NoError(t, err)
-	require.NotNil(t, before)
-
-	require.NoError(t, h.apps.SetAppConfig("sonarr", map[string]any{"enabled": true}))
-	h.pass(t)
-	after, err := h.revs.GetNode(resyncNode)
-	require.NoError(t, err)
-	require.NotNil(t, after)
-	assert.NotEqual(t, before.Desired, after.Desired, "the pass reads the stored setting and updates the hash")
-	assert.Equal(t, after.Desired, after.Applied)
 }
 
 type publishingConfigurator struct {
@@ -277,10 +273,6 @@ func TestRevisionAppliedHashUsesStateHandedToConfigurator(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.Equal(t, rows[0].Desired, rows[0].Applied)
-	node, err := revs.GetNode(consumerNode)
-	require.NoError(t, err)
-	require.NotNil(t, node)
-	assert.Equal(t, node.Desired, node.Applied)
 
 	consumerCfg.mu.Lock()
 	consumerCfg.postStartErr = errors.New("fail")
@@ -291,11 +283,27 @@ func TestRevisionAppliedHashUsesStateHandedToConfigurator(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, rows[0].Desired, rows[0].Applied,
 		"the first pass applied the published credential, so the next pass must not report a false stale edge")
-	assert.Empty(t, orch.Status().StaleIntegrations)
-	node, err = revs.GetNode(consumerNode)
-	require.NoError(t, err)
-	require.NotNil(t, node)
-	assert.Equal(t, node.Desired, node.Applied)
+	assert.NotEqual(t, EdgeStateStale, edgeStateFor(t, rows[0]))
+}
+
+type countingRevisions struct {
+	store.RevisionStoreInterface
+	upserts int
+}
+
+func (c *countingRevisions) Upsert(rev *store.IntegrationRevision) error {
+	c.upserts++
+	return c.RevisionStoreInterface.Upsert(rev)
+}
+
+func TestRevisionUnchangedPassSkipsEdgeUpsert(t *testing.T) {
+	h := newRevisionHarness(t)
+	h.pass(t)
+
+	counted := &countingRevisions{RevisionStoreInterface: h.revs}
+	h.orch.revisions = counted
+	h.pass(t)
+	assert.Zero(t, counted.upserts, "an unchanged edge row must not be written again")
 }
 
 func TestStaleEdgeReasonIsBestEffortAcrossRestart(t *testing.T) {
@@ -308,7 +316,6 @@ func TestStaleEdgeReasonIsBestEffortAcrossRestart(t *testing.T) {
 	h.cfg.mu.Unlock()
 	h.orch.revisionsMu.Lock()
 	h.orch.edgeSnapshots = nil
-	h.orch.nodeSnapshots = nil
 	h.orch.revisionsMu.Unlock()
 	h.pass(t)
 
@@ -317,7 +324,7 @@ func TestStaleEdgeReasonIsBestEffortAcrossRestart(t *testing.T) {
 	require.Len(t, rows, 1)
 	assert.Equal(t, "catalog metadata changed", rows[0].Reason,
 		"component snapshots are in memory, so the first pass after a restart reports the generic reason")
-	assert.Equal(t, "catalog metadata changed", h.orch.Status().StaleIntegrations[0].Reason)
+	assert.Equal(t, EdgeStateFailed, edgeStateFor(t, rows[0]))
 }
 
 func TestReconcileIntegrationRevisions_DeletesExternalAppMissingFromCatalog(t *testing.T) {
@@ -391,8 +398,6 @@ func TestCanonicalHashHandlesValueKinds(t *testing.T) {
 	assert.Len(t, hash, 64)
 	assert.NotEqual(t, hash, canonicalHash(s, nil, []string{"a", "b"}, []byte("bytes"), []any{true, int64(1), uint64(2), 1.25}))
 	assert.Equal(t, hash, canonicalHash(s, nil, []string{"b", "a"}, []byte("bytes"), []any{true, int64(1), uint64(2), 1.25}))
-	assert.Equal(t, "public URL changed", nodeStaleReason(nodeSnapshot{PublicURL: "http://old"}, nodeSnapshot{PublicURL: "http://new"}, true))
-	assert.Equal(t, "catalog metadata changed", nodeStaleReason(nodeSnapshot{PublicURL: "http://same"}, nodeSnapshot{PublicURL: "http://same"}, true))
 }
 
 func TestRevisionProviderInstalledUninstalledAndAddressReasons(t *testing.T) {
@@ -431,7 +436,6 @@ func TestRevisionProviderInstalledUninstalledAndAddressReasons(t *testing.T) {
 type failingRevisionReads struct {
 	*store.RevisionStore
 	consumerErr error
-	nodeErr     error
 }
 
 func (s *failingRevisionReads) GetByConsumer(consumer string) ([]*store.IntegrationRevision, error) {
@@ -439,13 +443,6 @@ func (s *failingRevisionReads) GetByConsumer(consumer string) ([]*store.Integrat
 		return nil, s.consumerErr
 	}
 	return s.RevisionStore.GetByConsumer(consumer)
-}
-
-func (s *failingRevisionReads) GetNode(node string) (*store.NodeConfigRevision, error) {
-	if s.nodeErr != nil {
-		return nil, s.nodeErr
-	}
-	return s.RevisionStore.GetNode(node)
 }
 
 func TestRevisionMultiContainerNonConfigNodeDoesNotApplyEdges(t *testing.T) {
@@ -550,41 +547,6 @@ func TestRevisionMultiConfigNodeFailureLeavesEdgeStale(t *testing.T) {
 	assert.NotEmpty(t, rows[0].Reason)
 }
 
-func TestRevisionNoConfiguratorResyncMarksNodeApplied(t *testing.T) {
-	const (
-		node  = "apps-plain"
-		appID = "plain"
-	)
-	g := graph.New(graph.NewMapRepository())
-	require.NoError(t, g.AddNode(node))
-	require.NoError(t, g.SetTargetStatus(node, graph.StatusRunning))
-	require.NoError(t, g.SetActualStatus(node, graph.StatusRunning, ""))
-
-	apps := NewFakeAppStore()
-	install(t, apps, appID, nil)
-	cache := NewFakeCatalogCache()
-	cache.AddApp(&catalog.App{
-		CatalogID:  appID,
-		Containers: []catalog.ContainerDef{{Name: node, Image: "example/plain:1"}},
-	})
-	registry := new(MockConfiguratorRegistry)
-	registry.On("Get", node).Return(nil)
-	revs := store.NewRevisionStore(testdb.SetupTestDB(t))
-
-	orch := NewOrchestrator(g, registry, cache, t.TempDir(), newTestLogger(), OrchestratorConfig{
-		Stores: StoresConfig{AppStore: apps, Revisions: revs},
-	})
-	orch.registerContainerOwner(node, appID)
-
-	require.NoError(t, orch.Reconcile(context.Background()))
-	row, err := revs.GetNode(node)
-	require.NoError(t, err)
-	require.NotNil(t, row)
-	assert.NotEmpty(t, row.Desired)
-	assert.Equal(t, row.Desired, row.Applied, "a node with no configurator marks its revision applied on resync")
-	assert.NotEmpty(t, row.AppliedAt)
-}
-
 func TestRevisionReadErrorPreservesConsumerRow(t *testing.T) {
 	h := newRevisionHarness(t)
 	h.pass(t)
@@ -608,32 +570,4 @@ func TestRevisionReadErrorPreservesConsumerRow(t *testing.T) {
 	assert.Equal(t, before.Desired, rows[0].Desired, "a failed read must not overwrite the desired hash")
 	assert.Equal(t, before.Applied, rows[0].Applied, "a failed read must not clear the applied hash")
 	assert.NotEmpty(t, rows[0].AppliedAt)
-}
-
-func TestRevisionReadErrorPreservesNodeRow(t *testing.T) {
-	h := newRevisionHarness(t)
-	consumer, err := h.orch.catalog.Get("sonarr")
-	require.NoError(t, err)
-	consumer.Config = map[string]catalog.ConfigField{
-		"enabled": {Type: "bool", Default: false},
-	}
-	h.pass(t)
-
-	before, err := h.revs.GetNode(resyncNode)
-	require.NoError(t, err)
-	require.NotNil(t, before)
-	require.Equal(t, before.Desired, before.Applied)
-
-	require.NoError(t, h.apps.SetAppConfig("sonarr", map[string]any{"enabled": true}))
-	h.orch.revisions = &failingRevisionReads{
-		RevisionStore: h.revs,
-		nodeErr:       errors.New("read failed"),
-	}
-	h.pass(t)
-
-	after, err := h.revs.GetNode(resyncNode)
-	require.NoError(t, err)
-	require.NotNil(t, after)
-	assert.Equal(t, before.Desired, after.Desired, "a failed read must not overwrite the desired hash")
-	assert.Equal(t, before.Applied, after.Applied, "a failed read must not clear the applied hash")
 }

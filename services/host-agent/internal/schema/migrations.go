@@ -126,6 +126,7 @@ var Migrations = []Migration{
 		return err
 	}},
 	{20, "remove chat tables", dropChatSchema},
+	{21, "remove node config revisions and verify_mismatch", dropDeadRevisionState},
 }
 
 // retiredChange is the body of a ledger entry whose subject no longer
@@ -202,6 +203,39 @@ func dropChatSchema(tx *sql.Tx) error {
 		if _, err := tx.Exec(fmt.Sprintf(`DROP TABLE %s`, table)); err != nil {
 			return fmt.Errorf("drop %s: %w", table, err)
 		}
+	}
+	return nil
+}
+
+// dropDeadRevisionState removes the leftover revision fields that no code
+// reads: the node_config_revisions table, which only the rejected config-resync
+// skip used, and integration_revisions.verify_mismatch, which nothing sets true.
+// Both drops are existence-guarded. Migration 19 still creates both on a fresh
+// walk, so a fresh database creates them there and this migration drops them.
+func dropDeadRevisionState(tx *sql.Tx) error {
+	ok, err := tableExists(tx, "node_config_revisions")
+	if err != nil {
+		return err
+	}
+	if ok {
+		if _, err := tx.Exec(`DROP TABLE node_config_revisions`); err != nil {
+			return fmt.Errorf("drop node_config_revisions: %w", err)
+		}
+	}
+
+	ok, err = tableExists(tx, "integration_revisions")
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return nil
+	}
+	has, err := columnExists(tx, "integration_revisions", "verify_mismatch")
+	if err != nil || !has {
+		return err
+	}
+	if _, err := tx.Exec(`ALTER TABLE integration_revisions DROP COLUMN verify_mismatch`); err != nil {
+		return fmt.Errorf("drop integration_revisions.verify_mismatch: %w", err)
 	}
 	return nil
 }
