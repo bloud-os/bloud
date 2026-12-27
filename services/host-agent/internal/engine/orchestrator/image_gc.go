@@ -74,13 +74,9 @@ func (o *Orchestrator) runImageGC(ctx context.Context) {
 		return
 	}
 
-	grace := o.config.Tuning.ImageGCGrace
-	switch {
-	case grace < 0:
-		// "off": the deployment asked for no collector at all.
+	grace, enabled := imageGCGrace(o.config.Tuning.ImageGCGrace)
+	if !enabled {
 		return
-	case grace == 0:
-		grace = DefaultImageGCGrace
 	}
 
 	ctx, cancel := context.WithTimeout(ctx, imageGCBudget)
@@ -110,7 +106,31 @@ func (o *Orchestrator) runImageGC(ctx context.Context) {
 
 	candidates := o.imageGCCandidates(images, wantedTags, wantedDigests, state.Tracked, inUseNames, inUseIDs)
 	removedIDs := o.applyImageGC(ctx, imageStore, candidates, state, grace)
+	o.pruneImageGCState(state, candidates, images, catalogRefs, removedIDs)
+	o.persistImageGCState(state)
+}
 
+// imageGCGrace resolves the configured grace period. A negative value turns
+// the collector off; zero selects the default.
+func imageGCGrace(configured time.Duration) (time.Duration, bool) {
+	if configured < 0 {
+		// "off": the deployment asked for no collector at all.
+		return 0, false
+	}
+	if configured == 0 {
+		return DefaultImageGCGrace, true
+	}
+	return configured, true
+}
+
+// pruneImageGCState drops stale first-seen entries and keeps the tracked set
+// bounded.
+func (o *Orchestrator) pruneImageGCState(
+	state *imageGCState,
+	candidates []imageGCCandidate,
+	images []containerruntime.ImageInfo,
+	catalogRefs, removedIDs map[string]bool,
+) {
 	// Entries whose image is no longer a candidate are stale: the image came
 	// back into the wanted set, or it is already gone. Dropping them keeps the
 	// file to the live candidates.
@@ -140,7 +160,11 @@ func (o *Orchestrator) runImageGC(ctx context.Context) {
 			delete(state.Tracked, ref)
 		}
 	}
+}
 
+// persistImageGCState writes the state when it holds anything, and removes
+// the state file when it is empty.
+func (o *Orchestrator) persistImageGCState(state *imageGCState) {
 	if len(state.FirstSeen) == 0 && len(state.Tracked) == 0 {
 		// Nothing to remember: drop the file if it exists. A missing file is
 		// already the empty state, so a failed removal needs no handling.
