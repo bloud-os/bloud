@@ -104,7 +104,7 @@ class ChatState implements ChatController, ChatRunHost {
 	}
 
 	get pending(): boolean {
-		return this.pendingState;
+		return this.pendingState || this.waitingForApproval;
 	}
 
 	setPending = (value: boolean) => {
@@ -345,7 +345,7 @@ class ChatState implements ChatController, ChatRunHost {
 
 	async send(text: string) {
 		const prompt = text.trim();
-		if (!prompt || this.pendingState) return;
+		if (!prompt || this.pending) return;
 		if (this.stateValue && this.stateValue.state !== 'ready') return;
 		this.appendBlock({
 			id: `user-${++this.blockSeq}`,

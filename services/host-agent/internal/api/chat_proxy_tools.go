@@ -291,16 +291,14 @@ func previewFromArgs(args map[string]any) string {
 	if len(args) == 0 {
 		return ""
 	}
-	for _, key := range []string{"query", "text", "command", "path", "name", "prompt", "code", "goal", "app"} {
+	for _, key := range []string{"query", "text", "command", "path", "name", "username", "prompt", "code", "goal", "app"} {
 		if v := stringValue(args, key); v != "" {
 			return v
 		}
 	}
-	encoded, err := json.Marshal(args)
-	if err != nil {
-		return ""
-	}
-	return string(encoded)
+	// Never marshal arbitrary arguments: secret fields such as password and
+	// secrets must not reach a preview.
+	return ""
 }
 
 func truncatePreview(text string, limit int) string {

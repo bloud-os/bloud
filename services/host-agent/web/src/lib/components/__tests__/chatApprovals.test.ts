@@ -160,6 +160,33 @@ describe('chatController approval tracking', () => {
 		chat.dispose();
 		await stream.catch(() => {});
 	});
+
+	it('keeps the composer pending while an approval waits after the stream closes', async () => {
+		const fetchMock = vi.fn(async (url: string) => {
+			if (url === '/api/chat/turns') {
+				return sseResponse([
+					frame({ type: 'session', id: 's1' }),
+					frame({ type: 'run_state', status: 'waiting_for_approval', run_id: 'run-1' }),
+					frame({
+						type: 'approval',
+						request_id: 'r1',
+						run_id: 'run-1',
+						title: 'Uninstall Immich',
+						choices: ['once', 'deny']
+					})
+				]);
+			}
+			return jsonResponse([]);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const chat = createChatController();
+
+		await chat.send('remove immich');
+
+		expect(chat.waitingForApproval).toBe(true);
+		expect(chat.pending).toBe(true);
+		chat.dispose();
+	});
 });
 
 function statusFetch(url: string): Response {

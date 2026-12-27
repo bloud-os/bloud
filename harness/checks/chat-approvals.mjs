@@ -312,6 +312,11 @@ export default async function ({ page, check, note, shot, session, harness }) {
       await sendPrompt(page, `install immich ${MARKERS.change}`);
       const changeCard = page.locator('.approval-card').last();
       await changeCard.waitFor({ state: 'visible', timeout: 15_000 });
+      const waitingText = page.locator('.waiting-approval');
+      check.eq((await waitingText.innerText()).trim(), 'Waiting for your approval', `${scheme} change: the composer says an approval waits`);
+      const stopButton = page.locator('.composer-box button.stop');
+      check.ok(await stopButton.isVisible(), `${scheme} change: the Stop control stands in while the approval waits`);
+      check.ok(await stopButton.isEnabled(), `${scheme} change: the Stop control is enabled while the approval waits`);
       await waitForFocus(page, harness, 'Deny');
       check.eq(await changeCard.getAttribute('data-request-id'), `req-change-${scheme}`, `${scheme} change: the card carries its request id`);
       check.includes(await changeCard.locator('.tool-owner').innerText(), 'Bloud MCP', `${scheme} change: the card names the provider`);
@@ -327,6 +332,7 @@ export default async function ({ page, check, note, shot, session, harness }) {
       await page.reload({ waitUntil: 'domcontentloaded' });
       const reloadedCard = page.locator('.approval-card').last();
       await reloadedCard.waitFor({ state: 'visible', timeout: 15_000 });
+      check.ok(await page.locator('.composer-box button.stop').isEnabled(), `${scheme} reload: the Stop control stays enabled while the approval waits`);
       await waitForFocus(page, harness, 'Deny');
       check.eq(await reloadedCard.getAttribute('data-request-id'), `req-change-${scheme}`, `${scheme} reload: the same approval returns`);
       check.eq((await reloadedCard.locator('.approval-title').innerText()).trim(), 'Install Immich', `${scheme} reload: the same action returns`);

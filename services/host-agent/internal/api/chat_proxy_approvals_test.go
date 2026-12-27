@@ -491,3 +491,126 @@ func TestChatProxyStoredApprovalCapabilityOffAfterCacheReset(t *testing.T) {
 	assert.Equal(t, "change", approval["tier"])
 	assert.Equal(t, "deny", forwarded["choice"])
 }
+
+func TestChatProxyPreviewsNeverIncludeToolSecrets(t *testing.T) {
+	mod := chatProxyFixture(t, "http://127.0.0.1:1", true)
+	p := mod.proxy()
+	cases := []struct {
+		name    string
+		tool    string
+		args    map[string]any
+		secrets []string
+	}{
+		{
+			name:    "create user",
+			tool:    "mcp__bloud__bloud_create_user",
+			args:    map[string]any{"username": "alice", "password": "pw-secret-123", "role": "member"},
+			secrets: []string{"pw-secret-123"},
+		},
+		{
+			name:    "add external app",
+			tool:    "mcp__bloud__bloud_add_external_app",
+			args:    map[string]any{"kind": "launcher", "name": "Photos", "url": "https://photos.example.com", "secrets": map[string]any{"apiKey": "ext-secret-456"}},
+			secrets: []string{"ext-secret-456"},
+		},
+		{
+			name:    "add external app without name",
+			tool:    "mcp__bloud__bloud_add_external_app",
+			args:    map[string]any{"kind": "launcher", "values": map[string]any{"tenant": "acme"}, "secrets": map[string]any{"apiKey": "ext-secret-789"}},
+			secrets: []string{"ext-secret-789"},
+		},
+	}
+	for i, tc := range cases {
+		runID := fmt.Sprintf("run-secret-%d", i)
+		started := p.translateEvent(map[string]any{
+			"event": "tool.started", "run_id": runID,
+			"tool_name": tc.tool, "args": tc.args,
+		})
+		startedJSON, err := json.Marshal(started)
+		require.NoError(t, err)
+		approval := p.translateEvent(map[string]any{
+			"event": "approval.request", "run_id": runID,
+			"request_id": fmt.Sprintf("req-secret-%d", i),
+			"choices":    []any{"once", "session", "deny"},
+		})
+		approvalJSON, err := json.Marshal(approval)
+		require.NoError(t, err)
+
+		argsJSON, err := json.Marshal(tc.args)
+		require.NoError(t, err)
+		transcript := p.transcriptBlocks([]map[string]any{{
+			"id": 1.0, "role": "assistant", "content": "",
+			"tool_calls": []any{map[string]any{
+				"id": "call-secret", "function": map[string]any{
+					"name": tc.tool, "arguments": string(argsJSON),
+				},
+			}},
+		}})
+		transcriptJSON, err := json.Marshal(transcript)
+		require.NoError(t, err)
+
+		for _, secret := range tc.secrets {
+			assert.NotContains(t, string(startedJSON), secret, tc.name+": tool preview leaks a secret")
+			assert.NotContains(t, string(approvalJSON), secret, tc.name+": approval preview leaks a secret")
+			assert.NotContains(t, string(transcriptJSON), secret, tc.name+": transcript preview leaks a secret")
+		}
+	}
+}
+
+func TestChatProxyStatusApprovalNeverLeaksSecretsFromSessionMessages(t *testing.T) {
+	const password = "reload-secret-pw"
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_ = json.NewEncoder(w).Encode(map[string]any{"features": map[string]any{
+				"run_events_sse": true, "run_approval_response": true, "session_resources": true, "session_chat_streaming": true,
+			}})
+		case "/v1/runs/run-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"run_id": "run-1", "status": "waiting_for_approval", "session_id": "sess-1",
+				"approval": map[string]any{
+					"event": "approval.request", "run_id": "run-1", "request_id": "req-1",
+					"description": "create a user",
+					"choices":     []any{"once", "session", "deny"},
+				},
+			})
+		case "/api/sessions/sess-1/messages":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"object": "list", "data": []any{
+					map[string]any{
+						"id": 1, "role": "assistant", "content": "",
+						"tool_calls": []any{map[string]any{
+							"id": "call-1",
+							"function": map[string]any{
+								"name":      "mcp__bloud__bloud_create_user",
+								"arguments": `{"username":"alice","password":"` + password + `","role":"member"}`,
+							},
+						}},
+					},
+				},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	router := chi.NewRouter()
+	NewChatRouter(mod, router)
+	host := httptest.NewServer(router)
+	defer host.Close()
+
+	resp, err := http.Get(host.URL + "/chat/runs/run-1")
+	require.NoError(t, err)
+	raw, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	require.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.NotContains(t, string(raw), password)
+	var status map[string]any
+	require.NoError(t, json.Unmarshal(raw, &status))
+	approval, ok := status["approval"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "Create user alice", approval["title"])
+	assert.NotContains(t, fmt.Sprint(approval["preview"]), password)
+}
