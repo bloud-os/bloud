@@ -41,7 +41,7 @@ export async function stopRun(host: ChatRunHost) {
 	host.finishStreaming();
 }
 
-type approvalAnswer = { body?: chatApprovalAnswerResponse | null; error?: string };
+type approvalAnswer = { body?: chatApprovalAnswerResponse; error?: string };
 
 async function postApproval(
 	runId: string,
@@ -63,7 +63,7 @@ function applyApprovalAnswer(
 	host: ChatRunHost,
 	requestId: string,
 	choice: string,
-	body: chatApprovalAnswerResponse | null | undefined
+	body: chatApprovalAnswerResponse | undefined
 ) {
 	const appliedChoice = typeof body?.choice === 'string' ? body.choice : choice;
 	const target = host.blocks.find(
