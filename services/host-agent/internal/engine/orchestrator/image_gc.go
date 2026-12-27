@@ -48,7 +48,7 @@ const imageGCBudget = 30 * time.Second
 // old pin stays owned by Bloud after a catalog change. An untracked image is
 // the operator's and is never a candidate. An image orphaned before the
 // tracked state existed stays untracked, so the collector does not reclaim it
-// until a later catalog pass tracks one of its tags or a later pin bump does.
+// until a later catalog pass declares one of its tags again.
 type imageGCState struct {
 	FirstSeen map[string]time.Time `json:"firstSeen"`
 	Tracked   map[string]bool      `json:"tracked"`
@@ -142,7 +142,8 @@ func (o *Orchestrator) runImageGC(ctx context.Context) {
 	}
 
 	if len(state.FirstSeen) == 0 && len(state.Tracked) == 0 {
-		// Nothing to remember: drop the file.
+		// Nothing to remember: drop the file if it exists. A missing file is
+		// already the empty state, so a failed removal needs no handling.
 		_ = os.Remove(o.imageGCStatePath())
 		return
 	}
@@ -359,9 +360,10 @@ func (o *Orchestrator) imageGCStatePath() string {
 }
 
 // loadImageGCState reads the collector state file. A missing or unreadable
-// file starts the clocks over, which is the conservative direction: nothing
-// is removed before the grace has run from this moment. An old file with no
-// tracked field starts with an empty tracked set, so unknown images stay.
+// file starts the clocks over and drops the tracked set, so nothing is removed
+// before the grace has run from this moment and an image already orphaned on
+// disk is not reclaimed. An old file with no tracked field starts with an
+// empty tracked set, so unknown images stay.
 func (o *Orchestrator) loadImageGCState() *imageGCState {
 	state := &imageGCState{
 		FirstSeen: make(map[string]time.Time),
@@ -372,7 +374,7 @@ func (o *Orchestrator) loadImageGCState() *imageGCState {
 		return state
 	}
 	if err := json.Unmarshal(raw, state); err != nil {
-		o.logger.Warn("image gc: state file is unreadable, starting the clocks over", "error", err)
+		o.logger.Warn("image gc: state file is unreadable, starting the clocks over and dropping the tracked set", "error", err)
 		return &imageGCState{
 			FirstSeen: make(map[string]time.Time),
 			Tracked:   make(map[string]bool),

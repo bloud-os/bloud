@@ -431,6 +431,49 @@ func TestImageGCPreservesAnUntrackedOperatorTag(t *testing.T) {
 
 	assert.Equal(t, []string{"docker.io/library/demo:1.0"}, runtime.removed,
 		"only the tracked catalog tag is removed; the operator tag stays")
+	state := gcStateFile(t, dataDir)
+	assert.Empty(t, state.FirstSeen, "the removed candidate leaves no first-seen entry")
+	assert.Equal(t, map[string]bool{"docker.io/library/demo:2.0": true}, state.Tracked,
+		"only the tracked catalog reference stays")
+}
+
+// TestImageGCKeepsATagDigestPinByItsTag pins the wanted tag-only form of a
+// tag@digest pin: the local image carries the pin's tag but not its digest,
+// and the tag is tracked past the grace, so only the wanted tag keeps it.
+func TestImageGCKeepsATagDigestPinByItsTag(t *testing.T) {
+	dataDir := t.TempDir()
+	appStore := NewFakeAppStore()
+	require.NoError(t, appStore.Install("tool", "Tool", "1.0", nil, nil))
+	catalogCache := NewFakeCatalogCache()
+	catalogCache.AddApp(&catalog.App{
+		CatalogID: "tool",
+		Containers: []catalog.ContainerDef{
+			{Name: "apps-tool", Image: "docker.io/x/tool:1.0@sha256:aaaa"},
+		},
+	})
+	runtime := &gcFakeRuntime{}
+	orch := NewOrchestrator(graph.New(graph.NewMapRepository()), nil, catalogCache, dataDir, newTestLogger(),
+		OrchestratorConfig{
+			Tuning:  TuningConfig{ImageGCGrace: time.Nanosecond},
+			Runtime: RuntimeConfig{Containers: runtime},
+			Stores:  StoresConfig{AppStore: appStore},
+		})
+
+	// Podman reports the tag, not the pin, and the local digest is not the one
+	// the pin names, so the wanted tag-only form is the only reason it stays.
+	runtime.images = []containerruntime.ImageInfo{
+		{ID: "id-tool", Tags: []string{"docker.io/x/tool:1.0"}, Digest: "sha256:bbbb", Size: 80},
+	}
+	seedGCState(t, dataDir, map[string]time.Time{"id-tool": time.Now().Add(-100 * time.Hour)},
+		[]string{"docker.io/x/tool:1.0"})
+
+	orch.runImageGC(context.Background())
+
+	assert.Empty(t, runtime.removed,
+		"the tag-only form of an installed tag@digest pin keeps the image")
+	state := gcStateFile(t, dataDir)
+	assert.Empty(t, state.FirstSeen, "a wanted image is no longer a candidate")
+	assert.Contains(t, state.Tracked, "docker.io/x/tool:1.0")
 }
 
 // TestImageGCReclaimsATagDigestPin pins the "repo:tag@sha256:..." form the
