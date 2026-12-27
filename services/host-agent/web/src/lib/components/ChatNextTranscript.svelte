@@ -2,10 +2,13 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 	// The next-look conversation: the service state panel while Chat cannot
 	// answer, then the empty state with suggestions and the transcript blocks.
+	// Tool calls fold into groups, and the transcript follows the bottom unless
+	// the operator scrolled away.
 	import Icon from './Icon.svelte';
-	import ChatBlockView from './ChatBlockView.svelte';
+	import ChatNextBlockView from './ChatNextBlockView.svelte';
 	import ChatStatePanel from './ChatStatePanel.svelte';
-	import type { ChatBlock } from './chatBlocks';
+	import ChatToolGroup from './ChatToolGroup.svelte';
+	import { groupTranscriptBlocks, type ChatBlock } from './chatBlocks';
 	import type { chatStateResponse } from '$lib/clients/generated/types';
 
 	interface Props {
@@ -48,61 +51,107 @@
 			(block) => block.type === 'approval' && !block.choice && !block.cancelled && !block.capabilityOff
 		)
 	);
+	const items = $derived(groupTranscriptBlocks(blocks));
+	let atBottom = $state(true);
+
+	function onScroll() {
+		const el = scrollEl;
+		if (!el) return;
+		atBottom = el.scrollHeight - el.scrollTop - el.clientHeight <= 60;
+	}
+
+	function jumpToLatest() {
+		const el = scrollEl;
+		if (!el) return;
+		const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+		el.scrollTo({ top: el.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
+		atBottom = true;
+	}
 
 	$effect(() => {
-		void blocks;
+		void items;
 		void pending;
-		if (scrollEl) scrollEl.scrollTop = scrollEl.scrollHeight;
+		if (scrollEl && atBottom) scrollEl.scrollTop = scrollEl.scrollHeight;
 	});
 </script>
 
-<div class="transcript-scroll" bind:this={scrollEl} role="log" aria-live="polite">
-	{#if !ready}
-		<ChatStatePanel state={serviceState} {stateError} />
-	{:else}
-		<div class="transcript">
-			{#if blocks.length === 0 && !pending}
-				<div class="empty">
-					<div class="orb">
-						<Icon name="chat" size={26} />
-					</div>
-					<h2>Ask about your instance</h2>
-					<p>Ask what is installed, what is degraded, or what you could add next.</p>
+<div class="transcript-wrap">
+	<div
+		class="transcript-scroll"
+		bind:this={scrollEl}
+		onscroll={onScroll}
+		role="log"
+		aria-live="polite"
+		aria-label="Chat transcript"
+	>
+		{#if !ready}
+			<ChatStatePanel state={serviceState} {stateError} />
+		{:else}
+			<div class="transcript">
+				{#if blocks.length === 0 && !pending}
+					<div class="empty">
+						<div class="orb">
+							<Icon name="chat" size={26} />
+						</div>
+						<h2>Ask about your instance</h2>
+						<p>Ask what is installed, what is degraded, or what you could add next.</p>
 
-					<div class="suggests">
-						{#each SUGGESTIONS as prompt (prompt)}
-							<button class="suggest" type="button" onclick={() => onsuggest(prompt)}>
-								{prompt}
-							</button>
-						{/each}
+						<div class="suggests">
+							{#each SUGGESTIONS as prompt (prompt)}
+								<button class="suggest" type="button" onclick={() => onsuggest(prompt)}>
+									{prompt}
+								</button>
+							{/each}
+						</div>
 					</div>
-				</div>
-			{/if}
+				{/if}
 
-			{#each blocks as block, i (block.id)}
-				<ChatBlockView
-					{block}
-					index={i}
-					{copiedIndex}
-					{oncopied}
-					{answeringRequestId}
-					{onanswer}
-				/>
-			{/each}
+				{#each items as item (item.kind === 'tool-group' ? item.id : item.block.id)}
+					{#if item.kind === 'tool-group'}
+						<ChatToolGroup blocks={item.blocks} />
+					{:else}
+						<ChatNextBlockView
+							block={item.block}
+							index={item.index}
+							{copiedIndex}
+							{oncopied}
+							{answeringRequestId}
+							{onanswer}
+						/>
+					{/if}
+				{/each}
 
-			{#if pending && !streaming && !toolRunning && !waitingApproval}
-				<div class="message assistant">
-					<div class="bubble bot thinking">
-						<span class="pulse" aria-hidden="true"></span>
-						Thinking...
+				{#if pending && !streaming && !toolRunning && !waitingApproval}
+					<div class="message assistant">
+						<div class="bubble bot thinking">
+							<span class="pulse" aria-hidden="true"></span>
+							Thinking...
+						</div>
 					</div>
-				</div>
-			{/if}
-		</div>
+				{/if}
+			</div>
+		{/if}
+	</div>
+
+	{#if ready && !atBottom}
+		<button class="jump-latest" type="button" onclick={jumpToLatest}>
+			<svg viewBox="0 0 24 24" aria-hidden="true">
+				<path d="M12 5v14M5 12l7 7 7-7" />
+			</svg>
+			Jump to latest
+		</button>
 	{/if}
 </div>
 
 <style>
+	.transcript-wrap {
+		position: relative;
+		flex: 1;
+		min-height: 0;
+		display: flex;
+		flex-direction: column;
+	}
+
 	.transcript-scroll {
 		flex: 1;
 		min-height: 0;
@@ -117,6 +166,42 @@
 		gap: 12px;
 		min-height: 100%;
 		padding: 22px;
+	}
+
+	.jump-latest {
+		position: absolute;
+		left: 50%;
+		bottom: 12px;
+		transform: translateX(-50%);
+		z-index: 6;
+		min-height: 32px;
+		padding: 0 12px;
+		border-radius: 999px;
+		border: 1px solid var(--color-border-strong);
+		background: var(--color-bg-elevated);
+		color: var(--color-text);
+		font-family: var(--font-sans);
+		font-size: 0.7rem;
+		font-weight: 600;
+		box-shadow: var(--shadow-md);
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		cursor: pointer;
+	}
+
+	.jump-latest:hover {
+		background: var(--color-bg-subtle);
+	}
+
+	.jump-latest svg {
+		width: 13px;
+		height: 13px;
+		fill: none;
+		stroke: currentColor;
+		stroke-width: 1.8;
+		stroke-linecap: round;
+		stroke-linejoin: round;
 	}
 
 	.empty {
@@ -151,7 +236,7 @@
 	.empty p {
 		margin: 0;
 		font-family: var(--font-sans);
-		font-size: 0.8125rem;
+		font-size: 0.794rem;
 		line-height: 1.5;
 		color: var(--color-text-secondary);
 	}
@@ -166,13 +251,14 @@
 
 	.suggest {
 		height: 36px;
+		min-height: 36px;
 		padding: 0 13px;
 		border: 0;
 		border-radius: 999px;
 		background: var(--color-bg-subtle);
 		color: var(--color-text-secondary);
 		font-family: var(--font-sans);
-		font-size: 0.75rem;
+		font-size: 0.735rem;
 		font-weight: 500;
 		white-space: nowrap;
 		cursor: pointer;
@@ -195,11 +281,11 @@
 	}
 
 	.bubble {
-		max-width: min(78%, 36rem);
+		max-width: min(78%, 46rem);
 		padding: 10px 14px;
 		border-radius: 18px;
 		font-family: var(--font-sans);
-		font-size: 0.8125rem;
+		font-size: 0.794rem;
 		line-height: 1.45;
 		overflow-wrap: anywhere;
 	}
@@ -260,7 +346,7 @@
 		}
 
 		.empty p {
-			font-size: 0.78rem;
+			font-size: 0.765rem;
 		}
 
 		.suggests {
@@ -271,6 +357,10 @@
 		.suggest {
 			min-height: 44px;
 			height: 44px;
+		}
+
+		.bubble {
+			max-width: 94%;
 		}
 	}
 </style>

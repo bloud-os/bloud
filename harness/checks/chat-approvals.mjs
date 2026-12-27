@@ -373,10 +373,10 @@ export default async function ({ page, check, note, shot, session, harness }) {
       await sendPrompt(page, `install immich ${MARKERS.capabilityOff}`);
       const offCard = page.locator('.approval-card').last();
       await offCard.waitFor({ state: 'visible', timeout: 15_000 });
-      check.includes(await offCard.locator('.approval-off').innerText(), 'Agent changes are off.', `${scheme} capability off: the card says changes are off`);
-      const link = offCard.locator('.approval-settings');
-      check.eq((await link.innerText()).trim(), 'Open Settings', `${scheme} capability off: the Settings link is shown`);
-      check.ok((await link.getAttribute('href'))?.endsWith('/settings/ai'), `${scheme} capability off: the link opens AI settings`);
+      const offText = await offCard.locator('.approval-off').innerText();
+      check.includes(offText, 'Agent changes are off.', `${scheme} capability off: the card says changes are off`);
+      check.includes(offText, 'Connect an agent', `${scheme} capability off: the card points to Connect an agent`);
+      check.includes(offText, 'Allow agents to change this instance', `${scheme} capability off: the card names the write checkbox`);
       check.eq(await choiceLabels(offCard), [], `${scheme} capability off: no approval choices are offered`);
       check.includes(await offCard.locator('.approval-answer').innerText(), 'Denied', `${scheme} capability off: the proxy denial is shown`);
       note(`${scheme} capability off: ${await shot(`chat-approval-capability-off-${scheme}`)}`);

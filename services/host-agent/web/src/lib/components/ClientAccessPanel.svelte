@@ -103,32 +103,12 @@
 				<p class="credential-reaches">{cred.reaches}</p>
 			{/if}
 
-			{#if revealed[cred.secret]}
-				<div class="revealed-value">
-					<code>{revealed[cred.secret]}</code>
-					<Button variant="secondary" size="sm" onclick={() => copy(cred.secret)}>
-						{copied === cred.secret ? 'Copied' : 'Copy'}
-					</Button>
-				</div>
-				{#if cred.reveal === 'once'}
-					<p class="hint">
-						This value will not be shown again. If you lose it, rotate to get one
-						that can be shown.
-						{#if cred.revokesSessions}Rotating logs out every signed-in device.{/if}
-					</p>
-				{/if}
-			{:else if canReveal(cred)}
-				<Button variant="primary" size="sm" onclick={() => reveal(cred.secret)} disabled={busy !== null}>
-					{busy === cred.secret ? 'Revealing…' : 'Reveal'}
-				</Button>
-			{:else if cred.revealed && cred.reveal === 'once'}
-				<p class="hint">
-					This value was already revealed and cannot be shown again. Rotate to
-					get a new one you can reveal.
-				</p>
-			{/if}
-
 			<div class="credential-actions">
+				{#if !revealed[cred.secret] && canReveal(cred)}
+					<Button variant="primary" size="sm" onclick={() => reveal(cred.secret)} disabled={busy !== null}>
+						{busy === cred.secret ? 'Revealing…' : 'Reveal'}
+					</Button>
+				{/if}
 				{#if rotateAllowed(cred)}
 					<Button
 						variant="secondary"
@@ -150,6 +130,27 @@
 					</Button>
 				{/if}
 			</div>
+
+			{#if revealed[cred.secret]}
+				<div class="revealed-value">
+					<code>{revealed[cred.secret]}</code>
+					<Button variant="secondary" size="sm" onclick={() => copy(cred.secret)}>
+						{copied === cred.secret ? 'Copied' : 'Copy'}
+					</Button>
+				</div>
+				{#if cred.reveal === 'once'}
+					<p class="hint">
+						This value will not be shown again. If you lose it, rotate to get one
+						that can be shown.
+						{#if cred.revokesSessions}Rotating logs out every signed-in device.{/if}
+					</p>
+				{/if}
+			{:else if cred.revealed && cred.reveal === 'once'}
+				<p class="hint">
+					This value was already revealed and cannot be shown again. Rotate to
+					get a new one you can reveal.
+				</p>
+			{/if}
 
 			<p class="hint">
 				{#if cred.revokesSessions}
@@ -204,7 +205,7 @@
 		display: flex;
 		align-items: center;
 		gap: var(--space-sm);
-		margin-bottom: var(--space-sm);
+		margin: var(--space-sm) 0;
 	}
 
 	.revealed-value code {

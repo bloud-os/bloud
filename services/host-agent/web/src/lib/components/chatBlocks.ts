@@ -235,3 +235,32 @@ export function storedBlockMap(blocks: StoredBlock[]): ChatBlock[] {
 	}
 	return mapped;
 }
+
+export type ChatTranscriptItem =
+	| { kind: 'block'; block: ChatBlock; index: number }
+	| { kind: 'tool-group'; id: string; blocks: ChatBlock[] };
+
+/** Group consecutive tool calls into one collapsible run. */
+export function groupTranscriptBlocks(blocks: ChatBlock[]): ChatTranscriptItem[] {
+	const items: ChatTranscriptItem[] = [];
+	let group: Extract<ChatTranscriptItem, { kind: 'tool-group' }> | null = null;
+	blocks.forEach((block, index) => {
+		if (block.type === 'tool') {
+			if (!group) {
+				group = { kind: 'tool-group', id: `tools-${block.id}`, blocks: [] };
+				items.push(group);
+			}
+			group.blocks.push(block);
+			return;
+		}
+		group = null;
+		items.push({ kind: 'block', block, index });
+	});
+	return items;
+}
+
+export function formatDuration(seconds?: number): string {
+	if (!seconds || seconds <= 0) return '';
+	if (seconds < 1) return `${(Math.round(seconds * 10) / 10).toFixed(1)}s`;
+	return `${Math.round(seconds)}s`;
+}

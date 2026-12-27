@@ -26,15 +26,20 @@ describe('mcpEndpointURL', () => {
 });
 
 // The panel copy must match the actual exposure: the endpoint shares the
-// front-door origin with the dashboard, behind its bearer.
+// front-door origin with the dashboard, behind its bearer. Both the classic
+// disclosure and the next-look header menu carry it.
 describe('MCP panel copy', () => {
-	const panel = readFileSync(
-		join(new URL('../../..', import.meta.url).pathname, 'lib/components/McpConnectionPanel.svelte'),
-		'utf8',
+	const panels = ['McpConnectionPanel.svelte', 'ChatAgentMenu.svelte'].map((name) =>
+		readFileSync(
+			join(new URL('../../..', import.meta.url).pathname, 'lib/components', name),
+			'utf8',
+		),
 	);
 
 	it('says the endpoint is on the front door origin', () => {
-		expect(panel).toContain('MCP endpoint');
-		expect(panel).toContain('front door');
+		for (const panel of panels) {
+			expect(panel).toContain('MCP endpoint');
+			expect(panel).toContain('front door');
+		}
 	});
 });
