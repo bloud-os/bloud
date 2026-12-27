@@ -198,6 +198,14 @@ func (r *Recorder) recordCall(method, path string) {
 	r.calls = append(r.calls, method+" "+path)
 }
 
+func (r *Recorder) recordExec(node string, cmd []string) {
+	r.recordCall("EXEC "+node, strings.Join(cmd, " "))
+}
+
+func (r *Recorder) recordRestart(node string) {
+	r.recordCall("RESTART", node)
+}
+
 func (r *Recorder) count() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()

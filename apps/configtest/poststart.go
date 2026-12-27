@@ -44,10 +44,14 @@ func AnsweringDeps(t *testing.T) (configurator.Deps, *Recorder) {
 		Secrets: goldenSecrets{},
 		HTTP:    answeringFactory{transport: transport, logger: quietLogger()},
 		Runtime: configurator.RuntimeDeps{
-			Exec: func(context.Context, string, map[string]string, []string) ([]byte, error) {
+			Exec: func(_ context.Context, node string, _ map[string]string, cmd []string) ([]byte, error) {
+				rec.recordExec(node, cmd)
 				return nil, nil
 			},
-			RestartContainer: func(context.Context, string) error { return nil },
+			RestartContainer: func(_ context.Context, node string) error {
+				rec.recordRestart(node)
+				return nil
+			},
 			ContainerRunning: func(context.Context, string) (bool, error) { return true, nil },
 		},
 	}
@@ -125,7 +129,7 @@ func postStartIdempotent(t *testing.T, tc Case) error {
 
 	if !tc.AllowPostStartCalls {
 		if calls := rec.callsSince(firstCalls); len(calls) > 0 {
-			return fmt.Errorf("%s: second PostStart made %d HTTP call(s) %v; PostStart must converge without calling again, or the conformance table must declare a documented exception",
+			return fmt.Errorf("%s: second PostStart made %d call(s) %v; PostStart must converge without calling again, or the conformance table must declare a documented exception",
 				tc.Node, len(calls), calls)
 		}
 	}

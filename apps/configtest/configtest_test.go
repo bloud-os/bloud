@@ -157,6 +157,65 @@ func TestAssertPostStartIdempotentRejectsSecondCall(t *testing.T) {
 	}
 }
 
+// postStartExecConfigurator invokes the container runtime on every PostStart
+// pass, which is the non-idempotent runtime behaviour the assertion rejects.
+type postStartExecConfigurator struct {
+	exec configurator.ExecFunc
+}
+
+func (c postStartExecConfigurator) Name() string { return "test-poststart-exec" }
+
+func (c postStartExecConfigurator) PreStart(context.Context, *configurator.AppState) (configurator.PreStartResult, error) {
+	return configurator.NoRestart(), nil
+}
+
+func (c postStartExecConfigurator) PostStart(ctx context.Context, _ *configurator.AppState) error {
+	_, err := c.exec(ctx, "apps-test", nil, []string{"true"})
+	return err
+}
+
+func TestAssertPostStartIdempotentRejectsSecondExec(t *testing.T) {
+	configurator.MustRegisterFactory("test-poststart-exec", func(deps configurator.Deps) configurator.NodeLifecycle {
+		return postStartExecConfigurator{exec: deps.Runtime.Exec}
+	})
+	tc := Case{
+		Node:  "test-poststart-exec",
+		State: testState,
+	}
+	if err := postStartIdempotent(t, tc); err == nil {
+		t.Fatal("AssertPostStartIdempotent accepted a configurator whose second PostStart executed a command")
+	}
+}
+
+// postStartRestartConfigurator restarts its container on every PostStart pass,
+// which is the non-idempotent runtime behaviour the assertion rejects.
+type postStartRestartConfigurator struct {
+	restart func(context.Context, string) error
+}
+
+func (c postStartRestartConfigurator) Name() string { return "test-poststart-restart" }
+
+func (c postStartRestartConfigurator) PreStart(context.Context, *configurator.AppState) (configurator.PreStartResult, error) {
+	return configurator.NoRestart(), nil
+}
+
+func (c postStartRestartConfigurator) PostStart(ctx context.Context, _ *configurator.AppState) error {
+	return c.restart(ctx, "apps-test")
+}
+
+func TestAssertPostStartIdempotentRejectsSecondRestart(t *testing.T) {
+	configurator.MustRegisterFactory("test-poststart-restart", func(deps configurator.Deps) configurator.NodeLifecycle {
+		return postStartRestartConfigurator{restart: deps.Runtime.RestartContainer}
+	})
+	tc := Case{
+		Node:  "test-poststart-restart",
+		State: testState,
+	}
+	if err := postStartIdempotent(t, tc); err == nil {
+		t.Fatal("AssertPostStartIdempotent accepted a configurator whose second PostStart restarted its container")
+	}
+}
+
 // postStartFailingConfigurator returns an error from PostStart, as a
 // configurator that never reached its write or probe would.
 type postStartFailingConfigurator struct {

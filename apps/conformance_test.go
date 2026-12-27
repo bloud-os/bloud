@@ -66,7 +66,7 @@ var conformanceTable = []appSpec{
 	{Dir: "cinny", Node: "apps-cinny"},
 	{Dir: "coder", Node: "apps-coder", WithSSO: true},
 	{Dir: "dav-mcp", Node: "apps-dav-mcp", PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired CalDAV credential can stop working without a config change"},
-	{Dir: "forgejo", Node: "apps-forgejo", WithSSO: true},
+	{Dir: "forgejo", Node: "apps-forgejo", WithSSO: true, PostStartException: "PostStart re-applies the Bloud OIDC sign-in source on every pass, because Forgejo cannot read the source back to diff it"},
 	{Dir: "hermes", Node: "apps-hermes", WithSSO: true, PostStartException: "PostStart verifies the live dashboard and OIDC provider, re-reads the app's agent API key for rotation, and repairs the memory plugin every pass"},
 	{Dir: "hermes-webui", Node: "apps-hermes-webui", WithSSO: true, WithAgent: true},
 	// Both halves of the split front door. The server node writes the env file its
@@ -209,8 +209,7 @@ func stateForSpec(spec appSpec) func(dataDir, bloudDataDir string) *configurator
 // stateForSpecVariant builds the AppState for one provider variant of a row.
 // The metadata's SSO strategy decides which provider the present variant
 // carries: OIDC for native-oidc, LDAP for ldap. The absent variant carries
-// neither and leaves SSO off, which is the state buildAppState produces when
-// no provider output is resolved.
+// neither and leaves SSO off.
 func stateForSpecVariant(spec appSpec, md configtest.Metadata, variant providerVariant) func(dataDir, bloudDataDir string) *configurator.AppState {
 	return func(dataDir, bloudDataDir string) *configurator.AppState {
 		st := &configurator.AppState{
