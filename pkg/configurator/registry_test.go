@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"testing"
 )
 
@@ -111,5 +112,29 @@ func TestRegistryRegisterTakesPrecedenceOverFactory(t *testing.T) {
 
 	if got := r.Get("test-override-app"); got != NodeLifecycle(direct) {
 		t.Fatal("Register() instance should take precedence over the factory")
+	}
+}
+
+func TestFactoryNamesSorted(t *testing.T) {
+	names := []string{"test-factory-names-z", "test-factory-names-a", "test-factory-names-m"}
+	for _, name := range names {
+		RegisterFactory(name, func(Deps) (NodeLifecycle, error) {
+			return &stubConfigurator{name: name}, nil
+		})
+	}
+	t.Cleanup(func() {
+		for _, name := range names {
+			unregisterFactoryForTest(name)
+		}
+	})
+
+	got := FactoryNames()
+	if !slices.IsSorted(got) {
+		t.Fatalf("FactoryNames() = %v, want sorted order", got)
+	}
+	for _, name := range names {
+		if !slices.Contains(got, name) {
+			t.Fatalf("FactoryNames() = %v, want it to contain %q", got, name)
+		}
 	}
 }

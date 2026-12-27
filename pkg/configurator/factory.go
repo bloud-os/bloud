@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"sort"
 	"sync"
 )
 
@@ -155,14 +156,15 @@ func lookupFactory(nodeName string) (Factory, bool) {
 	return f, ok
 }
 
-// factoryNames returns the names of all registered factories (for logging).
-func factoryNames() []string {
+// FactoryNames returns the sorted names of all registered factories.
+func FactoryNames() []string {
 	factoryMu.RLock()
 	defer factoryMu.RUnlock()
 	names := make([]string, 0, len(nodeFactories))
 	for name := range nodeFactories {
 		names = append(names, name)
 	}
+	sort.Strings(names)
 	return names
 }
 

@@ -21,12 +21,10 @@ agree about every contract, and nothing today proves that they agree:
    endpoint and nothing in the fast tier sees it.
 
 3. **Coverage is registry-driven, not catalog-driven.** The completeness test
-   (`apps/conformance_test.go:116`) pins the table against `NodeNames()`
-   (`apps/registry.go:66`), which is a hand-maintained list. A new app directory
-   with a `metadata.yaml` and a `registration.go` that forgets a `NodeNames()`
-   entry is caught by `TestRegisterAll` (`apps/registry_test.go`), but a new app
-   whose SSO or contract variant is not exercised is caught by nothing: each
-   table row runs one variant, not both.
+   (`apps/conformance_test.go:122`) pins the table against the runtime factory
+   registry (`configurator.FactoryNames()`), not the catalog. A new app whose
+   SSO or contract variant is not exercised is caught by nothing: each table
+   row runs one variant, not both.
 
 4. **A contract change has no reviewed diff.** The contract table
    (`contracts.go:49`) is plain Go. `TestContractBindersComplete`
@@ -108,14 +106,14 @@ part of the gate.
 
 **What is missing, and the mechanism that closes it.**
 
-- *Every app covered.* The completeness test walks the registry. Add a
-  catalog-driven completeness test in the `apps` package that walks
-  `apps/*/metadata.yaml` directly, and for every app directory that declares a
-  `registration.go`, asserts that each node the app registers appears in
+- *Every app covered.* The completeness test walks the runtime factory
+  registry. Add a catalog-driven completeness test in the `apps` package that
+  walks `apps/*/metadata.yaml` directly, and for every app directory that
+  declares a `registration.go`, asserts that the directory has a row in
   `conformanceTable`. This is the failure the brief asks for: a new app whose
   `metadata.yaml` lands without a conformance row fails the test by name. The
   existing registry-driven test stays, because it catches a row that names a
-  node the registry does not register.
+  node the factory registry does not register.
 - *SSO and LDAP variants.* A row today runs one variant: `WithSSO` rows run with
   OIDC on, other rows run with it off. Add the missing half as a second
   assertion per row: every `native-oidc` or `ldap` app runs PreStart once with
@@ -132,7 +130,7 @@ part of the gate.
 - *The wait budget.* Already enforced. No new mechanism.
 
 **Failure messages.** The coverage test fails with:
-`app "foo" declares configurators [apps-foo] but has no conformance table row`.
+`app "foo" declares configurators but has no conformance table row`.
 The wait-budget test already names the file and both budgets it compares.
 
 ### Decision 3: defer contract version fields
@@ -255,8 +253,8 @@ as a diff the app author reviews, which is the point.
   as part of the conformance gate.
 - `TestContractRegistryGolden` (new, in `internal/catalog`): the serialized
   contract table matches its golden file.
-- Existing completeness and pairing tests stay and keep their exact failure
-  text.
+- Existing completeness and pairing tests stay, and still fail on any drift
+  between the conformance table, the factory registry, and the catalog.
 
 An example failure message, from the golden test:
 
