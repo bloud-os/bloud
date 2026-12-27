@@ -1,5 +1,54 @@
 # Changelog
 
+## [v0.3.0] - 2026-12-27
+
+### Added
+
+- The chat header now offers a Connect an agent menu with the endpoint, agent bearer, and write switch. (#330)
+- The chat sessions pane can search conversations, and it overlays the conversation on a phone. (#330)
+- The assistant can list and search the apps available to install. (#328)
+- An admin checkbox under Connect an agent lets agents change the instance after approval. (#328)
+- The chat page shows reasoning, commentary, and tool cards for each answer, and shows the same cards after you reload the conversation. (#305)
+- The chat page shows when the assistant is starting, or when no AI endpoint is set, with a link to Settings. (#305)
+- You can rename a chat conversation. (#305)
+- Setting up an AI endpoint under Settings now installs Hermes by itself, and the MCP servers for your installed apps are installed with them. (#301)
+- A new dashboard experience you can switch to from the account menu, with a compact Home launcher and health card, a full-page catalog, and a top search that finds apps or starts a Chat question. (#261)
+- An app sheet that explains what Bloud sets up for an app and shows which apps use it or work with it, with links between connected apps. (#261)
+- Settings is now a grouped list with its own pages for the host address and time zone, accounts, AI models, and advanced tools. (#261)
+- An Advanced page that lists installed apps and keeps system services behind a toggle, plus dedicated Terminal and searchable Logs pages. (#261)
+- AI settings shown as plain-language cards for Chat, speech to text, text to speech, and embeddings. (#261)
+- Light and dark screenshots of every screen in the dashboard redesign mock, at phone, tablet, and desktop widths. (#249)
+- The README now plays a short demo that installs apps, shows how they connect, and signs in to each app with the same Bloud account. (#227)
+- The README now plays a short demo that installs Home Assistant, AFFiNE, their MCP servers, and Hermes, then shows the developer graph and one Bloud sign-in. (#211)
+- The README now plays a short demo that installs Home Assistant, AFFiNE, their MCP servers, and Hermes, then shows the developer graph and one Bloud sign-in. (#209)
+
+### Changed
+
+- Tool calls in a reply group into one expandable list with their results and links. (#330)
+- Reasoning blocks show a preview, and long conversations offer a Jump to latest button. (#330)
+- The chat page fills the window on desktop and phones without scrolling the whole page. (#330)
+- An upgrade that removes old chat history now writes the removed message and session counts to the server log. (#321)
+- Hermes and these MCP servers no longer appear in the catalog, and you cannot install or remove them by hand. They appear in an Automatic group in the installed list. Clearing the AI endpoint removes them and keeps their data. (#301)
+- The new dashboard look is now the default. You can switch back to the classic look from the account menu for this release. (#265)
+- Chat has the new look, keeps suggested prompts, and explains when no AI endpoint is set up. (#261)
+- A newer push to a branch now stops older CI runs for that branch, so superseded runs no longer spend runner minutes. (#256)
+- Documentation now points to the current debt ledger instead of outdated review snapshots. (#173)
+
+### Fixed
+
+- Chat answers keep their spaces, and reasoning is a compact disclosure shown above the answer. (#328)
+- The assistant can use the Bloud MCP tools again and asks for approval before it changes an app. (#328)
+- Chat session titles and tool cards are easier to read. (#328)
+- Automatic image cleanup now removes only old app images, so images you build or pull yourself stay on disk. (#318)
+- An update no longer removes Hermes or an MCP app that you installed by hand while no AI endpoint is configured. (#319)
+- Removing Home Assistant now completes when Home Assistant is stopped or its stored token is no longer accepted. (#320)
+- The upgrade and rollback guides now state the backup and restore steps that a rollback needs. (#322)
+- The new look is easier to use on a phone and with a keyboard, with larger tap targets, clearer status labels, and a terminal that does not trap Tab. (#261)
+- Removing Home Assistant now finishes after Bloud has minted its companion token. (#211)
+- Removing Home Assistant now finishes after Bloud has minted its companion token. (#209)
+- The dashboard shows the image download percentage while an app installs on Podman 5. (#193)
+- The install script no longer requires the GitHub CLI or a GitHub sign-in. (#105)
+
 ## [v0.2.14] - 2026-12-22
 
 ### Added
