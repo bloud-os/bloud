@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"math"
 	"slices"
 	"sort"
 	"strings"
@@ -211,41 +210,21 @@ func (m *mcpModule) appConfigKeyError(appID string, app *catalog.App, key string
 }
 
 // mcpConfigValue validates one tool argument against the declared field type
-// and returns the value in the form the field carries. An int field accepts a
-// JSON number only when it is whole: a fractional value never matches the int
-// type, the same rule the stored-value rule follows.
+// through the orchestrator's type rule, then checks the enum. The error names
+// the key and the declared type so the caller can correct the call.
 func mcpConfigValue(key string, field catalog.ConfigField, value any) (any, error) {
 	switch field.Type {
-	case "bool":
-		b, ok := value.(bool)
-		if !ok {
-			return nil, fmt.Errorf("value for key %q must be a bool", key)
-		}
-		return b, nil
-	case "string":
-		s, ok := value.(string)
-		if !ok {
-			return nil, fmt.Errorf("value for key %q must be a string", key)
-		}
-		if len(field.Enum) > 0 && !slices.Contains(field.Enum, s) {
-			return nil, fmt.Errorf("value %q for key %q is not one of: %s",
-				s, key, strings.Join(field.Enum, ", "))
-		}
-		return s, nil
-	case "int":
-		switch n := value.(type) {
-		case int:
-			return n, nil
-		case int64:
-			return int(n), nil
-		case float64:
-			if n == math.Trunc(n) {
-				return int(n), nil
-			}
-			return nil, fmt.Errorf("value for key %q must be an int", key)
-		}
-		return nil, fmt.Errorf("value for key %q must be an int", key)
+	case "bool", "string", "int":
 	default:
 		return nil, fmt.Errorf("key %q declares an unknown type %q", key, field.Type)
 	}
+	coerced, ok := orchestrator.ConfigValueForType(field.Type, value)
+	if !ok {
+		return nil, fmt.Errorf("value for key %q must be a %s", key, field.Type)
+	}
+	if s, isString := coerced.(string); isString && len(field.Enum) > 0 && !slices.Contains(field.Enum, s) {
+		return nil, fmt.Errorf("value %q for key %q is not one of: %s",
+			s, key, strings.Join(field.Enum, ", "))
+	}
+	return coerced, nil
 }

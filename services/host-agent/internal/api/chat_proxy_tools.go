@@ -115,11 +115,7 @@ func (p *chatProxy) catalogProvider(server string) (string, string, bool) {
 			if !has {
 				continue
 			}
-			name := offer.Values["serverName"]
-			if name == "" {
-				name = app.CatalogID
-			}
-			if name == server {
+			if offer.Values["serverName"] == server {
 				return app.CatalogID, app.DisplayName, true
 			}
 		}
@@ -208,30 +204,17 @@ func humanizeToolName(name string) string {
 	return strings.ReplaceAll(strings.TrimSpace(name), "_", " ")
 }
 
-var approvalTitleTemplates = map[string]string{
-	"bloud_uninstall_app":    "Uninstall {{app}}",
-	"bloud_install_app":      "Install {{app}}",
-	"bloud_rename_app":       "Rename {{app}} to {{displayName}}",
-	"bloud_refresh_catalog":  "Reload the app catalog",
-	"bloud_set_app_config":   "Change {{key}} on {{app}}",
-	"bloud_set_setting":      "Change the {{key}} setting",
-	"bloud_create_user":      "Create user {{username}}",
-	"bloud_add_external_app": "Add {{name}}",
-	"bloud_delete_user":      "Delete user {{username}}",
-	"bloud_app_exec":         "Run a command inside {{app}}",
-}
-
-func (p *chatProxy) renderApprovalTitle(bare string, args map[string]any, _ mcp.ToolSpec) string {
-	template, ok := approvalTitleTemplates[bare]
-	if !ok {
+func (p *chatProxy) renderApprovalTitle(bare string, args map[string]any, spec mcp.ToolSpec) string {
+	template := spec.ApprovalTitle
+	if spec.ApprovalTitleClearData != "" && jsonBool(args, "clearData") {
+		template = spec.ApprovalTitleClearData
+	}
+	if template == "" {
 		title := strings.ReplaceAll(bare, "_", " ")
 		if title == "" {
 			return ""
 		}
 		return strings.ToUpper(title[:1]) + title[1:]
-	}
-	if bare == "bloud_uninstall_app" && jsonBool(args, "clearData") {
-		template = "Uninstall {{app}} and delete its data"
 	}
 	values := map[string]string{
 		"app":         stringValue(args, "app"),
@@ -239,6 +222,7 @@ func (p *chatProxy) renderApprovalTitle(bare string, args map[string]any, _ mcp.
 		"key":         stringValue(args, "key"),
 		"username":    stringValue(args, "username"),
 		"name":        stringValue(args, "name"),
+		"instance":    "this instance",
 	}
 	if values["app"] != "" {
 		values["app"] = p.resolveAppArg(values["app"])

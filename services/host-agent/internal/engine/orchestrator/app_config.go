@@ -49,7 +49,7 @@ func BuildAppConfig(catalogApp *catalog.App, stored map[string]any) map[string]a
 		if !declared {
 			continue
 		}
-		if coerced, ok := configValueForType(field.Type, value); ok {
+		if coerced, ok := ConfigValueForType(field.Type, value); ok {
 			out[name] = coerced
 		}
 	}
@@ -72,10 +72,11 @@ func configDefaultValue(field catalog.ConfigField) any {
 	}
 }
 
-// configValueForType reports whether a stored value carries the field's
+// ConfigValueForType reports whether a stored value carries the field's
 // type, and returns it in the form the field declares. Stored values arrive
-// from JSON, where a number is a float64 until normalized to an int.
-func configValueForType(typ string, value any) (any, bool) {
+// from JSON, where a number is a float64 until normalized to an int. The MCP
+// config tool calls it, so one type rule serves both reads and writes.
+func ConfigValueForType(typ string, value any) (any, bool) {
 	switch typ {
 	case "bool":
 		b, ok := value.(bool)
