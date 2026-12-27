@@ -328,17 +328,7 @@ func (o *Orchestrator) refreshNodeRevisions(
 	state *configurator.AppState,
 	entries []edgeHashEntry,
 ) {
-	publicURL := ""
-	if state.PrimaryBaseURL != nil {
-		publicURL = state.PrimaryBaseURL()
-	}
-	bootstrap := canonicalHash(nodeBootstrapInput{
-		SSOEnabled: state.SSOEnabled,
-		LDAP:       state.LDAP,
-		OIDC:       state.OIDC,
-		Config:     state.Config,
-		PublicURL:  publicURL,
-	})
+	bootstrap, publicURL := nodeBootstrapHash(state)
 	desired := nodeConfigHash(bootstrap, entries)
 	snap := nodeSnapshot{Bootstrap: bootstrap, PublicURL: publicURL}
 	for _, nodeID := range nodeIDsForApp(appName, catalogApp) {

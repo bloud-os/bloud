@@ -637,3 +637,86 @@ func TestRevisionReadErrorPreservesNodeRow(t *testing.T) {
 	assert.Equal(t, before.Desired, after.Desired, "a failed read must not overwrite the desired hash")
 	assert.Equal(t, before.Applied, after.Applied, "a failed read must not clear the applied hash")
 }
+
+func TestRevisionCleanNodeSkipsConfigResync(t *testing.T) {
+	h := newRevisionHarness(t)
+
+	h.pass(t)
+	prestarts, poststarts := h.cfg.counts()
+	require.Equal(t, 1, prestarts)
+	require.Equal(t, 1, poststarts)
+
+	h.pass(t)
+	prestarts, poststarts = h.cfg.counts()
+	assert.Equal(t, 1, prestarts, "a node with a clean revision runs no PreStart on the next pass")
+	assert.Equal(t, 1, poststarts, "a node with a clean revision runs no PostStart on the next pass")
+}
+
+func TestRevisionRotatedSecretStaleRerunsConfigurator(t *testing.T) {
+	h := newRevisionHarness(t)
+
+	h.pass(t)
+	h.secrets.publish("prowlarr", "apiKey", "key-two")
+	h.pass(t)
+
+	prestarts, poststarts := h.cfg.counts()
+	assert.Equal(t, 2, prestarts, "a rotated provider secret makes the edge stale and re-runs PreStart")
+	assert.Equal(t, 2, poststarts, "a rotated provider secret makes the edge stale and re-runs PostStart")
+
+	rows, err := h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, rows[0].Desired, rows[0].Applied)
+	assert.Empty(t, h.orch.Status().StaleIntegrations)
+}
+
+func TestRevisionCleanNodeStaysWithheldWhenDependencyErrors(t *testing.T) {
+	const (
+		providerNode = "apps-prowlarr"
+		consumerNode = "apps-sonarr"
+	)
+	g := graph.New(graph.NewMapRepository())
+	require.NoError(t, g.AddNode(providerNode))
+	require.NoError(t, g.AddNode(consumerNode))
+	require.NoError(t, g.AddEdge(consumerNode, providerNode))
+	require.NoError(t, g.SetTargetStatus(providerNode, graph.StatusRunning))
+	require.NoError(t, g.SetActualStatus(providerNode, graph.StatusRunning, ""))
+	require.NoError(t, g.SetTargetStatus(consumerNode, graph.StatusRunning))
+	require.NoError(t, g.SetActualStatus(consumerNode, graph.StatusRunning, ""))
+
+	apps := NewFakeAppStore()
+	install(t, apps, "sonarr", nil)
+	install(t, apps, "prowlarr", nil)
+	consumer := consumerApp("sonarr", "pvr", catalog.Integration{Requires: []string{"apiKey"}}, "prowlarr")
+	consumer.Containers = []catalog.ContainerDef{{Name: consumerNode, Image: "example/sonarr:1"}}
+	provider := providerApp("prowlarr", 9696, "pvr", catalog.ContractProvides{Secrets: []string{"apiKey"}})
+	cache := NewFakeCatalogCache()
+	cache.AddApp(consumer)
+	cache.AddApp(provider)
+
+	secrets := newFakeSecrets()
+	secrets.publish("prowlarr", "apiKey", "key-one")
+	providerCfg := &switchableConfigurator{node: providerNode}
+	consumerCfg := &switchableConfigurator{node: consumerNode}
+	registry := new(MockConfiguratorRegistry)
+	registry.On("Get", providerNode).Return(providerCfg).Maybe()
+	registry.On("Get", consumerNode).Return(consumerCfg).Maybe()
+	revs := store.NewRevisionStore(testdb.SetupTestDB(t))
+	orch := NewOrchestrator(g, registry, cache, t.TempDir(), newTestLogger(), OrchestratorConfig{
+		Tuning: TuningConfig{HealthCheckTimeout: 100 * time.Millisecond},
+		Stores: StoresConfig{AppStore: apps, Secrets: secrets, Revisions: revs},
+	})
+	orch.registerContainerOwner(providerNode, "prowlarr")
+	orch.registerContainerOwner(consumerNode, "sonarr")
+
+	require.NoError(t, orch.Reconcile(context.Background()))
+	consumerBefore, consumerAfter := consumerCfg.counts()
+	require.Equal(t, 1, consumerBefore)
+	require.Equal(t, 1, consumerAfter)
+
+	require.NoError(t, g.SetActualStatus(providerNode, graph.StatusError, "boom"))
+	require.NoError(t, orch.Reconcile(context.Background()))
+	consumerBefore, consumerAfter = consumerCfg.counts()
+	assert.Equal(t, 1, consumerBefore, "a direct dependency in ERROR still withholds the resync PreStart")
+	assert.Equal(t, 1, consumerAfter, "a direct dependency in ERROR still withholds the resync PostStart")
+}

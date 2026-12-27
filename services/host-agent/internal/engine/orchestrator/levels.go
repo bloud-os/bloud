@@ -203,6 +203,11 @@ func (o *Orchestrator) readyForConfigResync(id string) (bool, error) {
 			return false, nil
 		}
 	}
+	if o.nodeRevisionClean(id) {
+		o.logger.Info("skipping config resync: node revision is clean", "app", id)
+		o.clearWaitingReason(id)
+		return false, nil
+	}
 	o.clearWaitingReason(id)
 	return true, nil
 }
