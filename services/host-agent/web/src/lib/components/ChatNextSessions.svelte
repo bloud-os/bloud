@@ -244,8 +244,13 @@
 		flex: 1;
 		min-width: 0;
 		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		line-height: 1.25;
+		padding-top: 6px;
+		padding-bottom: 6px;
 	}
 
 	.session-row.active .sess-title {
@@ -280,6 +285,28 @@
 		background: transparent;
 		color: var(--color-text-muted);
 		cursor: pointer;
+	}
+
+	.sess-rename-btn,
+	.sess-delete {
+		opacity: 0;
+		transition: opacity 0.15s ease;
+	}
+
+	.session-row:hover .sess-rename-btn,
+	.session-row:hover .sess-delete,
+	.session-row:focus-within .sess-rename-btn,
+	.session-row:focus-within .sess-delete,
+	.session-row.active .sess-rename-btn,
+	.session-row.active .sess-delete {
+		opacity: 1;
+	}
+
+	@media (hover: none) {
+		.sess-rename-btn,
+		.sess-delete {
+			opacity: 1;
+		}
 	}
 
 	.sess-rename-btn:hover {

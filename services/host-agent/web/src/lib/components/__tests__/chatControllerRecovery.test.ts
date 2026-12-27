@@ -90,6 +90,49 @@ describe('chatController reasoning reconciliation', () => {
 		expect(reasoning).toHaveLength(1);
 		expect(reasoning[0].text).toBe(full);
 	});
+
+	it('merges a commentary event with the assistant text already streamed for it', async () => {
+		const fetchMock = vi.fn(async (url: string) => {
+			if (url === '/api/chat/turns') {
+				return sseResponse([
+					'data: {"type":"session","id":"s1"}\n\n',
+					'data: {"type":"delta","text":"Working on it."}\n\n',
+					'data: {"type":"tool_started","tool_call_id":"c1","name":"terminal"}\n\n',
+					'data: {"type":"commentary","text":"Working on it."}\n\n',
+					'data: {"type":"done"}\n\n'
+				]);
+			}
+			return jsonResponse([]);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const chat = createChatController();
+
+		await chat.send('go');
+
+		const types = chat.blocks.map((block) => block.type);
+		expect(types.filter((type) => type === 'commentary')).toHaveLength(1);
+		expect(types.filter((type) => type === 'assistant')).toHaveLength(0);
+	});
+
+	it('places reasoning that arrives after the answer above it', async () => {
+		const fetchMock = vi.fn(async (url: string) => {
+			if (url === '/api/chat/turns') {
+				return sseResponse([
+					'data: {"type":"session","id":"s1"}\n\n',
+					'data: {"type":"delta","text":"Answer"}\n\n',
+					'data: {"type":"reasoning","message_id":"7","text":"thinking"}\n\n',
+					'data: {"type":"done"}\n\n'
+				]);
+			}
+			return jsonResponse([]);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const chat = createChatController();
+
+		await chat.send('think');
+
+		expect(chat.blocks.map((block) => block.type)).toEqual(['user', 'reasoning', 'assistant']);
+	});
 });
 
 describe('chatController run restore status', () => {

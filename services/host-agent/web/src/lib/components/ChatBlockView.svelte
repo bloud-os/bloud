@@ -41,6 +41,15 @@
 		return words.charAt(0).toUpperCase() + words.slice(1);
 	}
 
+	function toolLabel(block: ChatBlock): string {
+		const raw = block.tool || block.name || 'tool';
+		const name =
+			(block.app === 'bloud' || block.app === 'bloud-mcp') && raw.startsWith('bloud_')
+				? raw.slice('bloud_'.length)
+				: raw;
+		return humanize(name);
+	}
+
 	function tierLabel(tier?: string): string {
 		if (tier === 'destructive') return 'Destructive';
 		if (tier === 'change') return 'Change';
@@ -83,15 +92,15 @@
 	<div class="message assistant">
 		<div class="block commentary" data-block="commentary">
 			<span class="block-label">Commentary</span>
-			<div class="block-body">{block.text}</div>
+			<div class="block-body">{(block.text ?? '').trim()}</div>
 		</div>
 	</div>
 {:else if block.type === 'reasoning'}
 	<div class="message assistant">
-		<div class="block reasoning" data-block="reasoning">
-			<span class="block-label">Reasoning</span>
-			<div class="block-body">{block.text}</div>
-		</div>
+		<details class="reasoning" data-block="reasoning">
+			<summary class="reasoning-toggle">Reasoning</summary>
+			<div class="block-body">{(block.text ?? '').trim()}</div>
+		</details>
 	</div>
 {:else if block.type === 'tool'}
 	<div class="message assistant">
@@ -104,7 +113,10 @@
 					<AppIcon appName={block.app} displayName={block.display} size="sm" />
 					<span class="tool-owner">{block.display || block.app}</span>
 				{/if}
-				<span class="tool-name">{humanize(block.tool || block.name || 'tool')}</span>
+				{#if block.app || block.display}
+					<span class="tool-sep" aria-hidden="true">·</span>
+				{/if}
+				<span class="tool-name">{toolLabel(block)}</span>
 				{#if block.tier}
 					<span class="tier tier-{block.tier}">{tierLabel(block.tier)}</span>
 				{/if}
@@ -117,7 +129,14 @@
 			{#if block.effect}<p class="tool-effect">{block.effect}</p>{/if}
 			{#if block.command}<pre class="tool-command">{block.command}</pre>{/if}
 			{#if block.preview && block.preview !== block.command}
-				<p class="tool-preview" title={block.name}>{block.preview}</p>
+				{#if block.preview.length > 160}
+					<details class="tool-output">
+						<summary>Result</summary>
+						<pre>{block.preview}</pre>
+					</details>
+				{:else}
+					<p class="tool-preview" title={block.name}>{block.preview}</p>
+				{/if}
 			{/if}
 		</div>
 	</div>
@@ -151,7 +170,7 @@
 	}
 
 	.bubble {
-		max-width: min(78%, 36rem);
+		max-width: min(86%, 42rem);
 		padding: 10px 14px;
 		border-radius: 18px;
 		font-family: var(--font-sans);
@@ -240,8 +259,53 @@
 		overflow-wrap: anywhere;
 	}
 
-	.block.reasoning {
+	.reasoning {
+		max-width: min(42rem, 95%);
+		font-family: var(--font-sans);
+		font-size: 0.8125rem;
+		line-height: 1.45;
 		color: var(--color-text-secondary);
+	}
+
+	.reasoning-toggle {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		padding: 2px 4px;
+		border-radius: var(--radius-sm);
+		font-size: 0.7rem;
+		font-weight: 600;
+		color: var(--color-text-muted);
+		text-transform: uppercase;
+		letter-spacing: 0.02em;
+		cursor: pointer;
+		list-style: none;
+	}
+
+	.reasoning-toggle::-webkit-details-marker {
+		display: none;
+	}
+
+	.reasoning-toggle::before {
+		content: '▸';
+		font-size: 0.85em;
+		line-height: 1;
+	}
+
+	.reasoning[open] .reasoning-toggle::before {
+		content: '▾';
+	}
+
+	.reasoning-toggle:hover {
+		color: var(--color-text);
+	}
+
+	.reasoning .block-body {
+		margin-top: 6px;
+		padding: 10px 14px;
+		border-radius: 16px;
+		border: 1px solid var(--color-border);
+		background: var(--color-bg-elevated);
 	}
 
 	.block-label {
@@ -287,6 +351,10 @@
 		color: var(--color-text-secondary);
 	}
 
+	.tool-sep {
+		color: var(--color-text-muted);
+	}
+
 	.tier {
 		padding: 1px 7px;
 		border-radius: 999px;
@@ -312,6 +380,23 @@
 	.tool-preview {
 		color: var(--color-text-secondary);
 		white-space: pre-wrap;
+	}
+
+	.tool-output summary {
+		cursor: pointer;
+		font-size: 0.75rem;
+		color: var(--color-text-secondary);
+	}
+
+	.tool-output pre {
+		margin: 6px 0 0;
+		padding: 6px 8px;
+		border-radius: var(--radius-sm);
+		background: color-mix(in srgb, var(--color-text) 6%, transparent);
+		font-family: var(--font-mono);
+		font-size: 0.72rem;
+		white-space: pre-wrap;
+		overflow-wrap: anywhere;
 	}
 
 	.tool-command {

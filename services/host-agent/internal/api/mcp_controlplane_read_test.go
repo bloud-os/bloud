@@ -189,6 +189,7 @@ func TestMCPControlPlane_ToolList(t *testing.T) {
 		"bloud_wiring",
 		"bloud_app_logs",
 		"bloud_list_apps",
+		"bloud_list_catalog",
 		"bloud_app_status",
 		"bloud_get_settings",
 		"bloud_list_users",
@@ -225,6 +226,28 @@ func TestMCPControlPlane_ListApps(t *testing.T) {
 	assert.Equal(t, "running", doc.Apps[0].Status)
 	assert.Equal(t, 2283, doc.Apps[0].Port)
 	assert.Empty(t, doc.Apps[0].LastError)
+}
+
+// TestMCPControlPlane_ListCatalog covers bloud_list_catalog: the installable
+// catalog with its installed flag, and the optional query filter.
+func TestMCPControlPlane_ListCatalog(t *testing.T) {
+	ts, _ := newMCPControlPlaneServer(t, NewFakeSettingsAuthentikClient())
+	session := mcpReadSession(t, ts)
+
+	result := callTool(t, session, "bloud_list_catalog", nil)
+	require.False(t, result.IsError)
+	var doc mcpCatalogList
+	structured(t, result, &doc)
+	require.Len(t, doc.Apps, 1)
+	assert.Equal(t, "immich", doc.Apps[0].CatalogID)
+	assert.Equal(t, "Immich", doc.Apps[0].DisplayName)
+	assert.True(t, doc.Apps[0].Installed)
+
+	filtered := callTool(t, session, "bloud_list_catalog", map[string]any{"query": "photos"})
+	require.False(t, filtered.IsError)
+	var none mcpCatalogList
+	structured(t, filtered, &none)
+	assert.Empty(t, none.Apps)
 }
 
 // TestMCPControlPlane_AppStatus covers bloud_app_status: the app node and
@@ -354,6 +377,7 @@ func TestMCPControlPlane_NoSecretMaterial(t *testing.T) {
 	for _, name := range []string{
 		"bloud_wiring",
 		"bloud_list_apps",
+		"bloud_list_catalog",
 		"bloud_app_status",
 		"bloud_get_settings",
 		"bloud_list_users",
@@ -387,6 +411,7 @@ func TestMCPControlPlane_ActivityEvents(t *testing.T) {
 	}{
 		{"bloud_wiring", "", nil},
 		{"bloud_list_apps", "", nil},
+		{"bloud_list_catalog", "", nil},
 		{"bloud_app_status", "immich", map[string]any{"app": "immich"}},
 		{"bloud_get_settings", "", nil},
 		{"bloud_list_users", "", nil},

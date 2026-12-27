@@ -46,6 +46,11 @@ var ToolTable = []ToolSpec{
 		Effect: "Lists the apps installed on {{instance}}.",
 	},
 	{
+		Name:   "bloud_list_catalog",
+		Tier:   TierRead,
+		Effect: "Lists or searches the apps available to install on {{instance}}.",
+	},
+	{
 		Name:   "bloud_app_status",
 		Tier:   TierRead,
 		Effect: "Reports the status of {{app}} and its containers.",

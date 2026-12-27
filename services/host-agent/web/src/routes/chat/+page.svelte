@@ -32,6 +32,8 @@
 		lastSearch = url.search;
 		const query = readChatQuery(url.search);
 		if (!query.found) return;
+		// A question from the top search starts its own conversation.
+		chat.newChat();
 		autoSent = false;
 		pendingPrompt = query.prompt;
 		const cleaned = `/chat${query.clearedSearch ?? ''}${url.hash}`;

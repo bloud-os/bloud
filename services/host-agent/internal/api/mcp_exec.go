@@ -16,8 +16,8 @@ import (
 func registerMCPExecTools(server *mcp.Server, mod *mcpModule) {
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_app_exec",
-		Description: "Run one command inside one installed app's container and " +
-			"report the exit code, stdout, and stderr. The command runs without a " +
+		Description: "Run one command inside the container of an installed Bloud app " +
+			"and report exit code, stdout, and stderr. The command runs without a " +
 			"shell: command is the argv. Requires MCP writes enabled. " +
 			"Input: {\"app\": \"<id>\", \"command\": [\"<argv>\"]}.",
 	}, func(in appExecInput) string {

@@ -96,11 +96,10 @@ describe('ChatApprovalCard visible contract', () => {
 		expect(approvalCardSource).toMatch(/\.tool-command\s*\{[\s\S]*?font-family:\s*var\(--font-mono\)/);
 	});
 
-	it('shows the Settings link when agent changes are off', () => {
+	it('points to Connect an agent when agent changes are off', () => {
 		expect(approvalCardSource).toMatch(/\{#if block\.capabilityOff\}/);
 		expect(approvalCardSource).toMatch(/Agent changes are off\./);
-		expect(approvalCardSource).toMatch(/href=\{resolve\('\/settings\/ai'\)\}/);
-		expect(approvalCardSource).toMatch(/Open Settings/);
+		expect(approvalCardSource).toMatch(/Connect an agent/);
 	});
 });
 

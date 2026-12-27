@@ -4,8 +4,7 @@
 	// Hermes sent it, and the allowed choices. Focus lands on Deny when the
 	// card first waits for an answer. Escape never answers.
 	import { tick } from 'svelte';
-	import { resolve } from '$app/paths';
-	import AppIcon from './AppIcon.svelte';
+		import AppIcon from './AppIcon.svelte';
 	import { allowedApprovalChoices, type ChatBlock } from './chatBlocks';
 
 	interface Props {
@@ -108,8 +107,10 @@
 		<p class="approval-note">This approval covers only these arguments.</p>
 
 		{#if block.capabilityOff}
-			<p class="approval-off">Agent changes are off.</p>
-			<a class="approval-settings" href={resolve('/settings/ai')}>Open Settings</a>
+			<p class="approval-off">
+				Agent changes are off. Turn on “Allow agents to change this instance” under
+				Connect an agent, then approve again.
+			</p>
 			{#if block.choice}
 				<p class="approval-answer">{choiceLabel(block.choice)}</p>
 			{/if}

@@ -277,8 +277,10 @@ class ChatState implements ChatController, ChatRunHost {
 		}
 	}
 
-	appendBlock(block: ChatBlock) {
-		this.blocksState = [...this.blocksState, block];
+	appendBlock(block: ChatBlock, beforeId = '') {
+		const i = beforeId ? this.blocksState.findIndex((b) => b.id === beforeId) : -1;
+		const at = i < 0 ? this.blocksState.length : i;
+		this.blocksState = [...this.blocksState.slice(0, at), block, ...this.blocksState.slice(at)];
 	}
 
 	streamingAssistant(): ChatBlock {

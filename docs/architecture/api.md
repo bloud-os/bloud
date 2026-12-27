@@ -50,9 +50,9 @@ to find drift.
   DNS resolution of the configured public host, so a podman sandbox that
   captured stale resolver upstreams at boot is a system warning rather than
   only an app that cannot resolve its OIDC issuer).
-- The MCP endpoint (`/mcp`) is direct-only on the agent port: the base
-  Traefik config excludes it from the public catch-all, and it answers on
-  host-agent's own listener behind the bearer the `bloud-mcp` app publishes.
+- The MCP endpoint (`/mcp`) is served on the instance front door, behind the
+  bearer the `bloud-mcp` app publishes. The base Traefik config routes it to
+  host-agent on the same origin as the dashboard.
 - Admin: `POST /api/apps/refresh-catalog`, `GET /api/system/rebuild/stream`,
   settings (incl. `GET/PUT /api/settings/public-url`: the address setting, and
   `GET/PUT /api/settings/timezone`: the instance clock every user-app container

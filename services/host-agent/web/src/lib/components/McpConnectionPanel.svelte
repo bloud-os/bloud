@@ -5,6 +5,7 @@
 	//
 	// The endpoint is host-agent's own listener, so it is not a routed app and
 	// draws no tile; the chat page hosts the panel below the composer instead.
+	// Admins can also open the write gate here; it stays off until they do.
 	// It is a collapsed card by default, so it never pushes the conversation,
 	// and the body scrolls inside its own cap when it is open on a short screen.
 	// The bearer itself is rendered by ClientAccessPanel, entirely from the
@@ -12,6 +13,10 @@
 	// per-app logic.
 	import ClientAccessPanel from './ClientAccessPanel.svelte';
 	import Icon from './Icon.svelte';
+	import {
+		getSettingsMcpWriteEnabled,
+		putSettingsMcpWriteEnabled
+	} from '$lib/clients/generated/client';
 	import { fetchPublicURL } from '$lib/clients/settingsClient';
 	import { isAdmin, select } from '$lib/store';
 	import { mcpEndpointURL } from '$lib/utils/mcpEndpoint';
@@ -21,6 +26,9 @@
 	let open = $state(false);
 	let mcpURL = $state('');
 	let urlCopied = $state(false);
+	let writesEnabled = $state(false);
+	let writesSaving = $state(false);
+	let writesError = $state('');
 
 	$effect(() => {
 		if (!admin.current) return;
@@ -29,7 +37,28 @@
 			.catch(() => {
 				mcpURL = '';
 			});
+		getSettingsMcpWriteEnabled()
+			.then((res) => (writesEnabled = res.enabled))
+			.catch(() => {
+				writesEnabled = false;
+			});
 	});
+
+	async function toggleWrites(event: Event) {
+		const input = event.currentTarget as HTMLInputElement;
+		const next = input.checked;
+		writesSaving = true;
+		writesError = '';
+		try {
+			const res = await putSettingsMcpWriteEnabled({ enabled: next });
+			writesEnabled = res.enabled;
+		} catch {
+			writesError = 'Could not change the MCP write setting.';
+			input.checked = writesEnabled;
+		} finally {
+			writesSaving = false;
+		}
+	}
 
 	async function copyURL() {
 		if (!mcpURL) return;
@@ -61,13 +90,22 @@
 		{#if open}
 			<div class="connect-body" id="connect-agent-body">
 				<p>
-					Bloud serves a read-only MCP endpoint on its own listener, not through the
-					public web origin. An agent on the Bloud machine, or on a network allowed to
-					reach it, can ask what is installed, what is degraded, and how the apps are
-					wired. It cannot change anything. The endpoint speaks plain http on the
-					agent's port 3000: it is a local-only exception, and an agent on another
-					machine must be able to reach that port on the Bloud machine directly.
+					Bloud serves its MCP endpoint on the front door at <code>/mcp</code>,
+					behind this agent bearer. An agent that can reach your Bloud address can
+					read what is installed, what is degraded, and how the apps are wired.
+					With writes enabled below, it can also install and change apps after you
+					approve each change.
 				</p>
+				<label class="write-gate">
+					<input
+						type="checkbox"
+						checked={writesEnabled}
+						disabled={writesSaving}
+						onchange={toggleWrites}
+					/>
+					<span>Allow agents to change this instance</span>
+				</label>
+				{#if writesError}<p class="write-error" role="alert">{writesError}</p>{/if}
 				{#if mcpURL}
 					<div class="connect-url">
 						<code>{mcpURL}</code>
@@ -140,6 +178,29 @@
 		font-size: 0.875rem;
 		color: var(--color-text-secondary);
 		line-height: 1.5;
+	}
+
+	.write-gate {
+		display: inline-flex;
+		align-items: center;
+		gap: var(--space-sm);
+		min-height: var(--tap-target-min);
+		font-family: var(--font-sans);
+		font-size: 0.8125rem;
+		font-weight: 600;
+		color: var(--color-text);
+		cursor: pointer;
+	}
+
+	.write-gate input {
+		width: 16px;
+		height: 16px;
+		accent-color: var(--color-accent-solid);
+	}
+
+	.write-error {
+		color: var(--color-error) !important;
+		font-size: 0.78rem !important;
 	}
 
 	.connect-url {

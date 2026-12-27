@@ -103,6 +103,16 @@ func TestBootstrapGate(t *testing.T) {
 		}
 	})
 
+	t.Run("the MCP endpoint answers before convergence", func(t *testing.T) {
+		// An agent connects its MCP servers at start and never retries a
+		// failed handshake. The gate must not hand it the loading page.
+		rec := probe.serve(t, "/mcp")
+		if !probe.nextCalled {
+			t.Fatal("/mcp did not reach the MCP handler before convergence")
+		}
+		assertBodyExcludes(t, rec, "Getting your home cloud ready")
+	})
+
 	t.Run("health probe answers starting, not the loading page", func(t *testing.T) {
 		// A monitor pointed at /health must not read 200 with HTML while the
 		// system is still coming up.

@@ -4,7 +4,6 @@ package api
 
 import (
 	"context"
-	"crypto/subtle"
 	"errors"
 	"fmt"
 	"net/http"
@@ -31,10 +30,9 @@ import (
 // writes behind the mcp_write_enabled gate, and the one-shot exec tool;
 // the writes submit intents through the same services the HTTP handlers use.
 //
-// The endpoint is direct-only on the agent port: the base Traefik config
-// excludes /mcp from the public catch-all, and it serves plain http on
-// host-agent's own port. The credential is the bearer the bloud-mcp app
-// publishes under the `mcp` contract; a missing or wrong bearer gets 401.
+// The endpoint is served on the instance front door at /mcp, behind the
+// bearer the bloud-mcp app publishes under the `mcp` contract; a missing or
+// wrong bearer gets 401.
 type mcpModule struct {
 	catalog catalog.CacheInterface
 	apps    store.AppStoreInterface
@@ -164,39 +162,48 @@ func registerMCPTools(server *mcp.Server, mod *mcpModule) {
 func registerMCPReadTools(server *mcp.Server, mod *mcpModule) {
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_wiring",
-		Description: "Report which declared integration contracts on this instance are " +
-			"satisfied and which are not: for every installed app, every contract it " +
-			"declares, and whether each declared provider is installed.",
+		Description: "Report the integration wiring of this Bloud server: which " +
+			"contracts each installed app declares are satisfied and which are missing a " +
+			"provider.",
 	}, nil, mod.bloudWiring)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_app_logs",
-		Description: "Return the recent log lines of an installed app's container. " +
-			"tail is the number of lines to return: default 100, minimum 1, maximum 2000.",
+		Description: "Read recent container log lines for an installed Bloud app, " +
+			"for example to diagnose a failing app. tail is the number of lines: default " +
+			"100, minimum 1, maximum 2000. Input: {\"app\": \"<id>\"}.",
 	}, func(in appLogsParams) string { return in.App }, mod.bloudAppLogs)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_list_apps",
-		Description: "List the apps installed on this instance: catalog ID, " +
-			"display name, status, port, and last error.",
+		Description: "List the apps installed on this Bloud server: catalog ID, " +
+			"display name, status, port, and last error. For apps available to " +
+			"install, use bloud_list_catalog.",
 	}, nil, mod.bloudListApps)
 	addMCPTool(server, mod, &mcp.Tool{
+		Name: "bloud_list_catalog",
+		Description: "List or search the apps available to install on this Bloud " +
+			"server (for example \"home automation\" or \"media\"): catalog ID, display " +
+			"name, description, and whether each is installed. Pass the returned " +
+			"catalog ID to bloud_install_app. Input: {\"query\": \"<text>\"} (query optional).",
+	}, func(in catalogSearchInput) string { return in.Query }, mod.bloudListCatalog)
+	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_app_status",
-		Description: "Report one installed app and its container nodes: target " +
-			"state, actual state, and error. Input: {\"app\": \"<id>\"}.",
+		Description: "Report the status of one Bloud app and its container nodes: " +
+			"target state, actual state, and error. Input: {\"app\": \"<id>\"}.",
 	}, func(in appStatusInput) string { return in.App }, mod.bloudAppStatus)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_get_settings",
-		Description: "Report the instance address and timezone. Never returns " +
-			"secrets or other settings rows.",
+		Description: "Report this Bloud server's public address and timezone. Never " +
+			"returns secrets or other settings rows.",
 	}, nil, mod.bloudGetSettings)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_list_users",
-		Description: "List the managed users: username, email, admin flag, " +
+		Description: "List the managed Bloud users: username, email, admin flag, " +
 			"and active flag.",
 	}, nil, mod.bloudListUsers)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_list_external_apps",
-		Description: "List the external apps registered on this instance: " +
-			"launchers and providers. Never returns credential values.",
+		Description: "List the external apps on this Bloud server: launcher tiles " +
+			"and providers that stand in for catalog apps. Never returns credential values.",
 	}, nil, mod.bloudListExternalApps)
 	registerMCPAppConfigReadTools(server, mod)
 }
@@ -206,46 +213,29 @@ func registerMCPReadTools(server *mcp.Server, mod *mcpModule) {
 func registerMCPWriteTools(server *mcp.Server, mod *mcpModule) {
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_install_app",
-		Description: "Install an app by catalog ID. Requires MCP writes to be " +
-			"enabled (the mcp_write_enabled setting). Input: {\"app\": \"<id>\"}.",
+		Description: "Install an app on this Bloud server by catalog ID, for example " +
+			"homeassistant, immich, or jellyfin. Requires MCP writes to be enabled " +
+			"(the mcp_write_enabled setting, under Connect an agent). Input: " +
+			"{\"app\": \"<id>\"}.",
 	}, func(in installAppInput) string { return in.App }, mod.bloudInstallApp)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_uninstall_app",
-		Description: "Uninstall an app by catalog ID. Destructive: requires MCP " +
+		Description: "Uninstall a Bloud app by catalog ID. Destructive: requires MCP " +
 			"writes enabled. Input: {\"app\": \"<id>\", \"clearData\": false}.",
 	}, func(in uninstallAppInput) string { return in.App }, mod.bloudUninstallApp)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_rename_app",
-		Description: "Rename an app by catalog ID. Requires MCP writes enabled. " +
+		Description: "Rename a Bloud app by catalog ID. Requires MCP writes enabled. " +
 			"Input: {\"app\": \"<id>\", \"displayName\": \"<new name>\"}.",
 	}, func(in renameAppInput) string { return in.App }, mod.bloudRenameApp)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_refresh_catalog",
-		Description: "Reload the app catalog from disk. Requires MCP writes " +
+		Description: "Reload the Bloud app catalog from disk. Requires MCP writes " +
 			"enabled. Input: {}.",
 	}, nil, mod.bloudRefreshCatalog)
 	registerMCPAppConfigWriteTools(server, mod)
 	registerMCPControlPlaneWriteMoreTools(server, mod)
 	registerMCPExecTools(server, mod)
-}
-
-// withBearer gates the endpoint on the published bearer. An empty published
-// bearer disables the endpoint entirely: the listener fails closed, the same
-// rule the operator token path follows.
-func (m *mcpModule) withBearer(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		want := m.secrets.GetAppSecret(mcpAppName, "httpToken")
-		if want == "" || !bearerMatches(r, want) {
-			respondError(w, http.StatusUnauthorized, "not authorized")
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
-}
-
-func bearerMatches(r *http.Request, want string) bool {
-	got := strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")
-	return subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1
 }
 
 // wiringDoc is the bloud_wiring result: one entry per installed app that

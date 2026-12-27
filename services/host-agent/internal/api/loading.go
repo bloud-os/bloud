@@ -31,6 +31,14 @@ var gatedAssetPrefixes = []string{"/fonts/", "/favicon.", "/bloud-loading/"}
 // passesThroughGate reports whether a gated request is a static brand asset the
 // frontend handler can serve straight from disk.
 func passesThroughGate(path string) bool {
+	// Agents such as Hermes connect their MCP servers at process start and do
+	// not retry a failed handshake. Serving them the loading page makes the
+	// Bloud endpoint look like an HTML page, and the agent runs without any
+	// Bloud tool until it restarts. The endpoint authenticates its own bearer
+	// and reads stores that exist before convergence.
+	if path == "/mcp" {
+		return true
+	}
 	for _, prefix := range gatedAssetPrefixes {
 		if strings.HasPrefix(path, prefix) {
 			return true

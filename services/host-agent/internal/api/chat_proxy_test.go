@@ -240,6 +240,9 @@ func TestChatProxyTranslatesEvents(t *testing.T) {
 		require.NoError(t, json.Unmarshal(raw, &parsed))
 		assert.Equal(t, tc.typ, parsed["type"], tc.event["event"])
 	}
+	delta := p.translateEvent(map[string]any{"event": "assistant.delta", "delta": " automation"}).(chatProxyDeltaEvent)
+	assert.Equal(t, " automation", delta.Text)
+
 	started := p.translateEvent(map[string]any{
 		"event": "tool.started", "tool": "mcp__bloud__bloud_uninstall_app", "tool_call_id": "c2",
 		"arguments": map[string]any{"app": "immich"},

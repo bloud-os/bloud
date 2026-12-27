@@ -8,7 +8,7 @@ import { findStoredTool, mergeToolPatch, type ChatBlock, type ProxyEvent } from 
 
 export interface ChatEventHost {
 	allBlocks(): ChatBlock[];
-	appendBlock(block: ChatBlock): void;
+	appendBlock(block: ChatBlock, beforeId?: string): void;
 	updateBlock(id: string, patch: Partial<ChatBlock>): void;
 	finishStreaming(): void;
 	streamingAssistant(): ChatBlock;
@@ -57,12 +57,27 @@ function onDelta(host: ChatEventHost, evt: ProxyEvent) {
 }
 
 function reconcileCommentary(host: ChatEventHost, evt: ProxyEvent): boolean {
-	const streamed = [...host.allBlocks()]
+	const text = (evt.text ?? '').trim();
+	if (!text) return false;
+	const turn = host.allBlocks().slice(turnTracker(host).start);
+	// Hermes can stream a mid-turn comment as assistant deltas first and send
+	// the commentary event after the stream block was closed by a tool call.
+	// Match the last assistant block in the turn, streaming or not.
+	const streamed = [...turn]
 		.reverse()
-		.find((block) => block.type === 'assistant' && block.streaming);
-	if (!streamed || (streamed.text ?? '') !== (evt.text ?? '')) return false;
-	host.updateBlock(streamed.id, { type: 'commentary', streaming: false });
-	return true;
+		.find(
+			(block) =>
+				block.type === 'assistant' &&
+				((block.text ?? '').trim() === text || block.streaming)
+		);
+	if (streamed && (streamed.text ?? '').trim() === text) {
+		host.updateBlock(streamed.id, { type: 'commentary', streaming: false });
+		return true;
+	}
+	const duplicate = [...turn]
+		.reverse()
+		.find((block) => block.type === 'commentary' && (block.text ?? '').trim() === text);
+	return Boolean(duplicate);
 }
 
 function findReasoningBlock(host: ChatEventHost, evt: ProxyEvent): ChatBlock | undefined {
@@ -87,7 +102,6 @@ function findReasoningBlock(host: ChatEventHost, evt: ProxyEvent): ChatBlock | u
 function reconcileReasoning(host: ChatEventHost, evt: ProxyEvent): boolean {
 	const existing = findReasoningBlock(host, evt);
 	if (!existing) return false;
-	host.finishStreaming();
 	host.updateBlock(existing.id, {
 		text: evt.text ?? '',
 		messageId: evt.message_id ?? existing.messageId
@@ -95,10 +109,31 @@ function reconcileReasoning(host: ChatEventHost, evt: ProxyEvent): boolean {
 	return true;
 }
 
-function onTextBlock(host: ChatEventHost, type: 'commentary' | 'reasoning', evt: ProxyEvent) {
+function onReasoning(host: ChatEventHost, evt: ProxyEvent) {
 	startTurn(host);
-	if (type === 'commentary' && reconcileCommentary(host, evt)) return;
-	if (type === 'reasoning' && reconcileReasoning(host, evt)) return;
+	if (reconcileReasoning(host, evt)) return;
+	const block: ChatBlock = {
+		id: host.nextId('reasoning'),
+		type: 'reasoning',
+		text: evt.text ?? '',
+		messageId: evt.message_id
+	};
+	// Hermes can deliver reasoning after the answer streamed. Keep it above the answer.
+	const assistant = host
+		.allBlocks()
+		.slice(turnTracker(host).start)
+		.reverse()
+		.find((candidate) => candidate.type === 'assistant');
+	host.appendBlock(block, assistant?.id);
+}
+
+function onTextBlock(host: ChatEventHost, type: 'commentary' | 'reasoning', evt: ProxyEvent) {
+	if (type === 'reasoning') {
+		onReasoning(host, evt);
+		return;
+	}
+	startTurn(host);
+	if (reconcileCommentary(host, evt)) return;
 	host.finishStreaming();
 	host.appendBlock({
 		id: host.nextId(type),
