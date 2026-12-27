@@ -361,7 +361,7 @@ func TestRevokeCompanionTokenOnlyDeletesItsOwn(t *testing.T) {
 	})
 	fake.mu.Unlock()
 
-	require.NoError(t, c.revokeCompanionToken(ctx))
+	c.revokeCompanionToken(ctx)
 	require.Empty(t, secrets.values[companionTokenKey])
 
 	fake.mu.Lock()
@@ -383,7 +383,7 @@ func TestRevokeCompanionTokenWhenHomeAssistantClosesTheSession(t *testing.T) {
 	_, err := c.ensureCompanionToken(ctx)
 	require.NoError(t, err)
 
-	require.NoError(t, c.revokeCompanionToken(ctx))
+	c.revokeCompanionToken(ctx)
 
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
@@ -395,7 +395,7 @@ func TestRevokeCompanionTokenWhenHomeAssistantClosesTheSession(t *testing.T) {
 func TestRevokeCompanionTokenWithoutATokenIsSilent(t *testing.T) {
 	c := NewConfigurator(0, configurator.Deps{Secrets: newCompanionSecrets()})
 	c.SetBaseURL("http://127.0.0.1:1")
-	require.NoError(t, c.revokeCompanionToken(context.Background()))
+	c.revokeCompanionToken(context.Background())
 }
 
 // TestRevokeCompanionTokenWarnsWhenItCouldNotAct: a token that Home Assistant
@@ -432,7 +432,7 @@ func TestRevokeCompanionTokenWarnsWhenUnreachable(t *testing.T) {
 	require.Contains(t, logs.String(), "could not revoke the Home Assistant companion token")
 	require.Contains(t, logs.String(), "secret="+companionTokenKey)
 	require.Contains(t, logs.String(), "may still exist in Home Assistant")
-	require.Contains(t, logs.String(), "dialing Home Assistant")
+	require.Contains(t, logs.String(), "connection refused")
 }
 
 // TestRevokeCompanionTokenClearsStoredSecret: after a successful revoke the

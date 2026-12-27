@@ -136,27 +136,26 @@ func (c *Configurator) mintLongLivedToken(ctx context.Context, accessToken strin
 // by hand (or a mint that published twice) is still cleaned up.
 //
 // The revocation is best effort. A stopped or unreachable Home Assistant must
-// not block uninstall, so every failure logs a warning and returns nil. After a
-// successful revocation, the stored token is cleared so a retry does not dial
-// Home Assistant again.
-func (c *Configurator) revokeCompanionToken(ctx context.Context) error {
+// not block uninstall, so every failure logs a warning. After a successful
+// revocation, the stored token is cleared so a retry does not dial Home
+// Assistant again.
+func (c *Configurator) revokeCompanionToken(ctx context.Context) {
 	if c.secrets == nil {
-		return nil
+		return
 	}
 	token := c.secrets.GetAppSecret(appName, companionTokenKey)
 	if token == "" {
-		return nil
+		return
 	}
 	if err := c.deleteCompanionTokens(ctx, token); err != nil {
 		c.logger.Warn("could not revoke the Home Assistant companion token; the token may still exist in Home Assistant",
 			"app", appName, "secret", companionTokenKey, "client_name", companionClientName, "error", err)
-		return nil
+		return
 	}
 	if err := c.secrets.SetAppSecret(appName, companionTokenKey, ""); err != nil {
 		c.logger.Warn("could not clear the stored Home Assistant companion token",
 			"app", appName, "secret", companionTokenKey, "error", err)
 	}
-	return nil
 }
 
 // deleteCompanionTokens removes every long-lived token labelled for this
@@ -170,7 +169,7 @@ func (c *Configurator) deleteCompanionTokens(ctx context.Context, token string) 
 	if err != nil {
 		// A refused connection is also the ordinary case for an instance that
 		// is already stopped: the token dies with the data it was minted from.
-		return fmt.Errorf("dialing Home Assistant to revoke its companion token: %w", err)
+		return err
 	}
 	defer func() { _ = conn.close() }()
 
@@ -227,5 +226,6 @@ func isTokenRevokedClose(err error) bool {
 // A failed revoke logs a warning and returns nil, because a stopped or
 // unreachable instance must not block container and data cleanup.
 func (c *Configurator) Remove(ctx context.Context, _ *configurator.AppState, _ bool) error {
-	return c.revokeCompanionToken(ctx)
+	c.revokeCompanionToken(ctx)
+	return nil
 }

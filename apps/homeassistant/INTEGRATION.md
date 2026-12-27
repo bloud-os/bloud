@@ -357,8 +357,8 @@ and `auth/delete_refresh_token` to delete one, matched on
 so a token rotated by hand is still cleaned up and a token belonging to another
 integration on the same owner is not touched.
 
-An unreachable Home Assistant logs a warning and does not fail the uninstall, so
-a stopped instance cannot block container and data cleanup. The warning says
+A failed revocation logs a warning and does not fail the uninstall, so a
+stopped instance cannot block container and data cleanup. The warning says
 that the token may still exist in Home Assistant. A successful revocation also
 clears the stored token, so a later uninstall retry does not dial Home
 Assistant again.
