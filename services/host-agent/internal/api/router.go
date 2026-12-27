@@ -355,8 +355,7 @@ func buildRouterModules(db *sql.DB, cfg ServerConfig, logger *slog.Logger, deps 
 	// The developer graph shows an AI endpoint only while a capability row points
 	// at it, so it reads the same pool the settings module writes.
 	systemMod.SetAIReader(endpoints.New(cfg.Settings, deps.externalApps, deps.secrets))
-	systemMod.SetExternalApps(deps.externalApps)
-	systemMod.SetRevisionStore(deps.revisions)
+	systemMod.SetDeveloperGraphSources(deps.externalApps, deps.revisions)
 	// The container DNS diagnostic compares host and container resolution of
 	// the configured public host; nil omits the endpoint.
 	systemMod.SetDNSDiagnostics(cfg.DNSDiagnostics)

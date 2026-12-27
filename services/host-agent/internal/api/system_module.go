@@ -84,10 +84,12 @@ func (m *systemModule) SetAIReader(reader *endpoints.Reader) {
 	m.ai = reader
 }
 
-// SetExternalApps wires the registry the AI upstreams live in. Unwired, the
-// graph never shows the AI Model node.
-func (m *systemModule) SetExternalApps(registry store.ExternalAppStoreInterface) {
-	m.externalApps = registry
+// SetDeveloperGraphSources wires the external provider registry and revision
+// reader the developer graph reads. Unwired, the graph omits external
+// providers and every edge reads unknown.
+func (m *systemModule) SetDeveloperGraphSources(external store.ExternalAppStoreInterface, revisions EdgeRevisionStoreInterface) {
+	m.externalApps = external
+	m.revisions = revisions
 }
 
 // SetDNSDiagnostics wires the container DNS diagnostic behind
@@ -100,12 +102,6 @@ func (m *systemModule) SetDNSDiagnostics(d *system.DNSDiagnostics) {
 // node with. Unwired, the node carries the default public address.
 func (m *systemModule) SetHostSet(state *hostset.Resolver) {
 	m.hostState = state
-}
-
-// SetRevisionStore wires the edge revision reader the developer graph uses.
-// Unwired, every edge reads unknown.
-func (m *systemModule) SetRevisionStore(revisions EdgeRevisionStoreInterface) {
-	m.revisions = revisions
 }
 
 // HealthHandler answers the health probe. 200 means the instance is up and
