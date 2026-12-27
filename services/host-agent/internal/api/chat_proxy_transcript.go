@@ -303,6 +303,20 @@ func approvalDescriptionFromNote(note string) string {
 	return strings.TrimSpace(rest[:end])
 }
 
+func approvalDecisionChoice(note string) string {
+	// The parenthetical description can contain any word, so read only the
+	// decision suffix after it.
+	suffix := note
+	if idx := strings.LastIndex(suffix, ")"); idx >= 0 {
+		suffix = suffix[idx+1:]
+	}
+	lower := strings.ToLower(suffix)
+	if strings.Contains(lower, "session") || strings.Contains(lower, "for this chat") {
+		return "session"
+	}
+	return "once"
+}
+
 // approvalFromToolResult recovers the decision the pinned /messages projection
 // retains inside a tool result row. Hermes stores no separate approval row.
 func approvalFromToolResult(raw string) (choice, description string, ok bool) {
@@ -313,12 +327,7 @@ func approvalFromToolResult(raw string) (choice, description string, ok bool) {
 	var envelope map[string]any
 	if json.Unmarshal([]byte(text), &envelope) == nil {
 		if note := stringValue(envelope, "approval"); note != "" && strings.Contains(strings.ToLower(note), "approved") {
-			choice := "once"
-			lowerNote := strings.ToLower(note)
-			if strings.Contains(lowerNote, "session") || strings.Contains(lowerNote, "for this chat") {
-				choice = "session"
-			}
-			return choice, approvalDescriptionFromNote(note), true
+			return approvalDecisionChoice(note), approvalDescriptionFromNote(note), true
 		}
 		errorText := stringValue(envelope, "error")
 		summary := stringValue(envelope, "user_summary")
@@ -330,11 +339,7 @@ func approvalFromToolResult(raw string) (choice, description string, ok bool) {
 	}
 	lower := strings.ToLower(text)
 	if strings.Contains(lower, "approved by the user") {
-		choice := "once"
-		if strings.Contains(lower, "session") || strings.Contains(lower, "for this chat") {
-			choice = "session"
-		}
-		return choice, approvalDescriptionFromNote(text), true
+		return approvalDecisionChoice(text), approvalDescriptionFromNote(text), true
 	}
 	if strings.Contains(lower, "did not approve") || strings.Contains(lower, "user denied") {
 		return "deny", "", true

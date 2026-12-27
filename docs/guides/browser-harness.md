@@ -270,6 +270,7 @@ worked example of the shape above.
 |---|---|
 | `api-smoke` | Does the API answer, and does it agree with itself? |
 | `chat-search` | Do the live chat states, an MCP tool card in both schemes, and the top search handoff work against Hermes? |
+| `chat-approvals` | Do the approval cards show focus, choices, answers, reload, destructive and capability-off states in both schemes? |
 | `app-health <app>` | One app: orchestrator state, its own address, a signed-in page, an anonymous one. |
 | `dashboard` | Does the dashboard render the grid, the catalog, and the gate? |
 | `next-look` | The next look: its routes, the look toggle, install and remove, the terminal, and logs. |

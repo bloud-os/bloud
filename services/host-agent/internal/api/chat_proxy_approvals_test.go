@@ -308,3 +308,186 @@ func TestChatProxyApprovalForwardsExecutionGenerationAndReadsPendingControls(t *
 	assert.Equal(t, "once", forwarded["choice"])
 	assert.Equal(t, float64(3), forwarded["execution_generation"])
 }
+
+func TestChatProxyApprovalRouteReadsPendingControlsWithoutPriorStatusRead(t *testing.T) {
+	var forwarded map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_ = json.NewEncoder(w).Encode(map[string]any{"features": map[string]any{
+				"run_events_sse": true, "run_approval_response": true, "session_resources": true, "session_chat_streaming": true,
+			}})
+		case "/v1/runs/run-1/approval":
+			_ = json.NewDecoder(r.Body).Decode(&forwarded)
+			_ = json.NewEncoder(w).Encode(map[string]any{"choice": "once"})
+		case "/v1/runs/run-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"run_id": "run-1", "status": "waiting_for_approval",
+				"pending_controls": []any{map[string]any{
+					"kind": "approval", "prompt_id": "prompt-1", "execution_generation": 2.0,
+					"command": "ls -la", "description": "run a command",
+					"choices": []any{"once", "session", "always", "deny"},
+				}},
+			})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	router := chi.NewRouter()
+	NewChatRouter(mod, router)
+	host := httptest.NewServer(router)
+	defer host.Close()
+
+	req, _ := http.NewRequest(http.MethodPost, host.URL+"/chat/runs/run-1/approval",
+		strings.NewReader(`{"request_id":"prompt-1","choice":"once"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	assert.Equal(t, "prompt-1", forwarded["request_id"])
+	assert.Equal(t, "once", forwarded["choice"])
+	assert.Equal(t, float64(2), forwarded["execution_generation"])
+}
+
+func TestChatProxyStoredApprovalResolvesIdentityFromSessionMessages(t *testing.T) {
+	var forwarded []map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_ = json.NewEncoder(w).Encode(map[string]any{"features": map[string]any{
+				"run_events_sse": true, "run_approval_response": true, "session_resources": true, "session_chat_streaming": true,
+			}})
+		case "/v1/runs/run-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"run_id": "run-1", "status": "waiting_for_approval", "session_id": "sess-1",
+				"approval": map[string]any{
+					"event": "approval.request", "run_id": "run-1", "request_id": "req-1",
+					"description": "run a command", "command": "ls -la",
+					"choices": []any{"once", "session", "always", "deny"},
+				},
+			})
+		case "/api/sessions/sess-1/messages":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"object": "list", "data": []any{
+					map[string]any{
+						"id": 1, "role": "assistant", "content": "",
+						"tool_calls": []any{map[string]any{
+							"id": "call-1",
+							"function": map[string]any{
+								"name":      "mcp__bloud__bloud_uninstall_app",
+								"arguments": `{"app":"immich"}`,
+							},
+						}},
+					},
+				},
+			})
+		case "/v1/runs/run-1/approval":
+			var body map[string]any
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			forwarded = append(forwarded, body)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	router := chi.NewRouter()
+	NewChatRouter(mod, router)
+	host := httptest.NewServer(router)
+	defer host.Close()
+
+	resp, err := http.Get(host.URL + "/chat/runs/run-1")
+	require.NoError(t, err)
+	var status map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&status))
+	_ = resp.Body.Close()
+	approval, ok := status["approval"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, "Uninstall Immich", approval["title"])
+	assert.Equal(t, "bloud-mcp", approval["app"])
+	assert.Equal(t, "destructive", approval["tier"])
+	assert.Equal(t, []any{"once", "deny"}, approval["choices"])
+
+	req, _ := http.NewRequest(http.MethodPost, host.URL+"/chat/runs/run-1/approval",
+		strings.NewReader(`{"request_id":"req-1","choice":"session"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusBadRequest, resp.StatusCode)
+
+	req, _ = http.NewRequest(http.MethodPost, host.URL+"/chat/runs/run-1/approval",
+		strings.NewReader(`{"request_id":"req-1","choice":"deny"}`))
+	req.Header.Set("Content-Type", "application/json")
+	resp, err = http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusOK, resp.StatusCode)
+	require.Len(t, forwarded, 1)
+	assert.Equal(t, "deny", forwarded[0]["choice"])
+}
+
+func TestChatProxyStoredApprovalCapabilityOffAfterCacheReset(t *testing.T) {
+	var forwarded map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/v1/capabilities":
+			_ = json.NewEncoder(w).Encode(map[string]any{"features": map[string]any{
+				"run_events_sse": true, "run_approval_response": true, "session_resources": true, "session_chat_streaming": true,
+			}})
+		case "/v1/runs/run-1":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"run_id": "run-1", "status": "waiting_for_approval", "session_id": "sess-1",
+				"approval": map[string]any{
+					"event": "approval.request", "run_id": "run-1", "request_id": "req-1",
+					"description": "install an app",
+					"choices":     []any{"once", "session", "always", "deny"},
+				},
+			})
+		case "/api/sessions/sess-1/messages":
+			_ = json.NewEncoder(w).Encode(map[string]any{
+				"object": "list", "data": []any{
+					map[string]any{
+						"id": 1, "role": "assistant", "content": "",
+						"tool_calls": []any{map[string]any{
+							"id": "call-1",
+							"function": map[string]any{
+								"name":      "mcp__bloud__bloud_install_app",
+								"arguments": `{"app":"immich"}`,
+							},
+						}},
+					},
+				},
+			})
+		case "/v1/runs/run-1/approval":
+			_ = json.NewDecoder(r.Body).Decode(&forwarded)
+			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	mod := chatProxyFixture(t, server.URL, true)
+	require.NoError(t, mod.settingsStore.Set(store.SettingMCPWriteEnabled, "false"))
+	router := chi.NewRouter()
+	NewChatRouter(mod, router)
+	host := httptest.NewServer(router)
+	defer host.Close()
+
+	resp, err := http.Get(host.URL + "/chat/runs/run-1")
+	require.NoError(t, err)
+	var status map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&status))
+	_ = resp.Body.Close()
+	approval, ok := status["approval"].(map[string]any)
+	require.True(t, ok)
+	assert.Equal(t, true, approval["capability_off"])
+	assert.Equal(t, mcpWriteOffReason, approval["reason"])
+	assert.Equal(t, "Install Immich", approval["title"])
+	assert.Equal(t, "change", approval["tier"])
+	assert.Equal(t, "deny", forwarded["choice"])
+}

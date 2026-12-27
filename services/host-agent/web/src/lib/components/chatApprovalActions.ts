@@ -31,9 +31,13 @@ export async function stopRun(host: ChatRunHost) {
 		const res = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}/stop`, {
 			method: 'POST'
 		});
-		if (!res.ok) host.setError(await responseError(res));
+		if (!res.ok) {
+			host.setError(await responseError(res));
+			return;
+		}
 	} catch (e) {
 		host.setError(messageFor(e));
+		return;
 	}
 	active?.abort();
 	if (host.getLiveRequest() === active) host.setLiveRequest(null);

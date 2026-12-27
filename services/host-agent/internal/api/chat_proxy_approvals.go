@@ -121,6 +121,133 @@ func (p *chatProxy) respondHermesApproval(
 	return err
 }
 
+func approvalFromRunStatus(status map[string]any, runID string) map[string]any {
+	rawApproval, ok := status["approval"].(map[string]any)
+	if !ok {
+		rawApproval = approvalFromPendingControls(status["pending_controls"], runID)
+	}
+	if rawApproval == nil {
+		return nil
+	}
+	if stringValue(rawApproval, "run_id") == "" {
+		rawApproval["run_id"] = runID
+	}
+	return rawApproval
+}
+
+func approvalToolName(ev map[string]any) string {
+	for _, key := range []string{"tool", "tool_name", "name"} {
+		if value := stringValue(ev, key); value != "" {
+			return value
+		}
+	}
+	return ""
+}
+
+type pendingApprovalTool struct {
+	name string
+	args map[string]any
+}
+
+func completedToolCallIDs(rows []map[string]any) map[string]bool {
+	completed := map[string]bool{}
+	for _, row := range rows {
+		role := jsonString(row, "role")
+		if role != "tool" && role != "function" {
+			continue
+		}
+		if id := stringValue(row, "tool_call_id"); id != "" {
+			completed[id] = true
+		}
+	}
+	return completed
+}
+
+func pendingToolCalls(rows []map[string]any, completed map[string]bool) []pendingApprovalTool {
+	var calls []pendingApprovalTool
+	for _, row := range rows {
+		if jsonString(row, "role") != "assistant" {
+			continue
+		}
+		for _, call := range unwrapToolCalls(parseToolCalls(row["tool_calls"])) {
+			id, name, args := toolCallParts(call)
+			if name == "" || (id != "" && completed[id]) {
+				continue
+			}
+			if args == nil {
+				args = map[string]any{}
+			}
+			calls = append(calls, pendingApprovalTool{name: name, args: args})
+		}
+	}
+	return calls
+}
+
+// pendingToolCallFromRows finds the unresolved tool call in the stored
+// transcript. The approval event carries no tool identity, and the in-memory
+// cache is empty after a restart.
+func pendingToolCallFromRows(rows []map[string]any, approval map[string]any) (string, map[string]any, bool) {
+	calls := pendingToolCalls(rows, completedToolCallIDs(rows))
+	if len(calls) == 0 {
+		return "", nil, false
+	}
+	if command := stringValue(approval, "command"); command != "" {
+		for i := len(calls) - 1; i >= 0; i-- {
+			if stringValue(calls[i].args, "command") == command {
+				return calls[i].name, calls[i].args, true
+			}
+		}
+	}
+	last := calls[len(calls)-1]
+	return last.name, last.args, true
+}
+
+func (p *chatProxy) resolveApprovalIdentity(
+	ctx context.Context,
+	binding agentAPIBinding,
+	status map[string]any,
+	rawApproval map[string]any,
+) {
+	if approvalToolName(rawApproval) != "" {
+		return
+	}
+	runID := stringValue(rawApproval, "run_id")
+	if _, ok := p.lastRunTool(runID); ok {
+		return
+	}
+	sessionID := stringValue(status, "session_id")
+	if sessionID == "" {
+		sessionID = stringValue(rawApproval, "session_id")
+	}
+	if sessionID == "" {
+		return
+	}
+	rows, err := p.fetchSessionRows(ctx, binding, sessionID)
+	if err != nil {
+		return
+	}
+	name, args, ok := pendingToolCallFromRows(rows, rawApproval)
+	if !ok {
+		return
+	}
+	rawApproval["tool"] = name
+	rawApproval["arguments"] = args
+}
+
+func (p *chatProxy) approvalBlockFromRunStatus(
+	ctx context.Context,
+	binding agentAPIBinding,
+	status map[string]any,
+	runID string,
+) (chatTranscriptBlock, bool) {
+	rawApproval := approvalFromRunStatus(status, runID)
+	if rawApproval == nil {
+		return chatTranscriptBlock{}, false
+	}
+	p.resolveApprovalIdentity(ctx, binding, status, rawApproval)
+	return p.translateApproval(rawApproval), true
+}
+
 func (p *chatProxy) lookupRunApproval(
 	ctx context.Context,
 	binding agentAPIBinding,
@@ -137,15 +264,8 @@ func (p *chatProxy) lookupRunApproval(
 	); err != nil {
 		return chatTranscriptBlock{}, err
 	}
-	rawApproval, ok := status["approval"].(map[string]any)
-	if !ok {
-		return chatTranscriptBlock{}, errApprovalNotFound
-	}
-	if stringValue(rawApproval, "run_id") == "" {
-		rawApproval["run_id"] = runID
-	}
-	block := p.translateApproval(rawApproval)
-	if block.RequestID != requestID {
+	block, ok := p.approvalBlockFromRunStatus(ctx, binding, status, runID)
+	if !ok || block.RequestID != requestID {
 		return chatTranscriptBlock{}, errApprovalNotFound
 	}
 	return block, nil
@@ -294,15 +414,7 @@ func (m *chatModule) ChatRunStatusHandler() http.HandlerFunc {
 			respondError(w, hermesStatusFor(err), chatErrorMessage(err))
 			return
 		}
-		rawApproval, hasApproval := status["approval"].(map[string]any)
-		if !hasApproval {
-			rawApproval = approvalFromPendingControls(status["pending_controls"], runID)
-		}
-		if rawApproval != nil {
-			if stringValue(rawApproval, "run_id") == "" {
-				rawApproval["run_id"] = runID
-			}
-			block := proxy.translateApproval(rawApproval)
+		if block, hasApproval := proxy.approvalBlockFromRunStatus(r.Context(), binding, status, runID); hasApproval {
 			if block.CapabilityOff && block.RequestID != "" {
 				_ = proxy.respondHermesApproval(
 					r.Context(),

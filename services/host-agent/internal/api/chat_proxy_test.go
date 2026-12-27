@@ -331,6 +331,40 @@ func TestChatProxyTranscriptFromPinnedProjectedResponse(t *testing.T) {
 	assert.Equal(t, "deny", deniedChoice)
 }
 
+func TestChatProxyTranscriptApprovalDecisionIgnoresDescriptionSessionWord(t *testing.T) {
+	mod := chatProxyFixture(t, "http://127.0.0.1:1", true)
+	p := mod.proxy()
+	rows := []map[string]any{
+		{
+			"id": 1.0, "role": "assistant", "content": "",
+			"tool_calls": []any{map[string]any{
+				"id": "call-1", "function": map[string]any{"name": "terminal", "arguments": `{"command":"ls"}`},
+			}},
+		},
+		{
+			"id": 2.0, "role": "tool", "tool_call_id": "call-1", "tool_name": "terminal",
+			"content": `{"output":"","exit_code":0,"error":null,"approval":"Command required approval (start a session) and was approved by the user."}`,
+		},
+	}
+	blocks := p.transcriptBlocks(rows)
+	var choice string
+	for _, block := range blocks {
+		if block.Type == "approval_answered" {
+			choice = block.Choice
+		}
+	}
+	assert.Equal(t, "once", choice)
+
+	rows[1]["content"] = `{"output":"","exit_code":0,"error":null,"approval":"Command required approval (delete in root path) and was approved for this chat."}`
+	blocks = p.transcriptBlocks(rows)
+	for _, block := range blocks {
+		if block.Type == "approval_answered" {
+			choice = block.Choice
+		}
+	}
+	assert.Equal(t, "session", choice)
+}
+
 func TestChatProxyStateNeedsAI(t *testing.T) {
 	mod := chatProxyFixture(t, "http://127.0.0.1:1", false)
 	router := chi.NewRouter()
