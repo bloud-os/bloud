@@ -5,6 +5,8 @@ package homeassistant
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -42,6 +44,9 @@ type fakeCompanionHA struct {
 
 	mints   int
 	deletes []string
+	// wsDials counts WebSocket connections, so a test can prove a retry does
+	// not dial Home Assistant again.
+	wsDials int
 	// closeOnDelete models Home Assistant closing the WebSocket session that
 	// used the token it just deleted, before it sends the result.
 	closeOnDelete bool
@@ -137,6 +142,9 @@ func (f *fakeCompanionHA) handleWS(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer func() { _ = conn.Close() }()
+	f.mu.Lock()
+	f.wsDials++
+	f.mu.Unlock()
 
 	_ = conn.WriteJSON(map[string]any{"type": "auth_required", "ha_version": "2026.9.0"})
 	var auth struct {
@@ -220,6 +228,7 @@ func writeJSON(w http.ResponseWriter, payload any) {
 // companionSecrets is the in-memory secrets provider the mint flow needs.
 type companionSecrets struct {
 	values map[string]string
+	setErr error
 }
 
 func newCompanionSecrets() *companionSecrets {
@@ -231,6 +240,9 @@ func (s *companionSecrets) GenerateAppAdminPassword(string) (string, error) {
 }
 func (s *companionSecrets) GetAppSecret(_, key string) string { return s.values[key] }
 func (s *companionSecrets) SetAppSecret(_, key, value string) error {
+	if s.setErr != nil {
+		return s.setErr
+	}
 	s.values[key] = value
 	return nil
 }
@@ -350,6 +362,7 @@ func TestRevokeCompanionTokenOnlyDeletesItsOwn(t *testing.T) {
 	fake.mu.Unlock()
 
 	require.NoError(t, c.revokeCompanionToken(ctx))
+	require.Empty(t, secrets.values[companionTokenKey])
 
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
@@ -385,18 +398,90 @@ func TestRevokeCompanionTokenWithoutATokenIsSilent(t *testing.T) {
 	require.NoError(t, c.revokeCompanionToken(context.Background()))
 }
 
-// TestRevokeCompanionTokenSaysWhenItCouldNotAct: an uninstall that could not
-// reach Home Assistant leaves an admin token alive somewhere, and the operator
-// has to be told that rather than shown a clean removal.
-func TestRevokeCompanionTokenSaysWhenItCouldNotAct(t *testing.T) {
+// TestRevokeCompanionTokenWarnsWhenItCouldNotAct: a token that Home Assistant
+// refuses must not block uninstall. The warning names the token and says that
+// it may still exist in Home Assistant.
+func TestRevokeCompanionTokenWarnsWhenItCouldNotAct(t *testing.T) {
 	fake := newFakeCompanionHA(t)
 	secrets := newCompanionSecrets()
 	secrets.values[companionTokenKey] = "a-token-ha-no-longer-knows"
 	c := newCompanionConfigurator(t, fake, secrets)
+	var logs strings.Builder
+	c.logger = slog.New(slog.NewTextHandler(&logs, nil))
 
-	err := c.revokeCompanionToken(context.Background())
-	require.Error(t, err)
-	require.Contains(t, err.Error(), "revoke")
+	require.NoError(t, c.Remove(context.Background(), nil, false))
+	require.Contains(t, logs.String(), "could not revoke the Home Assistant companion token")
+	require.Contains(t, logs.String(), "token="+companionTokenKey)
+	require.Contains(t, logs.String(), "may still exist in Home Assistant")
+	require.Contains(t, logs.String(), "refused")
+	require.Equal(t, "a-token-ha-no-longer-knows", secrets.values[companionTokenKey],
+		"a failed revoke must keep the stored token")
+}
+
+// TestRevokeCompanionTokenWarnsWhenUnreachable: an instance that is already
+// stopped must not block uninstall either.
+func TestRevokeCompanionTokenWarnsWhenUnreachable(t *testing.T) {
+	secrets := newCompanionSecrets()
+	secrets.values[companionTokenKey] = "stored-token"
+	c := NewConfigurator(0, configurator.Deps{Secrets: secrets, HTTP: appclient.Factory{}})
+	c.SetBaseURL("http://127.0.0.1:1")
+	var logs strings.Builder
+	c.logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	require.NoError(t, c.Remove(context.Background(), nil, false))
+	require.Contains(t, logs.String(), "could not revoke the Home Assistant companion token")
+	require.Contains(t, logs.String(), "token="+companionTokenKey)
+	require.Contains(t, logs.String(), "may still exist in Home Assistant")
+	require.Contains(t, logs.String(), "cannot reach Home Assistant")
+}
+
+// TestRevokeCompanionTokenClearsStoredSecret: after a successful revoke the
+// stored token is cleared, so a later uninstall retry does not dial Home
+// Assistant again with a revoked token.
+func TestRevokeCompanionTokenClearsStoredSecret(t *testing.T) {
+	fake := newFakeCompanionHA(t)
+	secrets := newCompanionSecrets()
+	c := newCompanionConfigurator(t, fake, secrets)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.ensureCompanionToken(ctx)
+	require.NoError(t, err)
+
+	require.NoError(t, c.Remove(ctx, nil, false))
+	require.Empty(t, secrets.values[companionTokenKey])
+
+	fake.mu.Lock()
+	dialsAfterRevoke := fake.wsDials
+	fake.mu.Unlock()
+
+	require.NoError(t, c.Remove(ctx, nil, false))
+
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	require.Equal(t, dialsAfterRevoke, fake.wsDials, "a retry after revoke must not dial Home Assistant again")
+	require.Equal(t, []string{"entry-1"}, fake.deletes)
+}
+
+// TestRevokeCompanionTokenWarnsWhenClearingSecretFails: a failed secret write
+// must warn and still let uninstall continue.
+func TestRevokeCompanionTokenWarnsWhenClearingSecretFails(t *testing.T) {
+	fake := newFakeCompanionHA(t)
+	secrets := newCompanionSecrets()
+	c := newCompanionConfigurator(t, fake, secrets)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_, err := c.ensureCompanionToken(ctx)
+	require.NoError(t, err)
+
+	secrets.setErr = errors.New("secret store unavailable")
+	var logs strings.Builder
+	c.logger = slog.New(slog.NewTextHandler(&logs, nil))
+
+	require.NoError(t, c.Remove(ctx, nil, false))
+	require.Contains(t, logs.String(), "could not clear the stored Home Assistant companion token")
+	require.Contains(t, logs.String(), "secret store unavailable")
 }
 
 // TestWsURLFor pins the scheme swap: the configurator talks to Home Assistant
