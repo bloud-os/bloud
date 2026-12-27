@@ -411,7 +411,7 @@ func TestRevokeCompanionTokenWarnsWhenItCouldNotAct(t *testing.T) {
 
 	require.NoError(t, c.Remove(context.Background(), nil, false))
 	require.Contains(t, logs.String(), "could not revoke the Home Assistant companion token")
-	require.Contains(t, logs.String(), "token="+companionTokenKey)
+	require.Contains(t, logs.String(), "secret="+companionTokenKey)
 	require.Contains(t, logs.String(), "may still exist in Home Assistant")
 	require.Contains(t, logs.String(), "refused")
 	require.Equal(t, "a-token-ha-no-longer-knows", secrets.values[companionTokenKey],
@@ -430,9 +430,9 @@ func TestRevokeCompanionTokenWarnsWhenUnreachable(t *testing.T) {
 
 	require.NoError(t, c.Remove(context.Background(), nil, false))
 	require.Contains(t, logs.String(), "could not revoke the Home Assistant companion token")
-	require.Contains(t, logs.String(), "token="+companionTokenKey)
+	require.Contains(t, logs.String(), "secret="+companionTokenKey)
 	require.Contains(t, logs.String(), "may still exist in Home Assistant")
-	require.Contains(t, logs.String(), "cannot reach Home Assistant")
+	require.Contains(t, logs.String(), "dialing Home Assistant")
 }
 
 // TestRevokeCompanionTokenClearsStoredSecret: after a successful revoke the

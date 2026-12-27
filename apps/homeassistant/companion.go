@@ -149,12 +149,12 @@ func (c *Configurator) revokeCompanionToken(ctx context.Context) error {
 	}
 	if err := c.deleteCompanionTokens(ctx, token); err != nil {
 		c.logger.Warn("could not revoke the Home Assistant companion token; the token may still exist in Home Assistant",
-			"app", appName, "token", companionTokenKey, "client_name", companionClientName, "error", err)
+			"app", appName, "secret", companionTokenKey, "client_name", companionClientName, "error", err)
 		return nil
 	}
 	if err := c.secrets.SetAppSecret(appName, companionTokenKey, ""); err != nil {
 		c.logger.Warn("could not clear the stored Home Assistant companion token",
-			"app", appName, "token", companionTokenKey, "error", err)
+			"app", appName, "secret", companionTokenKey, "error", err)
 	}
 	return nil
 }
@@ -170,7 +170,7 @@ func (c *Configurator) deleteCompanionTokens(ctx context.Context, token string) 
 	if err != nil {
 		// A refused connection is also the ordinary case for an instance that
 		// is already stopped: the token dies with the data it was minted from.
-		return fmt.Errorf("cannot reach Home Assistant to revoke its companion token: %w", err)
+		return fmt.Errorf("dialing Home Assistant to revoke its companion token: %w", err)
 	}
 	defer func() { _ = conn.close() }()
 
