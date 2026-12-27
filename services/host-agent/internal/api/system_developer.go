@@ -273,6 +273,7 @@ type graphEdge struct {
 	State      string `json:"state,omitempty"`
 	AppliedAt  string `json:"appliedAt,omitempty"`
 	VerifiedAt string `json:"verifiedAt,omitempty"`
+	Reason     string `json:"reason,omitempty"`
 }
 
 type developerGraph struct {
@@ -336,6 +337,7 @@ func (m *systemModule) buildGraphEdges(app *store.InstalledApp, present map[stri
 		if row := revisions[store.EdgeKey{Consumer: app.CatalogID, Contract: target.label, Provider: target.provider}]; row != nil {
 			edge.AppliedAt = row.AppliedAt
 			edge.VerifiedAt = row.VerifiedAt
+			edge.Reason = row.LastError
 			state = orchestrator.ComputeEdgeState(
 				row.Desired, row.Applied,
 				parseRevisionTime(row.AppliedAt), parseRevisionTime(row.VerifiedAt),

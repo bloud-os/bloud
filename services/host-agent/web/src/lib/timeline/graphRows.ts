@@ -96,7 +96,7 @@ export function buildEdges(graph: DeveloperGraph, now = Date.now()): Edge[] {
 	return graph.edges.map((e, i) => {
 		const kind = edgeKind(e.label);
 		const labeled = showsLabel(kind);
-		const state = labeled ? edgeStateText(e.state, e.appliedAt, e.verifiedAt, now) : '';
+		const state = labeled ? edgeStateText(e.state, e.appliedAt, e.verifiedAt, now, e.reason) : '';
 		return {
 			id: `e-${i}`,
 			source: e.source,

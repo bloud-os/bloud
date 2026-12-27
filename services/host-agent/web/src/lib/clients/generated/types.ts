@@ -792,6 +792,7 @@ export interface externalProviderOption {
 export interface graphEdge {
 	appliedAt?: string;
 	label: string;
+	reason?: string;
 	source: string;
 	state?: string;
 	target: string;

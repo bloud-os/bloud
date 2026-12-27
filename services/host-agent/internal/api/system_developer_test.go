@@ -222,6 +222,26 @@ func TestSystemHTTP_DeveloperGraph_EdgeCarriesSeededRevisionState(t *testing.T) 
 	assert.Equal(t, verifiedAt, edge.VerifiedAt)
 }
 
+func TestSystemHTTP_DeveloperGraph_FailedEdgeExposesLastErrorAsReason(t *testing.T) {
+	now := time.Now().UTC()
+	mod := newSystemModule(t, systemModuleOpts{
+		revisions: &fakeEdgeRevisions{rows: []*store.IntegrationRevision{{
+			Consumer: "jellyfin", Contract: "sso", Provider: "authentik",
+			Desired: "hash-a", Applied: "hash-a",
+			AppliedAt: now.Add(-time.Minute).Format(time.RFC3339),
+			LastError: "connection refused",
+		}}},
+	})
+	ssoConsumerWithProvider(mod)
+
+	resp := fetchDeveloperGraph(t, mod)
+
+	edge, ok := graphEdgeBetween(resp.Edges, "jellyfin", "authentik")
+	require.True(t, ok)
+	assert.Equal(t, "failed", edge.State)
+	assert.Equal(t, "connection refused", edge.Reason)
+}
+
 func TestSystemHTTP_DeveloperGraph_EdgeWithoutRevisionRowIsUnknown(t *testing.T) {
 	mod := newSystemModule(t, systemModuleOpts{})
 	ssoConsumerWithProvider(mod)

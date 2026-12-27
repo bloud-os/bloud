@@ -89,4 +89,23 @@ describe('buildEdges: state beside the label', () => {
 		expect(failed[0].labelStyle).toContain('var(--color-error)');
 		expect(failed[0].labelStyle).not.toMatch(/#[0-9A-Fa-f]{3,8}/);
 	});
+
+	it('shows the failure reason from the edge on a failed label', () => {
+		const failed = buildEdges(
+			{
+				nodes: [],
+				edges: [
+					{
+						source: 'a',
+						target: 'b',
+						label: 'mcp',
+						state: 'failed',
+						reason: 'connection refused'
+					}
+				]
+			},
+			NOW
+		);
+		expect(failed[0].label).toBe('mcp · failed: connection refused');
+	});
 });
