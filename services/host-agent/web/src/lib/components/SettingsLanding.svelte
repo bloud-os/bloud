@@ -1,7 +1,7 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { resolve } from '$app/paths';
-	import type { RouteId } from '$app/types';
+	import type { Pathname } from '$app/types';
 	import { usePublicUrl, useTimezone } from '$lib/store';
 	import { hostAddressSummary, timeZoneSummary } from '$lib/utils/settingsSummary';
 	import Icon from './Icon.svelte';
@@ -10,7 +10,7 @@
 	const zone = useTimezone();
 
 	interface SettingsRow {
-		href: RouteId;
+		href: Pathname;
 		icon: string;
 		title: string;
 		summary: string;

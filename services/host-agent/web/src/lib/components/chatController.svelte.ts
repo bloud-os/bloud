@@ -23,7 +23,7 @@ import {
 	streamTurn,
 	type ChatRunHost
 } from './chatRunFlow';
-import { rememberRunId, rememberSessionId, savedSessionId } from './chatStorage';
+import { rememberRunId } from './chatStorage';
 import type { ChatMessage } from '$lib/types';
 
 export interface ChatController {
@@ -41,7 +41,7 @@ export interface ChatController {
 	readonly stateError: string | null;
 	/** The block index carrying the "Copied" badge, or -1 for none. */
 	copiedIndex: number;
-	start(): Promise<void>;
+	start(sessionId?: string): Promise<void>;
 	refreshState(): Promise<void>;
 	refreshSessions(): Promise<void>;
 	switchSession(id: string): Promise<void>;
@@ -77,6 +77,7 @@ class ChatState implements ChatController, ChatRunHost {
 	private stateTimer: ReturnType<typeof setTimeout> | null = null;
 	private liveRequest: AbortController | null = null;
 	private sessionsReady = false;
+	private startupSessionId = '';
 
 	get blocks(): ChatBlock[] {
 		return this.blocksState;
@@ -174,16 +175,15 @@ class ChatState implements ChatController, ChatRunHost {
 		this.activeRunIdState = value;
 	};
 
-	async start() {
+	async start(sessionId = '') {
+		this.startupSessionId = sessionId;
 		await this.refreshState();
 		if (!this.sessionsReady) await this.refreshSessions();
-		await this.maybeRestoreSession();
 	}
 
 	private async maybeRestoreSession() {
-		if (this.currentIdState || this.stateValue?.state !== 'ready') return;
-		const saved = savedSessionId();
-		if (saved) await this.switchSession(saved);
+		if (this.currentIdState || this.stateValue?.state !== 'ready' || !this.startupSessionId) return;
+		await this.switchSession(this.startupSessionId);
 	}
 
 	async refreshState() {
@@ -226,12 +226,12 @@ class ChatState implements ChatController, ChatRunHost {
 	}
 
 	async switchSession(id: string) {
+		this.startupSessionId = '';
 		this.liveRequest?.abort();
 		this.liveRequest = null;
 		this.pendingState = false;
 		this.answeringRequestState = null;
 		this.currentIdState = id;
-		rememberSessionId(id);
 		this.copiedIndexState = -1;
 		this.errorState = null;
 		this.activeRunIdState = '';
@@ -313,7 +313,6 @@ class ChatState implements ChatController, ChatRunHost {
 	// adoptSession makes the list follow the session the server just minted.
 	adoptSession(id: string) {
 		this.currentIdState = id;
-		rememberSessionId(id);
 		if (this.activeRunIdState) rememberRunId(id, this.activeRunIdState);
 		if (!this.sessionsState.some((session) => session.id === id)) void this.refreshSessions();
 	}

@@ -28,3 +28,4 @@ export function readChatQuery(search: string): ChatQuery {
 	const rest = params.toString();
 	return { prompt, found: true, clearedSearch: rest ? `?${rest}` : '' };
 }
+

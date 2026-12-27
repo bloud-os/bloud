@@ -18,7 +18,7 @@ const sessions = readFileSync(
 	'utf8'
 );
 const page = readFileSync(
-	new URL('../../../routes/chat/+page.svelte', import.meta.url).pathname,
+	new URL('../../../routes/chat/[[sessionId]]/+page.svelte', import.meta.url).pathname,
 	'utf8'
 );
 

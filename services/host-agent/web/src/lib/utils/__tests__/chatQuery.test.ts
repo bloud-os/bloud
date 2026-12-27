@@ -41,3 +41,4 @@ describe('readChatQuery', () => {
 		expect(readChatQuery('?q=first&q=second').prompt).toBe('first');
 	});
 });
+

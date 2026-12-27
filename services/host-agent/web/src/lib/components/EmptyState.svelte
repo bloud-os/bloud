@@ -1,7 +1,7 @@
 <script lang="ts">
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { resolve } from '$app/paths';
-	import type { RouteId } from '$app/types';
+	import type { Pathname } from '$app/types';
 	import Icon from './Icon.svelte';
 
 	interface Props {
@@ -10,7 +10,7 @@
 		description?: string;
 		actionLabel?: string;
 		/** Navigate when clicked. Ignored when `onaction` is given. */
-		actionHref?: RouteId;
+		actionHref?: Pathname;
 		/** Do the thing in place, for a caller that already owns the flow. */
 		onaction?: () => void;
 	}
