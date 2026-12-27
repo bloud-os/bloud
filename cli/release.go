@@ -407,7 +407,7 @@ func printReleaseUsage() {
 		"  check              Report every reason a publish would fail, and change nothing",
 		"  publish            Build, checksum, and upload the release",
 		"    --yes | -y       Do it; without this flag publish prints the plan and stops",
-		"    --bump <step>    Version step when no version is named: major, minor, patch (default: patch)",
+		"    --bump patch     Raise only the patch number (default: patch)",
 		"    --arch <a>       Package architecture (default: " + releaseArch + "; install.sh serves one .deb to every machine)",
 		"    --out <dir>      Artifact directory (default: dist)",
 		"    --remote <name>  Remote to publish on (default: BLOUD_RELEASE_REMOTE, else origin)",

@@ -254,12 +254,12 @@ func joinNumbers(numbers []int) string {
 	return strings.Join(parts, ", ")
 }
 
-// nextVersion applies a bump to the newest version in the document. With no
-// release yet, every bump starts at v0.1.0: a first release is a feature
-// release, not a patch.
+// nextVersion raises only the patch number of the newest version, because
+// Bloud cuts patch releases only. With no release yet, the first version is
+// v0.1.0.
 func nextVersion(doc *changelogDoc, bump string) (string, error) {
-	if bump != "major" && bump != "minor" && bump != "patch" {
-		return "", fmt.Errorf("unknown bump %q (use major, minor, or patch)", bump)
+	if bump != "patch" {
+		return "", fmt.Errorf("bump %q is not allowed: this project only cuts patch versions", bump)
 	}
 	head, ok := doc.newest()
 	if !ok {
@@ -269,16 +269,7 @@ func nextVersion(doc *changelogDoc, bump string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	switch bump {
-	case "major":
-		parts[0]++
-		parts[1], parts[2] = 0, 0
-	case "minor":
-		parts[1]++
-		parts[2] = 0
-	case "patch":
-		parts[2]++
-	}
+	parts[2]++
 	return fmt.Sprintf("v%d.%d.%d", parts[0], parts[1], parts[2]), nil
 }
 

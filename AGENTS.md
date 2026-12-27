@@ -352,8 +352,8 @@ fast tier runs, is a different check: it confirms a release can be published fro
 
 ## Cutting a release
 
-Run the **Cut release** workflow: `gh workflow run cut-release.yml -f bump=minor`.
-It gathers its notes from the merged pull requests, commits `release: vX.Y.Z` on a
+Run the **Cut release** workflow: `gh workflow run cut-release.yml`.
+Bloud cuts patch releases only. It gathers its notes from the merged pull requests, commits `release: vX.Y.Z` on a
 `release/vX.Y.Z` branch, pushes it, and prints the command that opens the pull
 request. GitHub refuses to let Actions open one, and that setting stays off on
 purpose: with `required_approving_review_count` at 0, a workflow that could open a

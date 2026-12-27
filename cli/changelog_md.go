@@ -365,6 +365,13 @@ func validateChangelog(doc *changelogDoc, newestTag string) []string {
 		if i > 0 && !semverGreater(doc.Releases[i-1].Version, rel.Version) {
 			problems = append(problems, fmt.Sprintf("%s must come before %s: releases go newest first.", rel.Version, doc.Releases[i-1].Version))
 		}
+		if i == 0 && len(doc.Releases) > 1 {
+			newer, newErr := semverParts(rel.Version)
+			older, oldErr := semverParts(doc.Releases[1].Version)
+			if newErr == nil && oldErr == nil && (newer[0] != older[0] || newer[1] != older[1]) {
+				problems = append(problems, fmt.Sprintf("%s changes the major or minor version from %s. Bloud releases only raise the patch number.", rel.Version, doc.Releases[1].Version))
+			}
+		}
 	}
 	if newestTag != "" {
 		// The rule is the tag's own section, not the document's head. A
