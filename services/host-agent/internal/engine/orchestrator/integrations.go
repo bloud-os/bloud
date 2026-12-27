@@ -43,7 +43,6 @@ func (o *Orchestrator) buildAppState(id string) *configurator.AppState {
 	}
 
 	ssoEnabled := catalogApp.SSO.Strategy != "" && catalogApp.SSO.Strategy != "none"
-	state.SSOEnabled = ssoEnabled
 	if ssoEnabled {
 		o.logger.Info("SSO enabled for app", "app", id, "strategy", catalogApp.SSO.Strategy)
 		switch catalogApp.SSO.Strategy {
@@ -51,6 +50,8 @@ func (o *Orchestrator) buildAppState(id string) *configurator.AppState {
 			if o.config.SSO.LDAPOutput != nil {
 				state.LDAP = o.config.SSO.LDAPOutput
 			}
+			// An ldap app has no SSO to configure until an LDAP provider exists.
+			ssoEnabled = state.LDAP != nil
 		case "native-oidc":
 			if inputs := o.oidcInputsForApp(catalogApp, o.resolveSSOURLs()); inputs != nil && len(inputs.RedirectURIs) > 0 {
 				state.OIDC = &configurator.OIDCOutput{
@@ -60,8 +61,11 @@ func (o *Orchestrator) buildAppState(id string) *configurator.AppState {
 					RedirectURI:  inputs.RedirectURIs[0],
 				}
 			}
+			// A native-oidc app has no SSO to configure until an OIDC provider output exists.
+			ssoEnabled = state.OIDC != nil
 		}
 	}
+	state.SSOEnabled = ssoEnabled
 
 	state.Integrations = o.buildIntegrations(catalogApp.CatalogID, catalogApp)
 	state.Config = o.loadAppConfig(catalogApp)

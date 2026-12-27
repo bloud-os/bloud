@@ -660,7 +660,7 @@ func TestWrapper_OnRefusesToStartWhenTheConstantIsGone(t *testing.T) {
 	assert.Contains(t, stderr, "refusing to start")
 }
 
-func TestPostStart_SkipsNetworkWorkOnceConverged(t *testing.T) {
+func TestPostStart_ProbesOnEveryPass(t *testing.T) {
 	app := newFakeApp()
 	c, dir := testConfigurator(t, app)
 	state := appState(dir, testOIDC())
@@ -672,10 +672,11 @@ func TestPostStart_SkipsNetworkWorkOnceConverged(t *testing.T) {
 	require.NotZero(t, first)
 
 	require.NoError(t, c.PostStart(context.Background(), state))
-	assert.Equal(t, first, app.callCount(), "a converged Vaultwarden must not probe the app again")
+	assert.Greater(t, app.callCount(), first, "Vaultwarden must probe the app on every pass")
+	assert.True(t, app.called(prevalidatePath))
 }
 
-func TestPreStart_RearmsPostStartAfterConfigChange(t *testing.T) {
+func TestPostStart_VerifiesChangedConfigAfterRecreate(t *testing.T) {
 	app := newFakeApp()
 	c, dir := testConfigurator(t, app)
 	state := appState(dir, nil)
@@ -690,16 +691,8 @@ func TestPreStart_RearmsPostStartAfterConfigChange(t *testing.T) {
 	require.True(t, changed.RestartNeeded, "wiring SSO changes the env file")
 
 	require.NoError(t, c.PostStart(context.Background(), appState(dir, testOIDC())))
-	assert.Greater(t, app.callCount(), first, "a changed env file must be verified again after the recreate")
+	assert.Greater(t, app.callCount(), first, "a changed env file must be verified after the recreate")
 	assert.True(t, app.called(prevalidatePath))
-}
-
-func TestPostStartHelpersTolerateNoDataPath(t *testing.T) {
-	assert.Equal(t, "", postStartStatePath(nil))
-	assert.Equal(t, "", postStartStatePath(&configurator.AppState{}))
-	assert.False(t, postStartConverged(&configurator.AppState{}))
-	assert.NoError(t, markPostStartConverged(&configurator.AppState{}))
-	clearPostStartConverged(nil)
 }
 
 func TestPostStart_FailsWhenTheAppIsNotAlive(t *testing.T) {
@@ -711,15 +704,4 @@ func TestPostStart_FailsWhenTheAppIsNotAlive(t *testing.T) {
 	err := c.PostStart(ctx, appState(dir, testOIDC()))
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "waiting for vaultwarden")
-}
-
-func TestPostStart_ReportsAConvergenceMarkerWriteFailure(t *testing.T) {
-	app := newFakeApp()
-	c, _ := testConfigurator(t, app)
-	dataFile := filepath.Join(t.TempDir(), "not-a-directory")
-	require.NoError(t, os.WriteFile(dataFile, []byte("file"), 0o600))
-
-	err := c.PostStart(context.Background(), appState(dataFile, nil))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "recording vaultwarden PostStart convergence")
 }

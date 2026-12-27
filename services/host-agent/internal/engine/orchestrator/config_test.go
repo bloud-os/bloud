@@ -199,3 +199,50 @@ func TestBuildAppState_AppWithNoConfigDeclaresNone(t *testing.T) {
 	state := orch.buildAppState("plain-app")
 	assert.Nil(t, state.Config)
 }
+
+// SSOEnabled tells a configurator to write its SSO configuration, so it stays
+// off when a native-oidc or ldap app has no provider output to configure with.
+// Forward-auth needs no provider output and stays enabled.
+func TestBuildAppState_SSOEnabledRequiresResolvedProvider(t *testing.T) {
+	hosted := SSOConfig{
+		SSOHostSecret:   "test-host-secret",
+		SSOBaseURL:      "http://localhost:8080",
+		SSOAuthentikURL: "http://sso.localhost:8080",
+	}
+	cases := []struct {
+		name     string
+		strategy string
+		sso      SSOConfig
+		want     bool
+	}{
+		{name: "native-oidc without provider output", strategy: "native-oidc", want: false},
+		{name: "native-oidc with provider output", strategy: "native-oidc", sso: hosted, want: true},
+		{name: "ldap without provider output", strategy: "ldap", want: false},
+		{name: "ldap with provider output", strategy: "ldap", sso: SSOConfig{
+			LDAPOutput: &configurator.LDAPOutput{Host: "apps-authentik-ldap", Port: 3389, BaseDN: "dc=example"},
+		}, want: true},
+		{name: "forward-auth needs no provider output", strategy: "forward-auth", want: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			const appID = "sso-app"
+			g := graph.New(graph.NewMapRepository())
+			cat := NewFakeCatalogCache()
+			cat.AddApp(&catalog.App{CatalogID: appID, SSO: catalog.SSO{Strategy: tc.strategy}})
+
+			orch := NewOrchestrator(g, new(MockConfiguratorRegistry), cat, t.TempDir(), newTestLogger(), OrchestratorConfig{
+				SSO:    tc.sso,
+				Stores: StoresConfig{AppStore: NewFakeAppStore()},
+			})
+
+			state := orch.buildAppState(appID)
+			assert.Equal(t, tc.want, state.SSOEnabled)
+			if tc.strategy == "native-oidc" {
+				assert.Equal(t, tc.want, state.OIDC != nil)
+			}
+			if tc.strategy == "ldap" {
+				assert.Equal(t, tc.want, state.LDAP != nil)
+			}
+		})
+	}
+}

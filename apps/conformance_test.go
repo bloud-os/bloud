@@ -61,11 +61,11 @@ type appSpec struct {
 // so coverage cannot silently shrink.
 var conformanceTable = []appSpec{
 	{Dir: "affine", Node: "apps-affine", WithSSO: true, PostStartException: "PostStart reconciles the live owner, workspace, members, inference provider, and OIDC provider every pass, and restarts when the calendar config changes"},
-	{Dir: "affine-mcp", Node: "apps-affine-mcp"},
+	{Dir: "affine-mcp", Node: "apps-affine-mcp", PostStartException: "PostStart polls the live /readyz endpoint on every pass, because the configured AFFiNE binding can stop working without a config change"},
 	{Dir: "arr-mcp", Node: "apps-arr-mcp", PostStartException: "PostStart proves the MCP handshake and get_stack_health on every pass, because a wired service credential can stop working without a config change"},
 	{Dir: "cinny", Node: "apps-cinny"},
 	{Dir: "coder", Node: "apps-coder", WithSSO: true},
-	{Dir: "dav-mcp", Node: "apps-dav-mcp"},
+	{Dir: "dav-mcp", Node: "apps-dav-mcp", PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired CalDAV credential can stop working without a config change"},
 	{Dir: "forgejo", Node: "apps-forgejo", WithSSO: true},
 	{Dir: "hermes", Node: "apps-hermes", WithSSO: true, PostStartException: "PostStart verifies the live dashboard and OIDC provider, re-reads the app's agent API key for rotation, and repairs the memory plugin every pass"},
 	{Dir: "hermes-webui", Node: "apps-hermes-webui", WithSSO: true, WithAgent: true},
@@ -75,22 +75,22 @@ var conformanceTable = []appSpec{
 	// same idempotency rule. Only the gate publishes the app port, so only it
 	// reports one.
 	{Dir: "hindsight", Node: "apps-hindsight"},
-	{Dir: "hindsight", Node: "apps-hindsight-gate"},
+	{Dir: "hindsight", Node: "apps-hindsight-gate", PostStartException: "PostStart verifies the live memory API on every pass, because the wired bearer can stop working without a config change"},
 	{Dir: "homeassistant", Node: "apps-homeassistant", WithSSO: true, OwnsTeardown: true, Preseed: preseedHAComponent, PostStartException: "PostStart confirms the proxy read-back contract and reconciles onboarding, trust, companion token, and OIDC on every pass"},
 	{Dir: "ha-mcp", Node: "apps-ha-mcp", WithAppAPI: true},
-	{Dir: "ha-mcp", Node: "apps-ha-mcp-gate", WithAppAPI: true},
+	{Dir: "ha-mcp", Node: "apps-ha-mcp-gate", WithAppAPI: true, PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired Home Assistant token can stop working without a config change"},
 	{Dir: "immich", Node: "apps-immich-server", WithSSO: true, PostStartException: "PostStart verifies the live admin login, runs the legacy migration until its marker is set, and validates the companion key every pass"},
 	// Both halves of the MCP wrapper. The server node writes the env file its
 	// container is created from and mints the bearer; the gate writes the nginx
 	// config it mounts and proves the endpoint. Only the gate publishes the app
 	// port, so only it reports one.
 	{Dir: "immich-mcp", Node: "apps-immich-mcp", WithAppAPI: true},
-	{Dir: "immich-mcp", Node: "apps-immich-mcp-gate", WithAppAPI: true},
+	{Dir: "immich-mcp", Node: "apps-immich-mcp-gate", WithAppAPI: true, PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired Immich key can stop working without a config change"},
 	{Dir: "jellyfin", Node: "apps-jellyfin", PostStartException: "PostStart reconciles the setup wizard, libraries, and LDAP settings against the live instance every pass"},
 	{Dir: "lidarr", Node: "apps-lidarr", Preseed: preseedServarr, PostStartException: "PostStart repairs external-auth drift a UI settings save can introduce, and reconciles root folders and the download client every pass"},
 	{Dir: "tuwunel", Node: "apps-tuwunel", WithSSO: true, Preseed: preseedTuwunel, PostStartException: "PostStart checks the live bot token, display name, and admin allowlist every pass so changed matrix state is repaired"},
 	{Dir: "navidrome", Node: "apps-navidrome", PostStartException: "PostStart verifies the admin login and syncs Authentik users into the live instance every pass"},
-	{Dir: "navidrome-mcp", Node: "apps-navidrome-mcp", WithMediaServer: true},
+	{Dir: "navidrome-mcp", Node: "apps-navidrome-mcp", WithMediaServer: true, PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired Navidrome credential can stop working without a config change"},
 	{Dir: "paperless-ngx", Node: "apps-paperless-ngx", WithSSO: true, Preseed: preseedPaperless, PostStartException: "PostStart confirms the sso read-back contract, repairs baseline-group drift, and verifies the live provider redirect every pass"},
 	// The env file is written by the backend node and read by the frontend node,
 	// so both are held to the same idempotency rule. The frontend publishes the
@@ -112,7 +112,7 @@ var conformanceTable = []appSpec{
 	// and only the web node publishes the app port, so only it reports one.
 	{Dir: "terminus", Node: "apps-terminus", Preseed: preseedTerminus},
 	{Dir: "terminus", Node: "apps-terminus-worker", Preseed: preseedTerminus},
-	{Dir: "vaultwarden", Node: "apps-vaultwarden", WithSSO: true},
+	{Dir: "vaultwarden", Node: "apps-vaultwarden", WithSSO: true, PostStartException: "PostStart verifies the live SSO prevalidation and authorization redirect on every pass, because the provider can drift without an env-file change"},
 }
 
 // TestConformanceTableIsComplete pins the table against the registry, so a new
@@ -209,7 +209,8 @@ func stateForSpec(spec appSpec) func(dataDir, bloudDataDir string) *configurator
 // stateForSpecVariant builds the AppState for one provider variant of a row.
 // The metadata's SSO strategy decides which provider the present variant
 // carries: OIDC for native-oidc, LDAP for ldap. The absent variant carries
-// neither and leaves SSO off.
+// neither and leaves SSO off, which is the state buildAppState produces when
+// no provider output is resolved.
 func stateForSpecVariant(spec appSpec, md configtest.Metadata, variant providerVariant) func(dataDir, bloudDataDir string) *configurator.AppState {
 	return func(dataDir, bloudDataDir string) *configurator.AppState {
 		st := &configurator.AppState{

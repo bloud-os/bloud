@@ -109,7 +109,7 @@ func TestGateWritesOnceAndStaysLockedWithoutABearer(t *testing.T) {
 	assert.Equal(t, "gate-bearer", probed)
 }
 
-func TestWrapperPostStartSkipsTheProbeOnceConverged(t *testing.T) {
+func TestWrapperPostStartProbesOnEveryPass(t *testing.T) {
 	secrets := &testSecrets{values: map[string]string{}}
 	probes := 0
 	w := New(0, configurator.Deps{Secrets: secrets, HTTP: appclient.Factory{}}, Config{
@@ -137,7 +137,7 @@ func TestWrapperPostStartSkipsTheProbeOnceConverged(t *testing.T) {
 	require.Equal(t, 1, probes)
 
 	require.NoError(t, w.PostStart(context.Background(), state))
-	assert.Equal(t, 1, probes, "a converged wrapper must not probe the server again")
+	assert.Equal(t, 2, probes, "a wrapper must probe the server on every pass")
 
 	secrets.values["httpToken"] = "rotated-bearer"
 	changed, err := w.PreStart(context.Background(), state)
@@ -145,10 +145,10 @@ func TestWrapperPostStartSkipsTheProbeOnceConverged(t *testing.T) {
 	require.True(t, changed.RestartNeeded, "a changed config must recreate the container")
 
 	require.NoError(t, w.PostStart(context.Background(), state))
-	assert.Equal(t, 2, probes, "a changed config must re-probe after the recreate")
+	assert.Equal(t, 3, probes, "a changed config must probe again after the recreate")
 }
 
-func TestGatePostStartSkipsTheProbeOnceConverged(t *testing.T) {
+func TestGatePostStartProbesOnEveryPass(t *testing.T) {
 	secrets := &testSecrets{values: map[string]string{"httpToken": "first-bearer"}}
 	probes := 0
 	g := NewGate(8080, configurator.Deps{
@@ -175,7 +175,7 @@ func TestGatePostStartSkipsTheProbeOnceConverged(t *testing.T) {
 	require.Equal(t, 1, probes)
 
 	require.NoError(t, g.PostStart(context.Background(), state))
-	assert.Equal(t, 1, probes, "a converged gate must not probe the endpoint again")
+	assert.Equal(t, 2, probes, "a gate must probe the endpoint on every pass")
 
 	secrets.values["httpToken"] = "second-bearer"
 	changed, err := g.PreStart(context.Background(), state)
@@ -183,5 +183,5 @@ func TestGatePostStartSkipsTheProbeOnceConverged(t *testing.T) {
 	require.True(t, changed.RestartNeeded, "a changed gate config must recreate the container")
 
 	require.NoError(t, g.PostStart(context.Background(), state))
-	assert.Equal(t, 2, probes, "a changed gate config must re-probe after the recreate")
+	assert.Equal(t, 3, probes, "a changed gate config must probe again after the recreate")
 }

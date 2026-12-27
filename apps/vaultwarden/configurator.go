@@ -26,11 +26,6 @@ const appName = "vaultwarden"
 // environment variable declared in metadata.yaml.
 const envFileName = "vaultwarden.env"
 
-// postStartStateFileName records that PostStart verified this generated env
-// file, so a steady-state resync does not probe the running app again. PreStart
-// clears it whenever it rewrites the file.
-const postStartStateFileName = "poststart.state"
-
 // ssoScopes is the scope list Vaultwarden requests from the provider (openid is
 // implicit: Vaultwarden adds it itself, so listing it would send it twice).
 // offline_access is what lets the app keep the session alive with the
@@ -130,7 +125,6 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 		return configurator.NoRestart(), fmt.Errorf("writing env file: %w", err)
 	}
 	if result.RestartNeeded {
-		clearPostStartConverged(state)
 		c.logger.Info("wrote Vaultwarden env file", "path", path, "sso", state.OIDC != nil)
 		if allowHTTP {
 			c.logger.Warn("Vaultwarden web vault HTTPS enforcement is DISABLED by "+devSwitchEnv+" (development only)", "publicURL", publicURL)
@@ -139,49 +133,14 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 	return result, nil
 }
 
-// postStartStatePath is the convergence record for the generated env file.
-func postStartStatePath(state *configurator.AppState) string {
-	if state == nil || state.DataPath == "" {
-		return ""
-	}
-	return filepath.Join(state.DataPath, "config", postStartStateFileName)
-}
-
-func postStartConverged(state *configurator.AppState) bool {
-	path := postStartStatePath(state)
-	if path == "" {
-		return false
-	}
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-func markPostStartConverged(state *configurator.AppState) error {
-	path := postStartStatePath(state)
-	if path == "" {
-		return nil
-	}
-	_, err := managedfile.Write(path, []byte("converged\n"), managedfile.ModeHostOnly)
-	return err
-}
-
-func clearPostStartConverged(state *configurator.AppState) {
-	path := postStartStatePath(state)
-	if path == "" {
-		return
-	}
-	_ = os.Remove(path)
-}
-
 // PostStart verifies against the running app that the configuration took
 // effect. Called on every reconciliation, so every check is a read or an
-// idempotent probe. Vaultwarden needs no bootstrap: there is no admin API
-// account (the admin panel stays disabled) and SSO users are created by the app
-// on their first sign-in.
+// idempotent probe. The SSO prevalidation and authorization redirect are the
+// live verification invariant 2 relies on: the running app or the provider can
+// drift without an env-file change. Vaultwarden needs no bootstrap: there is no
+// admin API account (the admin panel stays disabled) and SSO users are created
+// by the app on their first sign-in.
 func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppState) error {
-	if postStartConverged(state) {
-		return nil
-	}
 	if err := c.api.waitAlive(ctx); err != nil {
 		return fmt.Errorf("waiting for vaultwarden: %w", err)
 	}
@@ -194,9 +153,6 @@ func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppSta
 			return fmt.Errorf("verifying OIDC authorization redirect: %w", err)
 		}
 		c.logger.Info("OIDC sign-in verified", "issuer", state.OIDC.IssuerURL)
-	}
-	if err := markPostStartConverged(state); err != nil {
-		return fmt.Errorf("recording vaultwarden PostStart convergence: %w", err)
 	}
 	return nil
 }
