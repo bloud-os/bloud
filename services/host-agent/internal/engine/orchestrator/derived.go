@@ -51,10 +51,11 @@ func managedDerivedApps(catalogApps []*catalog.App) []string {
 	return ids
 }
 
-// adoptDerivedApps marks installed managed apps derived, including manuals
-// installed before this change.
-func (o *Orchestrator) adoptDerivedApps(byID map[string]*store.InstalledApp, ids []string) {
-	for _, id := range ids {
+// adoptDerivedApps marks installed apps derived when their condition holds.
+// A manual install whose condition is false keeps its own flag and stays
+// installed.
+func (o *Orchestrator) adoptDerivedApps(byID map[string]*store.InstalledApp, desiredList []string) {
+	for _, id := range desiredList {
 		row := byID[id]
 		if row == nil || row.Derived {
 			continue
@@ -155,10 +156,10 @@ func (o *Orchestrator) reconcileDerivedApps(appMap map[string]*store.InstalledAp
 		byID[app.CatalogID] = app
 	}
 
-	managedIDs := managedDerivedApps(catalogApps)
-	o.adoptDerivedApps(byID, managedIDs)
-
 	desiredList := desiredDerivedApps(catalogApps, installed, o.inferenceConfigured())
+	managedIDs := managedDerivedApps(catalogApps)
+	o.adoptDerivedApps(byID, desiredList)
+
 	desired := make(map[string]bool, len(desiredList))
 	for _, id := range desiredList {
 		desired[id] = true

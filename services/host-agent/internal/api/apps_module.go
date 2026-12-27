@@ -208,7 +208,7 @@ func (m *appsModule) Install(name string) (*IntentRef, *installedAppResponse, er
 	if err != nil {
 		return nil, nil, fmt.Errorf("%w: %s", errAppNotFound, name)
 	}
-	if err := m.derivedRefusal(name); err != nil {
+	if err := m.derivedInstallRefusal(name); err != nil {
 		return nil, nil, err
 	}
 	if m.orch == nil {
@@ -278,7 +278,7 @@ func (m *appsModule) Install(name string) (*IntentRef, *installedAppResponse, er
 // apps_disk.go.
 
 func (m *appsModule) Uninstall(name string, clearData bool) (*IntentRef, error) {
-	if err := m.derivedRefusal(name); err != nil {
+	if err := m.derivedUninstallRefusal(name); err != nil {
 		return nil, err
 	}
 	if m.orch == nil {

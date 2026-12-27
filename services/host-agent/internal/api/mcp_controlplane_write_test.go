@@ -327,6 +327,7 @@ func TestMCPControlPlane_WriteEventDetailCarriesNoArgumentValues(t *testing.T) {
 // same message the HTTP API returns, and submits no intent.
 func TestMCPControlPlane_DerivedAppRefused(t *testing.T) {
 	srv := newMCPWriteServer(t)
+	srv.appStore.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running", Derived: true})
 	enableMCPWrites(t, srv)
 	session := mcpWriteSession(t, srv.ts)
 

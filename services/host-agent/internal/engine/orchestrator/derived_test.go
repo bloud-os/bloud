@@ -146,6 +146,49 @@ func TestConvergeDerived_InstallsDesiredAppsAndAdoptsManualInstall(t *testing.T)
 	assert.True(t, row.Derived, "the recorded row carries the derived flag")
 }
 
+func TestConvergeDerived_ManualInstallStaysWhenInferenceIsUnset(t *testing.T) {
+	h := derivedHarness(t)
+	h.appStore.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running"})
+	h.appStore.AddApp(&store.InstalledApp{CatalogID: "immich-mcp", DisplayName: "Immich MCP", Status: "running"})
+	h.appStore.AddApp(&store.InstalledApp{CatalogID: "immich", DisplayName: "Immich", Status: "running"})
+
+	h.orch.converge(context.Background(), []Intent{NewReconcileIntent()})
+
+	assert.Empty(t, h.orch.queue.Drain(), "a manual install with inference unset queues no uninstall")
+	for _, id := range []string{"hermes", "immich-mcp"} {
+		row, err := h.appStore.GetByCatalogID(id)
+		require.NoError(t, err)
+		require.NotNil(t, row, id+" stays installed")
+		assert.False(t, row.Derived, id+" keeps Derived=false")
+		assert.NotEqual(t, store.AppStatusUninstalling, row.Status)
+	}
+}
+
+func TestConvergeDerived_ClearingInferenceAfterAdoptionUninstalls(t *testing.T) {
+	h := derivedHarness(t)
+	configureInference(t, h.orch, "gpt-4o")
+	h.appStore.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running"})
+	h.appStore.AddApp(&store.InstalledApp{CatalogID: "immich", DisplayName: "Immich", Status: "running"})
+	h.appStore.AddApp(&store.InstalledApp{CatalogID: "immich-mcp", DisplayName: "Immich MCP", Status: "running"})
+
+	h.orch.converge(context.Background(), []Intent{NewReconcileIntent()})
+	assert.Empty(t, h.orch.queue.Drain())
+
+	require.NoError(t, h.orch.ai.Remove("ep"))
+	h.orch.converge(context.Background(), []Intent{NewReconcileIntent()})
+	queued := h.orch.queue.Drain()
+	require.Len(t, queued, 2)
+	byApp := map[string]UninstallAppIntent{}
+	for _, intent := range queued {
+		uninstall, ok := intent.(UninstallAppIntent)
+		require.True(t, ok)
+		assert.False(t, uninstall.ClearData)
+		byApp[uninstall.AppName] = uninstall
+	}
+	assert.Contains(t, byApp, "hermes")
+	assert.Contains(t, byApp, "immich-mcp")
+}
+
 func TestConvergeDerived_ClearingInferenceUninstallsWithKeepData(t *testing.T) {
 	h := derivedHarness(t)
 	configureInference(t, h.orch, "gpt-4o")
