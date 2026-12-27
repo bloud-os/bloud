@@ -13,15 +13,17 @@ const (
 	TierDestructive Tier = "destructive"
 )
 
-// ToolSpec is one entry in the bloud-mcp tool table. Effect and
-// EffectClearData use {{name}} placeholders for the call target. A change or
-// destructive tool sets the approval policy and the approval card wording
-// from the same entry.
+// ToolSpec is one entry in the bloud-mcp tool table. Effect, EffectClearData,
+// ApprovalTitle, and ApprovalTitleClearData use {{name}} placeholders for the
+// call target. A change or destructive tool sets the approval policy, the
+// approval card heading, and the effect wording from the same entry.
 type ToolSpec struct {
-	Name            string
-	Tier            Tier
-	Effect          string
-	EffectClearData string
+	Name                   string
+	Tier                   Tier
+	Effect                 string
+	EffectClearData        string
+	ApprovalTitle          string
+	ApprovalTitleClearData string
 }
 
 // ToolTable is the single description of every bloud-mcp tool. The host-agent
@@ -74,55 +76,66 @@ var ToolTable = []ToolSpec{
 		Effect: "Reports the effective config of {{app}}.",
 	},
 	{
-		Name:   "bloud_install_app",
-		Tier:   TierChange,
-		Effect: "Installs {{app}} and the apps it requires.",
+		Name:          "bloud_install_app",
+		Tier:          TierChange,
+		Effect:        "Installs {{app}} and the apps it requires.",
+		ApprovalTitle: "Install {{app}}",
 	},
 	{
-		Name:   "bloud_rename_app",
-		Tier:   TierChange,
-		Effect: "Renames {{app}} to {{displayName}}.",
+		Name:          "bloud_rename_app",
+		Tier:          TierChange,
+		Effect:        "Renames {{app}} to {{displayName}}.",
+		ApprovalTitle: "Rename {{app}} to {{displayName}}",
 	},
 	{
-		Name:   "bloud_refresh_catalog",
-		Tier:   TierChange,
-		Effect: "Reloads the app catalog on {{instance}}.",
+		Name:          "bloud_refresh_catalog",
+		Tier:          TierChange,
+		Effect:        "Reloads the app catalog on {{instance}}.",
+		ApprovalTitle: "Reload the app catalog",
 	},
 	{
-		Name:   "bloud_set_app_config",
-		Tier:   TierChange,
-		Effect: "Changes the {{key}} config value of {{app}}.",
+		Name:          "bloud_set_app_config",
+		Tier:          TierChange,
+		Effect:        "Changes the {{key}} config value of {{app}}.",
+		ApprovalTitle: "Change {{key}} on {{app}}",
 	},
 	{
-		Name:   "bloud_set_setting",
-		Tier:   TierChange,
-		Effect: "Changes the {{key}} setting.",
+		Name:          "bloud_set_setting",
+		Tier:          TierChange,
+		Effect:        "Changes the {{key}} setting.",
+		ApprovalTitle: "Change the {{key}} setting",
 	},
 	{
-		Name:   "bloud_create_user",
-		Tier:   TierChange,
-		Effect: "Creates the user {{username}}.",
+		Name:          "bloud_create_user",
+		Tier:          TierChange,
+		Effect:        "Creates the user {{username}}.",
+		ApprovalTitle: "Create user {{username}}",
 	},
 	{
-		Name:   "bloud_add_external_app",
-		Tier:   TierChange,
-		Effect: "Adds the external app {{name}}.",
+		Name:          "bloud_add_external_app",
+		Tier:          TierChange,
+		Effect:        "Adds the external app {{name}}.",
+		ApprovalTitle: "Add {{name}}",
 	},
 	{
-		Name:            "bloud_uninstall_app",
-		Tier:            TierDestructive,
-		Effect:          "Removes {{app}} and its containers. Its data stays on disk.",
-		EffectClearData: "Removes {{app}} and deletes its data.",
+		Name:                   "bloud_uninstall_app",
+		Tier:                   TierDestructive,
+		Effect:                 "Removes {{app}} and its containers. Its data stays on disk.",
+		EffectClearData:        "Removes {{app}} and deletes its data.",
+		ApprovalTitle:          "Uninstall {{app}}",
+		ApprovalTitleClearData: "Uninstall {{app}} and delete its data",
 	},
 	{
-		Name:   "bloud_delete_user",
-		Tier:   TierDestructive,
-		Effect: "Deletes the user account for {{username}}.",
+		Name:          "bloud_delete_user",
+		Tier:          TierDestructive,
+		Effect:        "Deletes the user account for {{username}}.",
+		ApprovalTitle: "Delete user {{username}}",
 	},
 	{
-		Name:   "bloud_app_exec",
-		Tier:   TierDestructive,
-		Effect: "Runs one command in the container for {{app}}.",
+		Name:          "bloud_app_exec",
+		Tier:          TierDestructive,
+		Effect:        "Runs one command in the container for {{app}}.",
+		ApprovalTitle: "Run a command inside {{app}}",
 	},
 }
 
