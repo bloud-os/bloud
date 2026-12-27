@@ -132,7 +132,7 @@ part of the gate.
 - *The wait budget.* Already enforced. No new mechanism.
 
 **Failure messages.** The coverage test fails with:
-`app "foo" declares configurators [apps-foo] but has no conformance table row`.
+`app "foo" declares configurators but has no conformance table row`.
 The wait-budget test already names the file and both budgets it compares.
 
 ### Decision 3: defer contract version fields

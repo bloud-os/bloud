@@ -903,12 +903,13 @@ exempting the check wholesale; Home Assistant uses `Preseed` so its pinned
 asset install does not reach the network.
 
 `TestConformanceCoverageIsCatalogDriven` checks the catalog itself. It walks
-every `apps/*/metadata.yaml` that has a `registration.go` and requires each
-registered node to have a row in `conformanceTable`. A new app without a row
-fails with:
+every `apps/*/metadata.yaml` that has a `registration.go` and requires the app
+to have a row in `conformanceTable`. `TestConformanceTableIsComplete` requires
+every factory in the runtime registry to have a row, and every row to name a
+registered factory. A new app without a row fails with:
 
 ```
-app "foo" declares configurators [apps-foo] but has no conformance table row
+app "foo" declares configurators but has no conformance table row
 ```
 
 Add the row to `apps/conformance_test.go` with the app's `Dir` and `Node`.

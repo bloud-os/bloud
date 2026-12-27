@@ -115,7 +115,7 @@ func (r *Registry) Names() []string {
 	}
 	r.mu.RUnlock()
 
-	for _, name := range factoryNames() {
+	for _, name := range FactoryNames() {
 		if !seen[name] {
 			result = append(result, name)
 		}
