@@ -27,10 +27,10 @@ import (
 	"github.com/bloud-os/bloud/services/host-agent/internal/podman"
 )
 
-// DefaultImageGCGrace is how long an image must have been an undeclared
-// candidate before the collector removes it. The grace is the escape window a
-// pin bump gets: an operator who bumps a pin and changes their mind within the
-// window still finds the old image on disk.
+// DefaultImageGCGrace is how long a catalog-owned image must have been a
+// removal candidate before the collector removes its tracked catalog tags.
+// The grace is the escape window a pin bump gets: an operator who bumps a pin
+// and changes their mind within the window still finds the old image on disk.
 const DefaultImageGCGrace = 72 * time.Hour
 
 // imageGCBudget caps the wall clock of one collector pass. A collector that
@@ -46,7 +46,9 @@ const imageGCBudget = 30 * time.Second
 // a candidate, which is never earlier than the pull and errs conservative.
 // Tracked holds the image references the catalog declared in any pass, so an
 // old pin stays owned by Bloud after a catalog change. An untracked image is
-// the operator's and is never a candidate.
+// the operator's and is never a candidate. An image orphaned before the
+// tracked state existed stays untracked, so the collector does not reclaim it
+// until a later catalog pass tracks one of its tags or a later pin bump does.
 type imageGCState struct {
 	FirstSeen map[string]time.Time `json:"firstSeen"`
 	Tracked   map[string]bool      `json:"tracked"`
@@ -168,7 +170,7 @@ func (o *Orchestrator) applyImageGC(
 			// its size, and the clock starts now. Nothing is removed on the
 			// first observation, whatever the grace.
 			state.FirstSeen[cand.id] = now
-			o.logger.Warn("image gc: unused catalog image is a removal candidate",
+			o.logger.Warn("image gc: unused catalog image tag is a removal candidate",
 				"image", strings.Join(cand.tags, ","),
 				"size", humanBytes(cand.size),
 				"grace", grace.String())
@@ -179,13 +181,13 @@ func (o *Orchestrator) applyImageGC(
 			continue
 		}
 		if err := o.removeImageCandidate(ctx, imageStore, cand); err != nil {
-			o.logger.Warn("image gc: removal failed, the image stays",
+			o.logger.Warn("image gc: removal failed, the candidate stays",
 				"image", strings.Join(cand.tags, ","), "error", err)
 			continue
 		}
 		delete(state.FirstSeen, cand.id)
 		removed[cand.id] = true
-		o.logger.Info("image gc: removed an unused catalog image",
+		o.logger.Info("image gc: removed unused catalog image tags",
 			"image", strings.Join(cand.tags, ","),
 			"size", humanBytes(cand.size),
 			"age", cand.age.Round(time.Second).String())
@@ -193,11 +195,11 @@ func (o *Orchestrator) applyImageGC(
 	return removed
 }
 
-// removeImageCandidate removes every tag of a candidate image. An image with
-// two tags is only gone when both are removed, and each removal is a separate
-// call: podman untags one reference per call and drops the layers when the
-// last tag goes. A failed removal keeps the state entry, so the next pass
-// retries after the grace again.
+// removeImageCandidate removes only the tracked catalog tags of a candidate
+// image. Each removal is a separate call: podman untags one reference per
+// call. A tag the catalog never declared belongs to the operator and is left
+// alone, and when such a tag remains the image stays on disk. A failed removal
+// keeps the state entry, so the next pass retries after the grace again.
 func (o *Orchestrator) removeImageCandidate(ctx context.Context, imageStore containerruntime.ImageStore, cand imageGCCandidate) error {
 	var lastErr error
 	for _, tag := range cand.tags {
@@ -226,6 +228,12 @@ func (o *Orchestrator) declaredImageRefs() (tags, digests, catalogRefs map[strin
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	addRefs := func(set map[string]bool, image string) {
+		set[podman.NormalizeReference(image)] = true
+		if tag, ok := imagePinTag(image); ok {
+			set[tag] = true
+		}
+	}
 	for _, catalogApp := range catalogApps {
 		if catalogApp == nil {
 			continue
@@ -234,7 +242,7 @@ func (o *Orchestrator) declaredImageRefs() (tags, digests, catalogRefs map[strin
 			if def.Image == "" {
 				continue
 			}
-			catalogRefs[podman.NormalizeReference(def.Image)] = true
+			addRefs(catalogRefs, def.Image)
 		}
 	}
 
@@ -251,13 +259,30 @@ func (o *Orchestrator) declaredImageRefs() (tags, digests, catalogRefs map[strin
 			if def.Image == "" {
 				continue
 			}
-			tags[podman.NormalizeReference(def.Image)] = true
+			addRefs(tags, def.Image)
 			if idx := strings.Index(def.Image, "@sha256:"); idx >= 0 {
 				digests[def.Image[idx+1:]] = true
 			}
 		}
 	}
 	return tags, digests, catalogRefs, nil
+}
+
+// imagePinTag returns the normalized tag-only form of a pin that carries a
+// digest, such as "repo:tag@sha256:...". Podman reports the tag in RepoTags,
+// never the combined string, so the collector tracks both forms. A pin with
+// no tag has no tag-only form.
+func imagePinTag(image string) (string, bool) {
+	at := strings.Index(image, "@")
+	if at < 0 {
+		return "", false
+	}
+	head := image[:at]
+	slash := strings.LastIndex(head, "/")
+	if !strings.Contains(head[slash+1:], ":") {
+		return "", false
+	}
+	return podman.NormalizeReference(head), true
 }
 
 // liveContainerImages is the set of image references and IDs every live
@@ -283,10 +308,12 @@ func (o *Orchestrator) liveContainerImages(ctx context.Context) (names, ids map[
 // imageGCCandidates selects the removal candidates. An image is a candidate
 // only when it is tagged, no installed app declares its tag or its digest, no
 // container uses it, and one of its tags is in the tracked catalog reference
-// set. The tracked set is the ownership rule: an image that no catalog pass
-// ever declared is the operator's, so the collector never touches it. Never
-// touch an untagged image: it has no tag to check, and the conservative move
-// is to leave it.
+// set. The tracked set is the ownership rule: ownership is by a tag any
+// catalog version declared, and an image whose tags no catalog version ever
+// declared is the operator's, so the collector never touches it. The
+// candidate carries only the tracked tags, which are the tags the collector
+// removes; an untracked tag on the same image stays. Never touch an untagged
+// image: it has no tag to check, and the conservative move is to leave it.
 func (o *Orchestrator) imageGCCandidates(
 	images []containerruntime.ImageInfo,
 	wantedTags, wantedDigests, tracked, inUseNames, inUseIDs map[string]bool,
@@ -301,7 +328,7 @@ func (o *Orchestrator) imageGCCandidates(
 		}
 		wanted := false
 		nameInUse := false
-		trackedTag := false
+		var trackedTags []string
 		for _, tag := range img.Tags {
 			normalized := podman.NormalizeReference(tag)
 			if wantedTags[normalized] {
@@ -311,13 +338,13 @@ func (o *Orchestrator) imageGCCandidates(
 				nameInUse = true
 			}
 			if tracked[normalized] {
-				trackedTag = true
+				trackedTags = append(trackedTags, tag)
 			}
 		}
-		if wanted || nameInUse || inUseIDs[img.ID] || !trackedTag {
+		if wanted || nameInUse || inUseIDs[img.ID] || len(trackedTags) == 0 {
 			continue
 		}
-		candidates = append(candidates, imageGCCandidate{id: img.ID, tags: img.Tags, size: img.Size})
+		candidates = append(candidates, imageGCCandidate{id: img.ID, tags: trackedTags, size: img.Size})
 	}
 	sort.Slice(candidates, func(i, j int) bool {
 		return strings.Join(candidates[i].tags, ",") < strings.Join(candidates[j].tags, ",")

@@ -48,8 +48,8 @@ type Config struct {
 	// A negative value disables the periodic pass; the literal "off" is the
 	// spelling for it, so nobody has to type "-1s" to mean "never".
 	ReconcileInterval time.Duration
-	// ImageGCGrace is how long an image must have been an undeclared removal
-	// candidate before the image collector removes it
+	// ImageGCGrace is how long a catalog-owned image must have been a removal
+	// candidate before the image collector removes its tracked catalog tags
 	// (BLOUD_IMAGE_GC_GRACE, Go duration syntax: "72h", "7d"). Zero means "not
 	// configured": the framework default (orchestrator.DefaultImageGCGrace)
 	// applies. A negative value disables the collector; the literal "off" is

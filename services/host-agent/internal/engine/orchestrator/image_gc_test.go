@@ -122,10 +122,10 @@ func gcStateFile(t *testing.T, dataDir string) imageGCState {
 	return state
 }
 
-// TestImageGCKeepsDeclaredAndRemovesOldUndeclared is the definition-of-done
-// test: every image an installed app declares stays, and an old tagged image
-// that no installed app declares is removed.
-func TestImageGCKeepsDeclaredAndRemovesOldUndeclared(t *testing.T) {
+// TestImageGCKeepsDeclaredAndRemovesOldCatalogOwned is the definition-of-done
+// test: every image an installed app declares stays, and an old catalog-owned
+// tagged image that no installed app declares is removed.
+func TestImageGCKeepsDeclaredAndRemovesOldCatalogOwned(t *testing.T) {
 	orch, runtime, dataDir := newGCOrchestrator(t, time.Hour)
 	runtime.images = []containerruntime.ImageInfo{
 		{ID: "id-demo2", Tags: []string{"docker.io/library/demo:2.0"}, Size: 200},
@@ -241,7 +241,9 @@ func TestImageGCNeverTouchesUntaggedImages(t *testing.T) {
 }
 
 // TestImageGCFollowsADeclaredDigest keeps a digest-pinned image through its
-// digest even when the tag set does not match.
+// digest even when the tag set does not match. The image fails every other
+// check: no installed app declares its tag, and its tracked tag is past the
+// grace, so only the digest match keeps it.
 func TestImageGCFollowsADeclaredDigest(t *testing.T) {
 	dataDir := t.TempDir()
 	appStore := NewFakeAppStore()
@@ -261,12 +263,13 @@ func TestImageGCFollowsADeclaredDigest(t *testing.T) {
 			Stores:  StoresConfig{AppStore: appStore},
 		})
 
-	// The same image under a tag no app declares: the digest match keeps it.
+	// The same image under a tag no app declares. The tag is tracked and past
+	// the grace, so the digest match is the only reason it stays.
 	runtime.images = []containerruntime.ImageInfo{
 		{ID: "id-pinned", Tags: []string{"ghcr.io/example/tool:old"}, Digest: "sha256:cccc", Size: 60},
 	}
 	seedGCState(t, dataDir, map[string]time.Time{"id-pinned": time.Now().Add(-100 * time.Hour)},
-		[]string{"ghcr.io/example/tool@sha256:cccc"})
+		[]string{"ghcr.io/example/tool:old"})
 
 	orch.runImageGC(context.Background())
 
@@ -411,6 +414,73 @@ func TestImageGCLeavesOperatorImages(t *testing.T) {
 	state := gcStateFile(t, dataDir)
 	assert.NotContains(t, state.FirstSeen, "id-operator")
 	assert.Equal(t, map[string]bool{"docker.io/library/demo:2.0": true}, state.Tracked)
+}
+
+// TestImageGCPreservesAnUntrackedOperatorTag: when a catalog-owned image also
+// carries a tag the catalog never declared, the collector removes only the
+// tracked tag and leaves the operator's tag reference alone.
+func TestImageGCPreservesAnUntrackedOperatorTag(t *testing.T) {
+	orch, runtime, dataDir := newGCOrchestrator(t, time.Hour)
+	runtime.images = []containerruntime.ImageInfo{
+		{ID: "id-mixed", Tags: []string{"docker.io/library/demo:1.0", "localhost/operator:local"}, Size: 100},
+	}
+	seedGCState(t, dataDir, map[string]time.Time{"id-mixed": time.Now().Add(-2 * time.Hour)},
+		[]string{"docker.io/library/demo:1.0"})
+
+	orch.runImageGC(context.Background())
+
+	assert.Equal(t, []string{"docker.io/library/demo:1.0"}, runtime.removed,
+		"only the tracked catalog tag is removed; the operator tag stays")
+}
+
+// TestImageGCReclaimsATagDigestPin pins the "repo:tag@sha256:..." form the
+// catalog uses for several apps: the collector tracks the normalized tag-only
+// form podman reports in RepoTags, in addition to the full reference.
+func TestImageGCReclaimsATagDigestPin(t *testing.T) {
+	dataDir := t.TempDir()
+	appStore := NewFakeAppStore()
+	catalogCache := NewFakeCatalogCache()
+	catalogCache.AddApp(&catalog.App{
+		CatalogID: "pinned",
+		Containers: []catalog.ContainerDef{
+			{Name: "apps-pinned", Image: "docker.io/pimsync:1.0.12@sha256:dddd"},
+		},
+	})
+	runtime := &gcFakeRuntime{}
+	orch := NewOrchestrator(graph.New(graph.NewMapRepository()), nil, catalogCache, dataDir, newTestLogger(),
+		OrchestratorConfig{
+			Tuning:  TuningConfig{ImageGCGrace: time.Hour},
+			Runtime: RuntimeConfig{Containers: runtime},
+			Stores:  StoresConfig{AppStore: appStore},
+		})
+	runtime.images = []containerruntime.ImageInfo{
+		{ID: "id-pinned", Tags: []string{"docker.io/library/pimsync:1.0.12"}, Size: 70},
+	}
+
+	// First pass: the catalog declares the pin, so the pass tracks both forms
+	// and starts the candidate clock.
+	orch.runImageGC(context.Background())
+	assert.Empty(t, runtime.removed)
+	state := gcStateFile(t, dataDir)
+	assert.Contains(t, state.Tracked, "docker.io/library/pimsync:1.0.12",
+		"the tag-only form of a tag@digest pin is tracked, normalized")
+	assert.Contains(t, state.Tracked, "docker.io/library/pimsync:1.0.12@sha256:dddd",
+		"the full pin stays tracked too")
+
+	// The catalog drops the pin, and the grace has run.
+	catalogCache.AddApp(&catalog.App{
+		CatalogID: "pinned",
+		Containers: []catalog.ContainerDef{
+			{Name: "apps-pinned", Image: "docker.io/library/pimsync:2.0"},
+		},
+	})
+	state.FirstSeen["id-pinned"] = time.Now().Add(-2 * time.Hour)
+	writeGCState(t, dataDir, state)
+
+	orch.runImageGC(context.Background())
+
+	assert.Equal(t, []string{"docker.io/library/pimsync:1.0.12"}, runtime.removed,
+		"the tracked tag-only form is reclaimed after the catalog drops the pin")
 }
 
 // TestImageGCReclaimsAPinRemovedFromTheCatalog: an old pin stays tracked
