@@ -372,12 +372,14 @@ token and a write token) were considered and rejected: they double the credentia
 to mint, store, and rotate, and the settings row already gives the operator a
 single switch they can see and flip.
 
-**Destructive operations sit behind a danger tier.** Uninstall, user-delete, and
-credential-rotate require the write flag and a confirmation. The confirmation is
-a tool argument that must match the target name exactly, the same pattern
-`affine-mcp` uses for `delete_workspace`. An agent that names the wrong app gets
-a refusal, not an action. Exec sits in this tier too: a command runs inside the
-container, so it requires the write flag and the same confirmation.
+**Destructive operations sit behind a danger tier.** The `pkg/mcp` tool table
+sets each tool to `read`, `change`, or `destructive`. Uninstall, user-delete,
+credential-rotate, and exec sit in the `destructive` tier; exec runs a command
+inside a container. A write tool requires `mcp_write_enabled` and a person's
+approval. The `confirm` tool argument is removed: a model cannot consent to its
+own action. Hermes receives an `approvals.tools` ask rule for each `change` and
+`destructive` tool, and the chat page shows an approval card. The approval binds
+to the exact arguments, so an approval for one app never covers another app.
 
 **Every tool call is logged as an activity event.** The same events system the
 orchestrator uses. The event carries the tool name and the target, not the
@@ -438,8 +440,9 @@ phase depends on a decision the next phase has not made.
    container runtime, which does not exist yet. Verify the zero-container app
    path end to end before anything else.
 2. **Phase 2: the control plane.** The static control-plane tools over the
-   existing services. The write flag, the danger tier, the audit events, and
-   the exec tool. This is the "everything in the UI" half.
+   existing services. The write flag, the `change` and `destructive` tiers, the
+   approval policy, the audit events, and the exec tool. This is the
+   "everything in the UI" half.
 3. **Phase 3: the per-app config primitive.** The `config` schema in the catalog,
    the `config` column, the AppState field, the resync enforcement. Ship it empty.
 4. **Phase 4: a reference app.** One app declares config and opts in, which proves

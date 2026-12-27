@@ -264,7 +264,7 @@ func TestOpenAPIUninstallRequestBodyIsOptional(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, false, body["required"])
 
-	chat := openAPIOperation(t, doc, "/api/chat", http.MethodPost)
+	chat := openAPIOperation(t, doc, "/api/chat/turns", http.MethodPost)
 	chatBody, ok := chat["requestBody"].(map[string]any)
 	require.True(t, ok)
 	assert.Equal(t, true, chatBody["required"])
@@ -277,8 +277,8 @@ func TestOpenAPIChatStreamsUseDefaultMessageEvents(t *testing.T) {
 	require.NoError(t, json.Unmarshal(docBytes, &doc))
 
 	for _, tc := range []struct{ path, method string }{
-		{"/api/chat", http.MethodPost},
-		{"/api/chat/sessions/{id}/regenerate", http.MethodPost},
+		{"/api/chat/turns", http.MethodPost},
+		{"/api/chat/runs/{run_id}/events", http.MethodGet},
 	} {
 		op := openAPIOperation(t, doc, tc.path, tc.method)
 		events, ok := op["x-sse-events"].([]any)
@@ -287,16 +287,28 @@ func TestOpenAPIChatStreamsUseDefaultMessageEvents(t *testing.T) {
 		ev := events[0].(map[string]any)
 		assert.Equal(t, "message", ev["event"], tc.path)
 		schema := ev["schema"].(map[string]any)
-		assert.ElementsMatch(t, []string{"chatSessionEvent", "chatToolEvent", "chatDeltaEvent", "chatDoneEvent", "chatErrorEvent"}, schemaRefs(t, schema), tc.path)
+		assert.ElementsMatch(t, []string{
+			"chatSessionEvent", "chatRunStateEvent", "chatProxyDeltaEvent",
+			"chatCommentaryEvent", "chatReasoningEvent", "chatProxyToolEvent",
+			"chatProxyToolEvent", "chatApprovalEvent", "chatApprovalAnsweredEvent",
+			"chatProxyDoneEvent", "chatProxyErrorEvent", "chatResyncEvent",
+		}, schemaRefs(t, schema), tc.path)
 		disc, ok := schema["discriminator"].(map[string]any)
 		require.True(t, ok, tc.path)
 		assert.Equal(t, "type", disc["propertyName"])
 		assert.Equal(t, map[string]any{
-			"session": "#/components/schemas/chatSessionEvent",
-			"tool":    "#/components/schemas/chatToolEvent",
-			"delta":   "#/components/schemas/chatDeltaEvent",
-			"done":    "#/components/schemas/chatDoneEvent",
-			"error":   "#/components/schemas/chatErrorEvent",
+			"session":           "#/components/schemas/chatSessionEvent",
+			"run_state":         "#/components/schemas/chatRunStateEvent",
+			"delta":             "#/components/schemas/chatProxyDeltaEvent",
+			"commentary":        "#/components/schemas/chatCommentaryEvent",
+			"reasoning":         "#/components/schemas/chatReasoningEvent",
+			"tool_started":      "#/components/schemas/chatProxyToolEvent",
+			"tool_completed":    "#/components/schemas/chatProxyToolEvent",
+			"approval":          "#/components/schemas/chatApprovalEvent",
+			"approval_answered": "#/components/schemas/chatApprovalAnsweredEvent",
+			"done":              "#/components/schemas/chatProxyDoneEvent",
+			"error":             "#/components/schemas/chatProxyErrorEvent",
+			"resync":            "#/components/schemas/chatResyncEvent",
 		}, disc["mapping"], tc.path)
 	}
 }

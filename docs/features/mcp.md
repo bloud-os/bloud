@@ -33,13 +33,34 @@ writes one `mcp_servers` entry per installed provider under that provider's
 without any change to Hermes, and uninstalling one removes its entry on the
 next pass instead of leaving a tool the agent keeps trying to call.
 
-The built-in chat assistant is a second consumer of the contract. It registers
-the tools of every installed MCP provider as its own tools, each under a name
-that carries the provider's app name, and the transcript shows the app's
-identity next to each call. bloud-mcp, the endpoint Bloud itself serves, is
-not among them: its endpoint is host-agent's own listener, and its read-only
-tools answer questions the chat's own tools already cover. The chat page surfaces
-the endpoint's address and bearer under "Connect an agent".
+Hermes is the agent consumer of the contract, and it is a derived install while
+the inference setting resolves. Hermes receives the `mcp` binding of every
+compatible provider that is installed, including `bloud-mcp`. The chat page is
+a proxy over Hermes and holds no agent loop and no separate MCP client. The chat
+page surfaces the `bloud-mcp` endpoint address and bearer under "Connect an
+agent".
+
+### Tool tiers and approvals
+
+The `bloud-mcp` tool table in `pkg/mcp` declares one tier for each tool: `read`,
+`change`, or `destructive`. The table sets the MCP tool annotations, the Hermes
+approval policy, and the chat approval card text. A `read` tool reports
+`readOnlyHint: true`. A `change` tool reports `readOnlyHint: false` and
+`destructiveHint: false`. A `destructive` tool reports both
+`readOnlyHint: false` and `destructiveHint: true`.
+
+Hermes receives one `approvals.tools` rule with `ask` for every `change` and
+`destructive` tool in the table. The configurator preserves operator rules and
+removes only stale rules that name a `bloud` tool. Hermes keeps full trust for
+`bloud-mcp`, because a person answers those write tools in the chat page. Every
+other MCP server entry carries `trust: untrusted`, so Hermes asks before the
+first call to each wrapper tool in a chat.
+
+The `mcp_write_enabled` setting is the capability. The approval card is the
+consent. When `mcp_write_enabled` is off, the chat proxy answers `deny` for a
+`bloud-mcp` `change` or `destructive` approval, and the card shows
+"Agent changes are off" with a link to Settings. The tool never runs. See
+[chat.md](chat.md).
 
 A namespace is not the only way to give the agent a capability, and it is the
 wrong one for memory. A tool namespace leaves the remembering to the model: it

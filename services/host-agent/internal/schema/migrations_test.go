@@ -436,10 +436,10 @@ func TestMigrate_RevisionsTables(t *testing.T) {
 	dropLedgerVersionsAbove(t, db, 18)
 
 	if err := Migrate(db); err != nil {
-		t.Fatalf("Migrate existing database to 19: %v", err)
+		t.Fatalf("Migrate existing database to latest: %v", err)
 	}
-	if got := ledgerMaxVersion(t, db); got != 19 {
-		t.Fatalf("ledger max = %d, want 19", got)
+	if got := ledgerMaxVersion(t, db); got != LatestVersion() {
+		t.Fatalf("ledger max = %d, want %d", got, LatestVersion())
 	}
 	if _, err := db.Exec(`INSERT INTO integration_revisions
 		(consumer, contract, provider, desired) VALUES ('sonarr', 'pvr', 'prowlarr', 'abc')`); err != nil {
@@ -452,7 +452,7 @@ func TestMigrate_RevisionsTables(t *testing.T) {
 
 	dropLedgerVersionsAbove(t, db, 18)
 	if err := Migrate(db); err != nil {
-		t.Fatalf("re-run migration 19: %v", err)
+		t.Fatalf("re-run migrations from 19: %v", err)
 	}
 	var count int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM integration_revisions`).Scan(&count); err != nil {

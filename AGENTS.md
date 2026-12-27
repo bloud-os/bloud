@@ -797,6 +797,23 @@ flags. The ones you use every day: `./bloud dev`, `status`, `services`, `logs`,
     no choice system and never was: the recorded `integration_config` value is
     write-only provenance, never a resolution input (the resolver, the
     dependency edges, and the developer graph all read `catalog.DeclaredProviders`).
+16. **Derived installs follow configured state.** Two metadata fields mark a
+    derived app: `agentRuntime: true` for Hermes, and `agentToolsFor: [catalog
+    ids]` for an MCP wrapper. Each convergence pass computes the desired derived
+    set from the catalog, the installed rows, and the inference condition. A
+    missing app becomes a normal install intent with the derived flag. When the
+    condition becomes false, the pass submits a keep-data uninstall intent. The
+    install and uninstall API routes, the CLI, and the MCP tools refuse a
+    derived app. The catalog hides derived apps, the installed list shows them
+    in an "Automatic" group, and the developer graph still shows them.
+17. **MCP writes need capability and consent.** The `pkg/mcp` tool table gives
+    every `bloud-mcp` tool one tier: `read`, `change`, or `destructive`. The
+    table sets the MCP annotations, the Hermes `approvals.tools` ask rules, and
+    the chat approval card text. `mcp_write_enabled` is the capability; the
+    Hermes approval is the consent. When `mcp_write_enabled` is off, the chat
+    proxy answers `deny` for a `bloud-mcp` change or destructive tool. Hermes
+    keeps full trust for `bloud-mcp`, and every other MCP server entry is
+    `trust: untrusted`. No tool takes a `confirm` argument.
 
 ## host-agent HTTP API
 

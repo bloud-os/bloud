@@ -127,7 +127,6 @@ func appRoutes() []RouteSpec {
 
 func chatRoutes() []RouteSpec {
 	return []RouteSpec{
-		{Method: http.MethodPost, Path: "/api/chat", Auth: AuthSession, Request: (*chatRequest)(nil), SuccessStatus: http.StatusOK, ContentType: "text/event-stream", Timeout: 5 * time.Minute, ErrorStatuses: []int{http.StatusBadRequest, http.StatusInternalServerError}, Events: chatEvents()},
 		{Method: http.MethodGet, Path: "/api/chat/state", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*chatStateResponse)(nil), ErrorStatuses: []int{http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
 		{Method: http.MethodPost, Path: "/api/chat/turns", Auth: AuthSession, Request: (*chatTurnRequest)(nil), SuccessStatus: http.StatusOK, ContentType: "text/event-stream", Timeout: 5 * time.Minute, ErrorStatuses: []int{http.StatusBadRequest, http.StatusConflict, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, Events: chatProxyEvents()},
 		{Method: http.MethodGet, Path: "/api/chat/runs/{run_id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*map[string]any)(nil), ErrorStatuses: []int{http.StatusConflict, http.StatusNotFound, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
@@ -139,7 +138,6 @@ func chatRoutes() []RouteSpec {
 		{Method: http.MethodGet, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*chatSessionResponse)(nil), ErrorStatuses: []int{http.StatusNotFound, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
 		{Method: http.MethodPatch, Path: "/api/chat/sessions/{id}", Auth: AuthSession, Request: (*chatSessionRenameRequest)(nil), SuccessStatus: http.StatusOK, Response: (*chatSessionResponse)(nil), ErrorStatuses: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
 		{Method: http.MethodDelete, Path: "/api/chat/sessions/{id}", Auth: AuthSession, SuccessStatus: http.StatusOK, Response: (*StatusResponse)(nil), ErrorStatuses: []int{http.StatusNotFound, http.StatusServiceUnavailable, http.StatusBadGateway, http.StatusInternalServerError}, ContentType: "application/json", Timeout: 5 * time.Minute},
-		{Method: http.MethodPost, Path: "/api/chat/sessions/{id}/regenerate", Auth: AuthSession, SuccessStatus: http.StatusOK, ContentType: "text/event-stream", Timeout: 5 * time.Minute, ErrorStatuses: []int{http.StatusNotFound, http.StatusConflict, http.StatusInternalServerError}, Events: chatEvents()},
 	}
 }
 
@@ -194,19 +192,6 @@ func externalAndCredentialRoutes() []RouteSpec {
 		{Method: http.MethodPost, Path: "/api/apps/{name}/client-credentials/{secret}/revoke", Auth: AuthAdmin, SuccessStatus: http.StatusAccepted, Response: (*CredentialRevokeResponse)(nil), ErrorStatuses: []int{http.StatusNotFound, http.StatusConflict, http.StatusServiceUnavailable}, ContentType: "application/json"},
 		{Method: http.MethodGet, Path: "/api/apps/{name}/terminal", Auth: AuthAdmin, SuccessStatus: http.StatusSwitchingProtocols, NoTimeout: true, ErrorStatuses: []int{http.StatusBadRequest, http.StatusNotFound, http.StatusConflict, http.StatusTooManyRequests, http.StatusInternalServerError, http.StatusServiceUnavailable}, ErrorContentType: "application/json"},
 	}
-}
-
-func chatEvents() []SSEEventSpec {
-	return []SSEEventSpec{{
-		Name: "message",
-		Variants: []SSEEventVariant{
-			{Discriminator: "session", Type: (*chatSessionEvent)(nil)},
-			{Discriminator: "tool", Type: (*chatToolEvent)(nil)},
-			{Discriminator: "delta", Type: (*chatDeltaEvent)(nil)},
-			{Discriminator: "done", Type: (*chatDoneEvent)(nil)},
-			{Discriminator: "error", Type: (*chatErrorEvent)(nil)},
-		},
-	}}
 }
 
 func chatProxyEvents() []SSEEventSpec {
