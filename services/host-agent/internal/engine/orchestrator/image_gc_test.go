@@ -95,11 +95,20 @@ func newGCOrchestrator(t *testing.T, grace time.Duration) (*Orchestrator, *gcFak
 	return orch, runtime, dataDir
 }
 
-// seedGCState writes a first-seen file directly, so a test can age a
-// candidate without waiting for the grace.
-func seedGCState(t *testing.T, dataDir string, firstSeen map[string]time.Time) {
+// seedGCState writes a collector state file directly, so a test can age a
+// candidate or set the tracked references without waiting for a pass.
+func seedGCState(t *testing.T, dataDir string, firstSeen map[string]time.Time, tracked []string) {
 	t.Helper()
-	raw, err := json.Marshal(imageGCState{FirstSeen: firstSeen})
+	state := imageGCState{FirstSeen: firstSeen, Tracked: make(map[string]bool)}
+	for _, ref := range tracked {
+		state.Tracked[ref] = true
+	}
+	writeGCState(t, dataDir, state)
+}
+
+func writeGCState(t *testing.T, dataDir string, state imageGCState) {
+	t.Helper()
+	raw, err := json.Marshal(state)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "image-gc.json"), raw, 0o644))
 }
@@ -113,26 +122,29 @@ func gcStateFile(t *testing.T, dataDir string) imageGCState {
 	return state
 }
 
-// TestImageGCKeepsDeclaredAndRemovesOldUndeclared is the definition-of-done
-// test: every image an installed app declares stays, and an old tagged image
-// that no installed app declares is removed.
-func TestImageGCKeepsDeclaredAndRemovesOldUndeclared(t *testing.T) {
+// TestImageGCKeepsDeclaredAndRemovesOldCatalogOwned is the definition-of-done
+// test: every image an installed app declares stays, and an old catalog-owned
+// tagged image that no installed app declares is removed.
+func TestImageGCKeepsDeclaredAndRemovesOldCatalogOwned(t *testing.T) {
 	orch, runtime, dataDir := newGCOrchestrator(t, time.Hour)
 	runtime.images = []containerruntime.ImageInfo{
 		{ID: "id-demo2", Tags: []string{"docker.io/library/demo:2.0"}, Size: 200},
 		{ID: "id-demo1", Tags: []string{"docker.io/library/demo:1.0"}, Size: 100},
 	}
-	// The old image was already a candidate an hour ago: past the grace.
-	seedGCState(t, dataDir, map[string]time.Time{"id-demo1": time.Now().Add(-time.Hour)})
+	// The old pin was tracked by an earlier pass and was a candidate an hour
+	// ago: past the grace.
+	seedGCState(t, dataDir, map[string]time.Time{"id-demo1": time.Now().Add(-time.Hour)},
+		[]string{"docker.io/library/demo:1.0"})
 
 	orch.runImageGC(context.Background())
 
 	assert.Equal(t, []string{"docker.io/library/demo:1.0"}, runtime.removed,
-		"only the undeclared old image is removed")
+		"only the catalog image no installed app declares is removed")
 
-	// The removal emptied the state, so the file is gone.
-	_, err := os.Stat(filepath.Join(dataDir, "image-gc.json"))
-	assert.True(t, os.IsNotExist(err), "the state file is cleaned up after the last candidate goes")
+	state := gcStateFile(t, dataDir)
+	assert.Empty(t, state.FirstSeen, "the removed candidate leaves no first-seen entry")
+	assert.Equal(t, map[string]bool{"docker.io/library/demo:2.0": true}, state.Tracked,
+		"only the catalog reference stays tracked")
 }
 
 // TestImageGCKeepsEveryDeclaredImage pins the never clause: a declared image
@@ -150,7 +162,7 @@ func TestImageGCKeepsEveryDeclaredImage(t *testing.T) {
 	seedGCState(t, dataDir, map[string]time.Time{
 		"id-demo2":  time.Now().Add(-100 * time.Hour),
 		"id-shared": time.Now().Add(-100 * time.Hour),
-	})
+	}, []string{"docker.io/library/demo:2.0"})
 
 	orch.runImageGC(context.Background())
 
@@ -175,6 +187,10 @@ func TestImageGCKeepsImagesAContainerUses(t *testing.T) {
 		"id-by-tag": time.Now().Add(-100 * time.Hour),
 		"id-by-id":  time.Now().Add(-100 * time.Hour),
 		"id-free":   time.Now().Add(-100 * time.Hour),
+	}, []string{
+		"docker.io/library/manual:1",
+		"docker.io/library/other:2",
+		"docker.io/library/free:3",
 	})
 
 	orch.runImageGC(context.Background())
@@ -190,6 +206,7 @@ func TestImageGCGraceDelaysTheRemoval(t *testing.T) {
 	runtime.images = []containerruntime.ImageInfo{
 		{ID: "id-demo1", Tags: []string{"docker.io/library/demo:1.0"}, Size: 100},
 	}
+	seedGCState(t, dataDir, map[string]time.Time{}, []string{"docker.io/library/demo:1.0"})
 
 	// First pass: the candidate is seen and reported, never removed.
 	orch.runImageGC(context.Background())
@@ -203,7 +220,8 @@ func TestImageGCGraceDelaysTheRemoval(t *testing.T) {
 	assert.Empty(t, runtime.removed)
 
 	// Age the candidate past the grace: the next pass removes it.
-	seedGCState(t, dataDir, map[string]time.Time{"id-demo1": time.Now().Add(-2 * time.Hour)})
+	seedGCState(t, dataDir, map[string]time.Time{"id-demo1": time.Now().Add(-2 * time.Hour)},
+		[]string{"docker.io/library/demo:1.0"})
 	orch.runImageGC(context.Background())
 	assert.Equal(t, []string{"docker.io/library/demo:1.0"}, runtime.removed)
 }
@@ -215,7 +233,7 @@ func TestImageGCNeverTouchesUntaggedImages(t *testing.T) {
 	runtime.images = []containerruntime.ImageInfo{
 		{ID: "id-untagged", Tags: []string{}, Digest: "sha256:bbbb", Size: 50},
 	}
-	seedGCState(t, dataDir, map[string]time.Time{"id-untagged": time.Now().Add(-100 * time.Hour)})
+	seedGCState(t, dataDir, map[string]time.Time{"id-untagged": time.Now().Add(-100 * time.Hour)}, nil)
 
 	orch.runImageGC(context.Background())
 
@@ -223,7 +241,9 @@ func TestImageGCNeverTouchesUntaggedImages(t *testing.T) {
 }
 
 // TestImageGCFollowsADeclaredDigest keeps a digest-pinned image through its
-// digest even when the tag set does not match.
+// digest even when the tag set does not match. The image fails every other
+// check: no installed app declares its tag, and its tracked tag is past the
+// grace, so only the digest match keeps it.
 func TestImageGCFollowsADeclaredDigest(t *testing.T) {
 	dataDir := t.TempDir()
 	appStore := NewFakeAppStore()
@@ -243,11 +263,13 @@ func TestImageGCFollowsADeclaredDigest(t *testing.T) {
 			Stores:  StoresConfig{AppStore: appStore},
 		})
 
-	// The same image under a tag no app declares: the digest match keeps it.
+	// The same image under a tag no app declares. The tag is tracked and past
+	// the grace, so the digest match is the only reason it stays.
 	runtime.images = []containerruntime.ImageInfo{
 		{ID: "id-pinned", Tags: []string{"ghcr.io/example/tool:old"}, Digest: "sha256:cccc", Size: 60},
 	}
-	seedGCState(t, dataDir, map[string]time.Time{"id-pinned": time.Now().Add(-100 * time.Hour)})
+	seedGCState(t, dataDir, map[string]time.Time{"id-pinned": time.Now().Add(-100 * time.Hour)},
+		[]string{"ghcr.io/example/tool:old"})
 
 	orch.runImageGC(context.Background())
 
@@ -268,7 +290,8 @@ func TestImageGCIsBestEffort(t *testing.T) {
 	assert.Empty(t, runtime.removed)
 	runtime.listErr = nil
 
-	seedGCState(t, dataDir, map[string]time.Time{"id-demo1": time.Now().Add(-100 * time.Hour)})
+	seedGCState(t, dataDir, map[string]time.Time{"id-demo1": time.Now().Add(-100 * time.Hour)},
+		[]string{"docker.io/library/demo:1.0"})
 	runtime.removeErr = errors.New("image is in use by a container")
 	orch.runImageGC(context.Background())
 	assert.Empty(t, runtime.removed)
@@ -288,7 +311,8 @@ func TestImageGCDisabledByNegativeGrace(t *testing.T) {
 	runtime.images = []containerruntime.ImageInfo{
 		{ID: "id-demo1", Tags: []string{"docker.io/library/demo:1.0"}, Size: 100},
 	}
-	seedGCState(t, dataDir, map[string]time.Time{"id-demo1": time.Now().Add(-100 * time.Hour)})
+	seedGCState(t, dataDir, map[string]time.Time{"id-demo1": time.Now().Add(-100 * time.Hour)},
+		[]string{"docker.io/library/demo:1.0"})
 
 	orch.runImageGC(context.Background())
 
@@ -329,7 +353,8 @@ func TestImageGCWantsOnlyInstalledApps(t *testing.T) {
 		{ID: "id-demo2", Tags: []string{"docker.io/library/demo:2.0"}, Size: 10},
 		{ID: "id-gone", Tags: []string{"docker.io/library/gone:1.0"}, Size: 20},
 	}
-	seedGCState(t, dataDir, map[string]time.Time{"id-gone": time.Now().Add(-100 * time.Hour)})
+	seedGCState(t, dataDir, map[string]time.Time{"id-gone": time.Now().Add(-100 * time.Hour)},
+		[]string{"docker.io/library/gone:1.0"})
 
 	orch.runImageGC(context.Background())
 
@@ -363,9 +388,205 @@ func TestImageGCMatchesTheNormalizedPin(t *testing.T) {
 	runtime.images = []containerruntime.ImageInfo{
 		{ID: "id-traefik", Tags: []string{"docker.io/library/traefik:v3.7"}, Size: 100},
 	}
-	seedGCState(t, dataDir, map[string]time.Time{"id-traefik": time.Now().Add(-100 * time.Hour)})
+	seedGCState(t, dataDir, map[string]time.Time{"id-traefik": time.Now().Add(-100 * time.Hour)},
+		[]string{"docker.io/library/traefik:v3.7"})
 
 	orch.runImageGC(context.Background())
 
 	assert.Empty(t, runtime.removed)
+}
+
+// TestImageGCLeavesOperatorImages pins the ownership rule: an image the
+// catalog never declared is the operator's, so it stays even past the grace.
+func TestImageGCLeavesOperatorImages(t *testing.T) {
+	orch, runtime, dataDir := newGCOrchestrator(t, time.Nanosecond)
+	runtime.images = []containerruntime.ImageInfo{
+		{ID: "id-operator", Tags: []string{"localhost/operator:local"}, Size: 100},
+	}
+	// Even a first-seen entry from an earlier pass is not ownership.
+	seedGCState(t, dataDir, map[string]time.Time{
+		"id-operator": time.Now().Add(-100 * time.Hour),
+	}, nil)
+
+	orch.runImageGC(context.Background())
+
+	assert.Empty(t, runtime.removed, "an operator image is never removed")
+	state := gcStateFile(t, dataDir)
+	assert.NotContains(t, state.FirstSeen, "id-operator")
+	assert.Equal(t, map[string]bool{"docker.io/library/demo:2.0": true}, state.Tracked)
+}
+
+// TestImageGCPreservesAnUntrackedOperatorTag: when a catalog-owned image also
+// carries a tag the catalog never declared, the collector removes only the
+// tracked tag and leaves the operator's tag reference alone.
+func TestImageGCPreservesAnUntrackedOperatorTag(t *testing.T) {
+	orch, runtime, dataDir := newGCOrchestrator(t, time.Hour)
+	runtime.images = []containerruntime.ImageInfo{
+		{ID: "id-mixed", Tags: []string{"docker.io/library/demo:1.0", "localhost/operator:local"}, Size: 100},
+	}
+	seedGCState(t, dataDir, map[string]time.Time{"id-mixed": time.Now().Add(-2 * time.Hour)},
+		[]string{"docker.io/library/demo:1.0"})
+
+	orch.runImageGC(context.Background())
+
+	assert.Equal(t, []string{"docker.io/library/demo:1.0"}, runtime.removed,
+		"only the tracked catalog tag is removed; the operator tag stays")
+	state := gcStateFile(t, dataDir)
+	assert.Empty(t, state.FirstSeen, "the removed candidate leaves no first-seen entry")
+	assert.Equal(t, map[string]bool{"docker.io/library/demo:2.0": true}, state.Tracked,
+		"only the tracked catalog reference stays")
+}
+
+// TestImageGCKeepsATagDigestPinByItsTag pins the wanted tag-only form of a
+// tag@digest pin: the local image carries the pin's tag but not its digest,
+// and the tag is tracked past the grace, so only the wanted tag keeps it.
+func TestImageGCKeepsATagDigestPinByItsTag(t *testing.T) {
+	dataDir := t.TempDir()
+	appStore := NewFakeAppStore()
+	require.NoError(t, appStore.Install("tool", "Tool", "1.0", nil, nil))
+	catalogCache := NewFakeCatalogCache()
+	catalogCache.AddApp(&catalog.App{
+		CatalogID: "tool",
+		Containers: []catalog.ContainerDef{
+			{Name: "apps-tool", Image: "docker.io/x/tool:1.0@sha256:aaaa"},
+		},
+	})
+	runtime := &gcFakeRuntime{}
+	orch := NewOrchestrator(graph.New(graph.NewMapRepository()), nil, catalogCache, dataDir, newTestLogger(),
+		OrchestratorConfig{
+			Tuning:  TuningConfig{ImageGCGrace: time.Nanosecond},
+			Runtime: RuntimeConfig{Containers: runtime},
+			Stores:  StoresConfig{AppStore: appStore},
+		})
+
+	// Podman reports the tag, not the pin, and the local digest is not the one
+	// the pin names, so the wanted tag-only form is the only reason it stays.
+	runtime.images = []containerruntime.ImageInfo{
+		{ID: "id-tool", Tags: []string{"docker.io/x/tool:1.0"}, Digest: "sha256:bbbb", Size: 80},
+	}
+	seedGCState(t, dataDir, map[string]time.Time{"id-tool": time.Now().Add(-100 * time.Hour)},
+		[]string{"docker.io/x/tool:1.0"})
+
+	orch.runImageGC(context.Background())
+
+	assert.Empty(t, runtime.removed,
+		"the tag-only form of an installed tag@digest pin keeps the image")
+	state := gcStateFile(t, dataDir)
+	assert.Empty(t, state.FirstSeen, "a wanted image is no longer a candidate")
+	assert.Contains(t, state.Tracked, "docker.io/x/tool:1.0")
+}
+
+// TestImageGCReclaimsATagDigestPin pins the "repo:tag@sha256:..." form the
+// catalog uses for several apps: the collector tracks the normalized tag-only
+// form podman reports in RepoTags, in addition to the full reference.
+func TestImageGCReclaimsATagDigestPin(t *testing.T) {
+	dataDir := t.TempDir()
+	appStore := NewFakeAppStore()
+	catalogCache := NewFakeCatalogCache()
+	catalogCache.AddApp(&catalog.App{
+		CatalogID: "pinned",
+		Containers: []catalog.ContainerDef{
+			{Name: "apps-pinned", Image: "docker.io/pimsync:1.0.12@sha256:dddd"},
+		},
+	})
+	runtime := &gcFakeRuntime{}
+	orch := NewOrchestrator(graph.New(graph.NewMapRepository()), nil, catalogCache, dataDir, newTestLogger(),
+		OrchestratorConfig{
+			Tuning:  TuningConfig{ImageGCGrace: time.Hour},
+			Runtime: RuntimeConfig{Containers: runtime},
+			Stores:  StoresConfig{AppStore: appStore},
+		})
+	runtime.images = []containerruntime.ImageInfo{
+		{ID: "id-pinned", Tags: []string{"docker.io/library/pimsync:1.0.12"}, Size: 70},
+	}
+
+	// First pass: the catalog declares the pin, so the pass tracks both forms
+	// and starts the candidate clock.
+	orch.runImageGC(context.Background())
+	assert.Empty(t, runtime.removed)
+	state := gcStateFile(t, dataDir)
+	assert.Contains(t, state.Tracked, "docker.io/library/pimsync:1.0.12",
+		"the tag-only form of a tag@digest pin is tracked, normalized")
+	assert.Contains(t, state.Tracked, "docker.io/library/pimsync:1.0.12@sha256:dddd",
+		"the full pin stays tracked too")
+
+	// The catalog drops the pin, and the grace has run.
+	catalogCache.AddApp(&catalog.App{
+		CatalogID: "pinned",
+		Containers: []catalog.ContainerDef{
+			{Name: "apps-pinned", Image: "docker.io/library/pimsync:2.0"},
+		},
+	})
+	state.FirstSeen["id-pinned"] = time.Now().Add(-2 * time.Hour)
+	writeGCState(t, dataDir, state)
+
+	orch.runImageGC(context.Background())
+
+	assert.Equal(t, []string{"docker.io/library/pimsync:1.0.12"}, runtime.removed,
+		"the tracked tag-only form is reclaimed after the catalog drops the pin")
+}
+
+// TestImageGCReclaimsAPinRemovedFromTheCatalog: an old pin stays tracked
+// after the catalog drops it, so it is reclaimed once the grace has run.
+func TestImageGCReclaimsAPinRemovedFromTheCatalog(t *testing.T) {
+	orch, runtime, dataDir := newGCOrchestrator(t, time.Hour)
+	catalogCache := orch.catalog.(*FakeCatalogCache)
+	catalogCache.AddApp(&catalog.App{
+		CatalogID: "oldpin",
+		Containers: []catalog.ContainerDef{
+			{Name: "apps-oldpin", Image: "docker.io/library/demo:1.0"},
+		},
+	})
+	runtime.images = []containerruntime.ImageInfo{
+		{ID: "id-demo2", Tags: []string{"docker.io/library/demo:2.0"}, Size: 200},
+		{ID: "id-demo1", Tags: []string{"docker.io/library/demo:1.0"}, Size: 100},
+	}
+
+	// First pass: the catalog declares the old pin, so the pass tracks it.
+	orch.runImageGC(context.Background())
+	assert.Empty(t, runtime.removed)
+	state := gcStateFile(t, dataDir)
+	require.Contains(t, state.Tracked, "docker.io/library/demo:1.0")
+	require.Contains(t, state.FirstSeen, "id-demo1")
+
+	// The catalog drops the old pin, and the grace has run.
+	catalogCache.AddApp(&catalog.App{
+		CatalogID: "oldpin",
+		Containers: []catalog.ContainerDef{
+			{Name: "apps-oldpin", Image: "docker.io/library/demo:2.0"},
+		},
+	})
+	state.FirstSeen["id-demo1"] = time.Now().Add(-2 * time.Hour)
+	writeGCState(t, dataDir, state)
+
+	orch.runImageGC(context.Background())
+
+	assert.Equal(t, []string{"docker.io/library/demo:1.0"}, runtime.removed,
+		"the old pin stays owned by Bloud after the catalog drops it")
+}
+
+// TestImageGCMissingStateNeverRemovesAnUnknownImage: no state history, or an
+// old state file with no tracked set, never makes an unknown image owned.
+func TestImageGCMissingStateNeverRemovesAnUnknownImage(t *testing.T) {
+	orch, runtime, dataDir := newGCOrchestrator(t, time.Nanosecond)
+	runtime.images = []containerruntime.ImageInfo{
+		{ID: "id-unknown", Tags: []string{"docker.io/library/unknown:1.0"}, Size: 100},
+	}
+
+	// No state file at all: repeated passes remove nothing.
+	orch.runImageGC(context.Background())
+	orch.runImageGC(context.Background())
+	assert.Empty(t, runtime.removed, "missing history never owns an unknown image")
+
+	// An old state file with only firstSeen also removes nothing.
+	raw, err := json.Marshal(map[string]any{
+		"firstSeen": map[string]time.Time{"id-unknown": time.Now().Add(-100 * time.Hour)},
+	})
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(dataDir, "image-gc.json"), raw, 0o644))
+
+	orch.runImageGC(context.Background())
+	assert.Empty(t, runtime.removed, "an old state file does not own an unknown image")
+	state := gcStateFile(t, dataDir)
+	assert.NotContains(t, state.FirstSeen, "id-unknown")
 }
