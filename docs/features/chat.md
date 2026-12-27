@@ -59,9 +59,10 @@ reattaches to the event stream with `Last-Event-ID`.
 
 ## Sessions and transcripts
 
-Sessions live in Hermes. The host-agent database stores no chat rows. The
-migration that removes the old `chat_sessions` and `chat_messages` tables drops
-the old data and does not migrate old chats.
+Sessions live in Hermes. The host-agent database stores no chat rows. Migration
+20 drops the old `chat_sessions` and `chat_messages` tables and does not
+migrate old chats. When a table holds rows, the host-agent logs a warning with
+the dropped row counts.
 
 `GET /api/chat/sessions/{id}` converts the Hermes messages into the same blocks
 that the live stream emits: user text, assistant text, commentary, reasoning,

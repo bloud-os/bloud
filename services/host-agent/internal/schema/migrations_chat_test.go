@@ -95,9 +95,42 @@ func TestMigrate_LogsDroppedChatRows(t *testing.T) {
 	}
 
 	output := logs.String()
-	for _, want := range []string{"table=chat_messages", "rows=2", "table=chat_sessions", "rows=1", "not migrated"} {
+	for _, want := range []string{
+		"table=chat_messages rows=2",
+		"table=chat_sessions rows=1",
+		"not migrated",
+	} {
 		if !strings.Contains(output, want) {
 			t.Errorf("log output missing %q:\n%s", want, output)
 		}
+	}
+}
+
+// Entry 14 creates empty chat tables on a fresh database, and entry 20 drops
+// them. No chat row is lost, so the migration must log no drop warning.
+func TestMigrate_FreshInstallLogsNoChatDrop(t *testing.T) {
+	db := openRawDB(t)
+
+	var logs bytes.Buffer
+	previous := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(previous) })
+
+	if err := Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
+	}
+
+	for _, table := range []string{"chat_messages", "chat_sessions"} {
+		ok, err := tableExists(db, table)
+		if err != nil {
+			t.Fatalf("tableExists %s: %v", table, err)
+		}
+		if ok {
+			t.Errorf("%s survived migration 20 on a fresh database", table)
+		}
+	}
+
+	if output := logs.String(); strings.Contains(output, "dropping old chat table") {
+		t.Errorf("fresh install logged a chat drop warning:\n%s", output)
 	}
 }

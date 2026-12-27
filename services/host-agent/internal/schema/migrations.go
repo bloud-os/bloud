@@ -179,8 +179,9 @@ func dropSharingSchema(tx *sql.Tx) error {
 // dropChatSchema removes the old host-agent chat store. The chat page now
 // proxies Hermes, so old conversations are not migrated. Tables are dropped
 // only when they exist, so a fresh database takes this migration as a no-op.
-// Each drop logs a warning with the table name and row count, so the operator
-// sees what the migration discarded.
+// A table that holds rows logs a warning with the table name and row count, so
+// the operator sees what the migration discarded. Entry 14 creates both tables
+// on a fresh database, so an empty drop logs nothing.
 func dropChatSchema(tx *sql.Tx) error {
 	for _, table := range []string{"chat_messages", "chat_sessions"} {
 		ok, err := tableExists(tx, table)
@@ -194,8 +195,10 @@ func dropChatSchema(tx *sql.Tx) error {
 		if err := tx.QueryRow(fmt.Sprintf(`SELECT COUNT(*) FROM %s`, table)).Scan(&rows); err != nil {
 			return fmt.Errorf("count %s: %w", table, err)
 		}
-		slog.Warn("dropping old chat table; old conversations are not migrated",
-			"table", table, "rows", rows)
+		if rows > 0 {
+			slog.Warn("dropping old chat table; old conversations are not migrated",
+				"table", table, "rows", rows)
+		}
 		if _, err := tx.Exec(fmt.Sprintf(`DROP TABLE %s`, table)); err != nil {
 			return fmt.Errorf("drop %s: %w", table, err)
 		}
