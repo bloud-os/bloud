@@ -178,11 +178,15 @@ func TestConvergeDerived_ClearingInferenceAfterAdoptionUninstalls(t *testing.T) 
 	h.orch.converge(context.Background(), []Intent{NewReconcileIntent()})
 	queued := h.orch.queue.Drain()
 	require.Len(t, queued, 2)
+	byApp := map[string]UninstallAppIntent{}
 	for _, intent := range queued {
 		uninstall, ok := intent.(UninstallAppIntent)
 		require.True(t, ok)
 		assert.False(t, uninstall.ClearData)
+		byApp[uninstall.AppName] = uninstall
 	}
+	assert.Contains(t, byApp, "hermes")
+	assert.Contains(t, byApp, "immich-mcp")
 }
 
 func TestConvergeDerived_ClearingInferenceUninstallsWithKeepData(t *testing.T) {

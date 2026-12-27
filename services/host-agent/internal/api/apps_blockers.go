@@ -127,9 +127,9 @@ func (e *derivedAppError) Error() string {
 	return fmt.Sprintf("%s is installed automatically %s; change that condition instead of installing or uninstalling it", e.app, e.condition)
 }
 
-// derivedRefusal returns the refusal for an app the catalog derives or an
-// installed row marked derived. It returns nil for an ordinary app.
-func (m *appsModule) derivedRefusal(name string) error {
+// derivedInstallRefusal returns the refusal for an app the catalog derives or
+// an installed row marked derived. It returns nil for an ordinary app.
+func (m *appsModule) derivedInstallRefusal(name string) error {
 	if m.catalog != nil {
 		if def, err := m.catalog.Get(name); err == nil && def != nil && def.IsDerived() {
 			return &derivedAppError{app: name, condition: def.DerivedCondition()}
@@ -141,4 +141,24 @@ func (m *appsModule) derivedRefusal(name string) error {
 		}
 	}
 	return nil
+}
+
+// derivedUninstallRefusal returns the refusal for an installed row recorded as
+// derived. A row with Derived=false returns nil even when the catalog derives
+// the app. A missing row also returns nil.
+func (m *appsModule) derivedUninstallRefusal(name string) error {
+	if m.appStore == nil {
+		return nil
+	}
+	row, err := m.appStore.GetByCatalogID(name)
+	if err != nil || row == nil || !row.Derived {
+		return nil
+	}
+	condition := "while an inference endpoint is configured"
+	if m.catalog != nil {
+		if def, err := m.catalog.Get(name); err == nil && def != nil && def.IsDerived() {
+			condition = def.DerivedCondition()
+		}
+	}
+	return &derivedAppError{app: name, condition: condition}
 }

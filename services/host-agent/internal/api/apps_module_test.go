@@ -778,6 +778,49 @@ func TestAppsModule_Uninstall_RefusesDerivedApp(t *testing.T) {
 	assert.Equal(t, 0, orch.IntentCount())
 }
 
+func TestAppsModule_Uninstall_DerivedRefusalFollowsInstalledRow(t *testing.T) {
+	cache := NewFakeCatalogCache()
+	addAppToCache(cache, &catalog.App{CatalogID: "hermes", DisplayName: "Hermes", AgentRuntime: true})
+	logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelError}))
+
+	cases := []struct {
+		name    string
+		row     *store.InstalledApp
+		wantErr bool
+	}{
+		{
+			name: "manual row uninstalls",
+			row:  &store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running"},
+		},
+		{
+			name:    "derived row refused",
+			row:     &store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: "running", Derived: true},
+			wantErr: true,
+		},
+		{name: "missing row is not a derived refusal"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			appStore := NewFakeAppStore()
+			if tc.row != nil {
+				appStore.AddApp(tc.row)
+			}
+			orch := newFakeOrchestrator()
+			mod := NewAppsModule(cache, appStore, orch, logger)
+
+			_, err := mod.Uninstall("hermes", false)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), "inference")
+				assert.Equal(t, 0, orch.IntentCount())
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, 1, orch.IntentCount())
+		})
+	}
+}
+
 func TestAppsModule_Uninstall_RefusesDerivedRowWithoutCatalogEntry(t *testing.T) {
 	cache := NewFakeCatalogCache()
 	appStore := NewFakeAppStore()
