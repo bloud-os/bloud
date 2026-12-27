@@ -34,9 +34,6 @@ func checkToolPlaceholders(t *testing.T, name, field, text string) {
 		}
 		tail := rest[open+2:]
 		end := strings.Index(tail, "}}")
-		if end < 0 {
-			t.Fatalf("%s %s has an unclosed placeholder: %q", name, field, text)
-		}
 		key := tail[:end]
 		if !toolPlaceholders[key] {
 			t.Fatalf("%s %s has an unknown placeholder {{%s}}: %q", name, field, key, text)

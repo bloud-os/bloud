@@ -197,6 +197,7 @@ func TestChatProxyEnrichesWrapperAndBloudTools(t *testing.T) {
 
 	clear := p.enrichTool("mcp__bloud__bloud_uninstall_app", map[string]any{"app": "immich", "clearData": true})
 	assert.Equal(t, "Removes Immich and deletes its data.", clear.Effect)
+	assert.Equal(t, "Uninstall Immich and delete its data", clear.Title)
 
 	exec := p.enrichTool("mcp__bloud__bloud_app_exec", map[string]any{"app": "immich", "command": "ls -la"})
 	assert.Equal(t, "Runs one command in the container for Immich.", exec.Effect)

@@ -222,6 +222,7 @@ func (p *chatProxy) renderApprovalTitle(bare string, args map[string]any, spec m
 		"key":         stringValue(args, "key"),
 		"username":    stringValue(args, "username"),
 		"name":        stringValue(args, "name"),
+		"instance":    "this instance",
 	}
 	if values["app"] != "" {
 		values["app"] = p.resolveAppArg(values["app"])
