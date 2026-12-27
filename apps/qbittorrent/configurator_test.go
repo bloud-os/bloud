@@ -421,3 +421,8 @@ func TestPostStartReportsFailedApply(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "apply queueing_enabled=true")
 }
+
+func TestReadBacksNamesProxyContract(t *testing.T) {
+	c := NewConfigurator(0, configurator.Deps{Logger: quietLogger()})
+	assert.Equal(t, []string{"proxy"}, c.ReadBacks())
+}

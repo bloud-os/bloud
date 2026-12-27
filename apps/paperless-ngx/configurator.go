@@ -166,6 +166,12 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 // PostStart verifies against the running app that the configuration took
 // effect and that the instance has its internal admin account. Called on every
 // reconciliation, so every check is a read or an idempotent probe.
+// ReadBacks names the contract PostStart confirms by a live read: the sign-in
+// page advertises the OIDC provider and its authorization redirect resolves.
+func (c *Configurator) ReadBacks() []string {
+	return []string{"sso"}
+}
+
 func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppState) error {
 	if err := c.api.waitServer(ctx); err != nil {
 		return fmt.Errorf("waiting for paperless webserver: %w", err)

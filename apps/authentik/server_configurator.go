@@ -141,6 +141,12 @@ func (c *ServerConfigurator) PreStart(_ context.Context, state *configurator.App
 	return configurator.RestartIf(blueprintChanged, "auth flow blueprint rewritten"), nil
 }
 
+// ReadBacks names the contract PostStart confirms by a live read: the auth
+// flow blueprint the worker records as applied is the SSO flow consumers use.
+func (c *ServerConfigurator) ReadBacks() []string {
+	return []string{"sso"}
+}
+
 // PostStart configures Authentik after it is healthy:
 //  1. Ensures Bloud's API token exists, through the API when it answers and
 //     through the container's Django shell when it does not

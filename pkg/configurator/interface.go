@@ -143,6 +143,19 @@ type SessionRevoker interface {
 	RevokeSessions(ctx context.Context, state *AppState) error
 }
 
+// ReadBacks is implemented by configurators that prove one or more contracts
+// by reading the live app back in PostStart. It is a declaration, not a phase:
+// it runs no code and adds no app call. The orchestrator reads it after a
+// successful PostStart and stamps verified_at on the matching revision rows.
+//
+// Each entry is a contract name from the app's catalog metadata, such as
+// "sso" or "proxy". A configurator that does not implement this interface sets
+// no verified_at, so its edges read unknown in the developer graph.
+type ReadBacks interface {
+	// ReadBacks returns the contract names PostStart confirms by a live read.
+	ReadBacks() []string
+}
+
 // NodeLifecycle handles the lifecycle of a single app node.
 // All methods must be idempotent - safe to call repeatedly.
 type NodeLifecycle interface {

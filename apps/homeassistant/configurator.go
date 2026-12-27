@@ -234,6 +234,12 @@ func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppStat
 // directly rather than detaching with WithoutCancel + its own deadline. The
 // retry loops survive the pass because the pass ctx is process-scoped (only
 // Stop cancels it), not because the app detached.
+// ReadBacks names the contract PostStart confirms by a live read: the running
+// process honors the forwarded headers Traefik sends.
+func (c *Configurator) ReadBacks() []string {
+	return []string{"proxy"}
+}
+
 func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppState) error {
 	return c.postStart(ctx, state)
 }

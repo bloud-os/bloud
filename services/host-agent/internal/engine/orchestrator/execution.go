@@ -77,7 +77,7 @@ func (o *Orchestrator) runConfigurator(ctx context.Context, id string) bool {
 func (o *Orchestrator) runResync(ctx context.Context, id string) bool {
 	cfg := o.getConfigurator(id)
 	if cfg == nil {
-		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)), nil)
+		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)), nil, nil)
 		return false
 	}
 
@@ -125,7 +125,7 @@ func (o *Orchestrator) runResync(ctx context.Context, id string) bool {
 		// Nothing changed: the app converged, so any earlier signal is stale.
 		o.clearResyncWatch(id)
 		if o.runResyncPostStart(ctx, id, appID, cfg, state) {
-			o.recordConfigApplied(id, true, state)
+			o.recordConfigApplied(id, true, state, cfg)
 		}
 		return false
 	}
@@ -185,7 +185,7 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 		o.logger.Info("resync: PreStart asks for a restart but the node has no container def",
 			"app", id, "reason", prestart.Reason)
 		if o.runResyncPostStart(ctx, id, appID, cfg, state) {
-			o.recordConfigApplied(id, true, state)
+			o.recordConfigApplied(id, true, state, cfg)
 		}
 		return false
 	}
@@ -207,7 +207,7 @@ func (o *Orchestrator) runResyncRestart(ctx context.Context, id, appID string, c
 	if !o.runPostStartPhase(ctx, id, appID, cfg, state) {
 		return false
 	}
-	o.recordConfigApplied(id, true, state)
+	o.recordConfigApplied(id, true, state, cfg)
 	return true
 }
 
@@ -225,6 +225,7 @@ func (o *Orchestrator) runResyncPostStart(ctx context.Context, id, appID string,
 		o.logger.Warn("resync: PostStart failed", "app", id, "error", err)
 		o.ensureOpDrive(appID, id)
 		o.recordOpFail(appID, id, store.OpPhasePoststart, opCause(id, appID, err))
+		o.recordPostStartFailure(id, err)
 		return false
 	}
 	o.healOp(appID, id)
@@ -582,7 +583,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 
 	if cfg == nil && def == nil {
 		o.logger.Info("no configurator registered, will mark RUNNING after route generation", "app", id)
-		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)), nil)
+		o.recordConfigApplied(id, o.singleNodeApp(o.ownerApp(id)), nil, nil)
 		return true
 	}
 
@@ -623,7 +624,7 @@ func (o *Orchestrator) runFullLifecycle(ctx context.Context, id string, node *gr
 	}
 
 	o.recheckUpstreamHealth(owner)
-	o.recordConfigApplied(id, cfg != nil || o.singleNodeApp(owner), state)
+	o.recordConfigApplied(id, cfg != nil || o.singleNodeApp(owner), state, cfg)
 	o.logger.Info("lifecycle phases complete, will mark RUNNING after route generation", "app", id)
 	return true
 }
@@ -711,6 +712,7 @@ func (o *Orchestrator) runPostStartPhase(ctx context.Context, id, owner string, 
 	o.recordOpPhase(owner, id, store.OpPhasePoststart)
 	_ = o.graph.SetActualStatus(id, graph.StatusPostStartConfig, "")
 	if err := o.runPostStart(ctx, id, cfg, state); err != nil {
+		o.recordPostStartFailure(id, err)
 		if ctx.Err() != nil {
 			o.logger.Info("PostStart interrupted by shutdown; leaving status for re-converge", "app", id, "error", err)
 			o.recordOpFail(owner, id, store.OpPhasePoststart, opCause(id, owner, fmt.Errorf("interrupted by shutdown: %w", err)))

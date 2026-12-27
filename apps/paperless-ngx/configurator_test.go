@@ -745,3 +745,8 @@ func parseConf(content string) map[string]string {
 	}
 	return out
 }
+
+func TestReadBacksNamesSSOContract(t *testing.T) {
+	c := NewConfigurator(0, configurator.Deps{Logger: quietLogger()})
+	assert.Equal(t, []string{"sso"}, c.ReadBacks())
+}
