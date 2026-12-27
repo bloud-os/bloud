@@ -19,7 +19,6 @@
 export const SESSION_BOOTSTRAP_STARTED = 'session/bootstrapStarted';
 export const SESSION_BOOTSTRAP_LOADED = 'session/bootstrapLoaded';
 export const SESSION_BOOTSTRAP_FAILED = 'session/bootstrapFailed';
-export const SESSION_SIGNED_OUT = 'session/signedOut';
 export const CONNECTION_EVENT = 'connection/event';
 export const CONNECTION_RESET = 'connection/reset';
 export const HOME_SNAPSHOT = 'home/snapshot';
