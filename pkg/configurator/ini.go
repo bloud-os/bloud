@@ -6,6 +6,7 @@ import (
 	"bufio"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 )
 
@@ -136,12 +137,19 @@ func (ini *INIFile) Save(path string) error {
 	return f.Close()
 }
 
-// EnsureKeys ensures the specified keys exist with the specified values
-// Returns true if any changes were made
+// EnsureKeys ensures the specified keys exist with the specified values, in
+// key order so a fresh section has the same layout on every run. Returns true
+// if any changes were made.
 func (ini *INIFile) EnsureKeys(sectionName string, keys map[string]string) bool {
 	section := ini.Section(sectionName)
+	names := make([]string, 0, len(keys))
+	for key := range keys {
+		names = append(names, key)
+	}
+	sort.Strings(names)
 	changed := false
-	for key, value := range keys {
+	for _, key := range names {
+		value := keys[key]
 		existing, ok := section.Get(key)
 		if !ok || existing != value {
 			section.Set(key, value)

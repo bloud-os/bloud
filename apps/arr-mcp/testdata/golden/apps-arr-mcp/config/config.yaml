@@ -1,0 +1,10 @@
+auth:
+    username: bloud
+    allowed_hosts: []
+    allow_token_in_url: false
+    password_hash: scrypt$d0d18cc0999e75e555481aad963ba46c$b3d775ab8e951035a420bbaab81a021e429358f5d49c533724e5429e6e7bf8d27d41f07488184c68ff544f1b5fa289b7e967d268fd7ef466ac29bdaa6c70b0e8
+    tokens:
+        - name: bloud-hermes
+          tier: write
+          hash: sha256:d0d18cc0999e75e555481aad963ba46c6b8c8643a4f2cc8909d0a7dbcaa3f8d1
+services: {}

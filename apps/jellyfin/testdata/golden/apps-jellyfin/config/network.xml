@@ -1,0 +1,20 @@
+<NetworkConfiguration>
+  <AutoDiscovery>true</AutoDiscovery>
+  <EnableHttps>false</EnableHttps>
+  <EnableIPv4>true</EnableIPv4>
+  <EnableIPv6>false</EnableIPv6>
+  <EnablePublishedServerUriByRequest>true</EnablePublishedServerUriByRequest>
+  <EnableRemoteAccess>true</EnableRemoteAccess>
+  <EnableUPnP>false</EnableUPnP>
+  <IgnoreVirtualInterfaces>true</IgnoreVirtualInterfaces>
+  <InternalHttpPort>8096</InternalHttpPort>
+  <InternalHttpsPort>8920</InternalHttpsPort>
+  <KnownProxies>
+    <string>127.0.0.1</string>
+    <string>::1</string>
+  </KnownProxies>
+  <PublicHttpPort>8096</PublicHttpPort>
+  <PublicHttpsPort>8920</PublicHttpsPort>
+  <PublishedServerUri>http://jellyfin.bloud.local</PublishedServerUri>
+  <RequireHttps>false</RequireHttps>
+</NetworkConfiguration>

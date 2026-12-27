@@ -82,31 +82,31 @@ var conformanceTable = []appSpec{
 	{Dir: "immich-mcp", Node: "apps-immich-mcp", WithAppAPI: true},
 	{Dir: "immich-mcp", Node: "apps-immich-mcp-gate", WithAppAPI: true},
 	{Dir: "jellyfin", Node: "apps-jellyfin"},
-	{Dir: "lidarr", Node: "apps-lidarr"},
-	{Dir: "tuwunel", Node: "apps-tuwunel", WithSSO: true},
+	{Dir: "lidarr", Node: "apps-lidarr", Preseed: preseedServarr},
+	{Dir: "tuwunel", Node: "apps-tuwunel", WithSSO: true, Preseed: preseedTuwunel},
 	{Dir: "navidrome", Node: "apps-navidrome"},
 	{Dir: "navidrome-mcp", Node: "apps-navidrome-mcp", WithMediaServer: true},
-	{Dir: "paperless-ngx", Node: "apps-paperless-ngx", WithSSO: true},
+	{Dir: "paperless-ngx", Node: "apps-paperless-ngx", WithSSO: true, Preseed: preseedPaperless},
 	// The env file is written by the backend node and read by the frontend node,
 	// so both are held to the same idempotency rule. The frontend publishes the
 	// app port, so only its configurator reports one.
-	{Dir: "penpot", Node: "apps-penpot-backend", WithSSO: true},
-	{Dir: "penpot", Node: "apps-penpot-frontend", WithSSO: true},
-	{Dir: "podly", Node: "apps-podly"},
-	{Dir: "prowlarr", Node: "apps-prowlarr"},
+	{Dir: "penpot", Node: "apps-penpot-backend", WithSSO: true, Preseed: preseedPenpot},
+	{Dir: "penpot", Node: "apps-penpot-frontend", WithSSO: true, Preseed: preseedPenpot},
+	{Dir: "podly", Node: "apps-podly", Preseed: preseedPodly},
+	{Dir: "prowlarr", Node: "apps-prowlarr", Preseed: preseedServarr},
 	{Dir: "qbittorrent", Node: "apps-qbittorrent"},
-	{Dir: "radarr", Node: "apps-radarr"},
+	{Dir: "radarr", Node: "apps-radarr", Preseed: preseedServarr},
 	{Dir: "radicale", Node: "apps-radicale", WithSSO: true, WithLDAP: true},
 	// The feed-sync sidecar shares the radicale directory, and the server
 	// publishes the app port, so only the server reports one.
 	{Dir: "radicale", Node: "apps-radicale-pimsync"},
 	{Dir: "seerr", Node: "apps-seerr"},
-	{Dir: "sonarr", Node: "apps-sonarr"},
+	{Dir: "sonarr", Node: "apps-sonarr", Preseed: preseedServarr},
 	// The web node writes the env file both containers are created from and owns the
 	// account step. The worker needs only the recreate signal for its own container,
 	// and only the web node publishes the app port, so only it reports one.
-	{Dir: "terminus", Node: "apps-terminus"},
-	{Dir: "terminus", Node: "apps-terminus-worker"},
+	{Dir: "terminus", Node: "apps-terminus", Preseed: preseedTerminus},
+	{Dir: "terminus", Node: "apps-terminus-worker", Preseed: preseedTerminus},
 	{Dir: "vaultwarden", Node: "apps-vaultwarden", WithSSO: true},
 }
 
@@ -226,6 +226,50 @@ func stateForSpec(spec appSpec) func(dataDir, bloudDataDir string) *configurator
 		}
 		return st
 	}
+}
+
+func writePreseed(dataDir, rel, content string) error {
+	path := filepath.Join(dataDir, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte(content), 0o644)
+}
+
+// preseedServarr supplies the API key the instance would already have written
+// to config.xml. The key is random on a fresh install, so the snapshot fixes
+// the input and pins everything PreStart writes around it.
+func preseedServarr(dataDir string) error {
+	return writePreseed(dataDir, "config/config.xml",
+		"<Config>\n  <ApiKey>0123456789abcdef0123456789abcdef</ApiKey>\n</Config>\n")
+}
+
+// preseedPenpot supplies the signing key Penpot keeps in its env file. A fresh
+// install mints one, so the snapshot fixes it before PreStart reads it back.
+func preseedPenpot(dataDir string) error {
+	return writePreseed(dataDir, "config/penpot.env", "PENPOT_SECRET_KEY=conformance-penpot-secret\n")
+}
+
+// preseedPodly supplies the session-signing key Podly keeps in its env file.
+func preseedPodly(dataDir string) error {
+	return writePreseed(dataDir, "config/env", "PODLY_SECRET_KEY=conformance-podly-secret\n")
+}
+
+// preseedPaperless supplies the secret key Paperless-ngx keeps in its config.
+func preseedPaperless(dataDir string) error {
+	return writePreseed(dataDir, "config/paperless.conf", "PAPERLESS_SECRET_KEY=conformance-paperless-secret\n")
+}
+
+// preseedTerminus supplies the app secret Terminus keeps in its env file.
+func preseedTerminus(dataDir string) error {
+	return writePreseed(dataDir, "config/terminus.env", "APP_SECRET=conformance-terminus-secret\n")
+}
+
+// preseedTuwunel supplies the registration shared secret the homeserver keeps
+// in its config directory. A fresh install mints one on first PreStart.
+func preseedTuwunel(dataDir string) error {
+	return writePreseed(dataDir, "config/.reg_shared_secret",
+		"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\n")
 }
 
 func contains(haystack []string, needle string) bool {
