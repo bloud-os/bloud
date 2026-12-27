@@ -171,17 +171,26 @@ func TestResync_RunsPreStartForRunningNode(t *testing.T) {
 }
 
 // Running PreStart is not the same as disturbing the app. With nothing changed,
-// the pass must not create, recreate, or remove a container.
+// the pass must not create, recreate, or remove a container, and the steady-state
+// pass must fit inside a tight cost budget.
 func TestResync_NoChangeLeavesContainerAlone(t *testing.T) {
-	h := newResyncHarness(t, 0)
+	const noOpBudget = 100 * time.Millisecond
+	h := newResyncHarnessWithCost(t, 0, noOpBudget, 1)
 	h.cfg.setPrestart(configurator.NoRestart(), nil)
 
+	// The first pass is a warm-up; the second is the steady-state no-op that
+	// repeats forever.
 	h.pass(t)
+	started := time.Now()
+	h.pass(t)
+	elapsed := time.Since(started)
 
 	ensures, removes, _ := h.rt.counts()
 	assert.Equal(t, 0, ensures, "a resync that found no change must not create a container")
 	assert.Equal(t, 0, removes, "a resync that found no change must not remove a container")
 	assert.Equal(t, graph.StatusRunning, h.status(t))
+	assert.LessOrEqual(t, elapsed, noOpBudget, "a no-change resync must stay inside the tight budget")
+	assert.Empty(t, h.orch.ResyncCostSignals(), "and must not raise the cost watch")
 }
 
 // When PreStart reports a change, the resync recreates the container the same
