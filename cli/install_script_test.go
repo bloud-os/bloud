@@ -436,9 +436,10 @@ func TestInstallerURLOnly(t *testing.T) {
 	}
 }
 
-// TestInstallerPinnedVersionSelectsExactRelease pins the rollback path: the
-// fixture publishes v0.6.0 and v0.5.0, and --version v0.5.0 must download and
-// verify the v0.5.0 asset and print that version.
+// TestInstallerPinnedVersionSelectsExactRelease checks that --version installs
+// exactly that release: the fixture publishes v0.6.0 and v0.5.0, and
+// --version v0.5.0 must download and verify the v0.5.0 asset and print that
+// version.
 func TestInstallerPinnedVersionSelectsExactRelease(t *testing.T) {
 	assets06 := []string{"bloud_0.6.0_amd64.deb", "bloud_0.6.0_arm64.deb"}
 	assets05 := []string{"bloud_0.5.0_amd64.deb", "bloud_0.5.0_arm64.deb"}

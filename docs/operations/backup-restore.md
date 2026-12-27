@@ -127,9 +127,30 @@ the upgrade fails, Bloud is already back up and running the previous version.
 archives.
 
 `install.sh` alone does not take a backup. To roll back, install the older
-version, then restore the pre-upgrade backup with `sudo ./restore.sh --latest`.
-A pinned version alone does not work after the newer binary has migrated the
-database schema: the older host-agent refuses to start on it.
+version, then restore the pre-upgrade archive from the backup directory. The
+default path is `/var/backups/bloud/bloud-<UTC timestamp>.tar.gz`, for example
+`/var/backups/bloud/bloud-20261006T230552Z.tar.gz`. Pass the exact archive path;
+`--dry-run` prints the archive and the paths it would replace:
+
+```bash
+sudo ./restore.sh /var/backups/bloud/bloud-20261006T230552Z.tar.gz --dry-run
+sudo ./restore.sh /var/backups/bloud/bloud-20261006T230552Z.tar.gz
+```
+
+`--latest` selects the newest `bloud-*.tar.gz` in the backup directory by
+modification time, so it can pick an archive newer than the pre-upgrade one.
+
+A pinned version alone does not work after a newer host-agent migrates the
+database schema. The older host-agent exits on the newer schema, and systemd
+retries the service until the unit fails. `restore.sh` finds the unit not
+active, so it starts the containers again and leaves the host-agent down. Start
+the service after the restore if the host-agent did not come back. The first
+command clears the start-limit counter from the retry loop:
+
+```bash
+sudo runuser -u bloud -- env XDG_RUNTIME_DIR=/run/user/$(id -u bloud) systemctl --user reset-failed bloud-host-agent.service
+sudo runuser -u bloud -- env XDG_RUNTIME_DIR=/run/user/$(id -u bloud) systemctl --user start bloud-host-agent.service
+```
 
 ## Why the containers are restarted by name
 

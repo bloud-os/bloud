@@ -320,12 +320,21 @@ The installer accepts `vMAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH`. A version
 the releases API does not publish is an error before the download, and the
 installer never falls back to the newest release.
 
-A pinned version is not a complete rollback after a newer Bloud has run. The
-newer binary migrates the database schema, and the older host-agent refuses to
-start on that schema. If the newer schema is already applied, restore the
-pre-upgrade backup after the pinned install with `sudo ./restore.sh --latest`.
-The restore replaces the database and starts the older binary on it. See
-[backup-restore.md](backup-restore.md).
+A pinned version is not a complete rollback after a newer host-agent migrates
+the database schema. The older host-agent exits on the newer schema, and
+systemd retries the service until the unit fails. After the pinned install,
+restore the pre-upgrade archive from the backup directory. Then clear the
+failed unit and start the service if the host-agent did not come back:
+
+```bash
+sudo ./restore.sh /var/backups/bloud/bloud-20261006T230552Z.tar.gz
+sudo runuser -u bloud -- env XDG_RUNTIME_DIR=/run/user/$(id -u bloud) systemctl --user reset-failed bloud-host-agent.service
+sudo runuser -u bloud -- env XDG_RUNTIME_DIR=/run/user/$(id -u bloud) systemctl --user start bloud-host-agent.service
+```
+
+`--latest` selects the newest `bloud-*.tar.gz` in the backup directory, not
+necessarily the pre-upgrade archive; pass the pre-upgrade path instead. See
+[backup-restore.md](backup-restore.md) for `--dry-run` and the archive options.
 
 **A version number is spent the moment it publishes, and deleting the release
 does not give it back.** GitHub reserves the tag name of every release
