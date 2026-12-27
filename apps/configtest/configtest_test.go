@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/pkg/configurator"
 	"github.com/bloud-os/bloud/pkg/managedfile"
 )
@@ -69,5 +70,88 @@ func TestAssertPreStartLeavesTreeUnchangedAcceptsReadFirstConfigurator(t *testin
 	}
 	if err := preStartLeavesTreeUnchanged(t, tc); err != nil {
 		t.Fatalf("AssertPreStartLeavesTreeUnchanged rejected a read-first configurator: %v", err)
+	}
+}
+
+// postStartNoopConfigurator changes nothing on either PostStart pass.
+type postStartNoopConfigurator struct{}
+
+func (postStartNoopConfigurator) Name() string { return "test-poststart-noop" }
+
+func (postStartNoopConfigurator) PreStart(context.Context, *configurator.AppState) (configurator.PreStartResult, error) {
+	return configurator.NoRestart(), nil
+}
+
+func (postStartNoopConfigurator) PostStart(context.Context, *configurator.AppState) error {
+	return nil
+}
+
+// postStartRewriteConfigurator writes its state file on every PostStart pass,
+// including a pass whose bytes did not change.
+type postStartRewriteConfigurator struct{}
+
+func (postStartRewriteConfigurator) Name() string { return "test-poststart-rewrite" }
+
+func (postStartRewriteConfigurator) PreStart(context.Context, *configurator.AppState) (configurator.PreStartResult, error) {
+	return configurator.NoRestart(), nil
+}
+
+func (postStartRewriteConfigurator) PostStart(_ context.Context, state *configurator.AppState) error {
+	path := filepath.Join(state.DataPath, "config", "state.txt")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return err
+	}
+	return os.WriteFile(path, []byte("same\n"), 0o644)
+}
+
+func TestAssertPostStartIdempotentRejectsRewrittenFile(t *testing.T) {
+	tc := Case{
+		Node:  "test-poststart-rewrite",
+		Cfg:   postStartRewriteConfigurator{},
+		State: testState,
+	}
+	if err := postStartIdempotent(t, tc); err == nil {
+		t.Fatal("AssertPostStartIdempotent accepted a configurator that rewrites an unchanged file on the second pass")
+	}
+}
+
+func TestAssertPostStartIdempotentAcceptsConvergedConfigurator(t *testing.T) {
+	tc := Case{
+		Node:  "test-poststart-noop",
+		Cfg:   postStartNoopConfigurator{},
+		State: testState,
+	}
+	if err := postStartIdempotent(t, tc); err != nil {
+		t.Fatalf("AssertPostStartIdempotent rejected a convergent configurator: %v", err)
+	}
+}
+
+// postStartCallingConfigurator calls the app's HTTP API on every PostStart
+// pass, which is the non-idempotent network behaviour the assertion rejects.
+type postStartCallingConfigurator struct {
+	cl *appclient.Client
+}
+
+func (c postStartCallingConfigurator) Name() string { return "test-poststart-calling" }
+
+func (c postStartCallingConfigurator) PreStart(context.Context, *configurator.AppState) (configurator.PreStartResult, error) {
+	return configurator.NoRestart(), nil
+}
+
+func (c postStartCallingConfigurator) PostStart(ctx context.Context, _ *configurator.AppState) error {
+	_, err := c.cl.GET("/state").Do(ctx)
+	return err
+}
+
+func TestAssertPostStartIdempotentRejectsSecondCall(t *testing.T) {
+	configurator.MustRegisterFactory("test-poststart-calling", func(deps configurator.Deps) configurator.NodeLifecycle {
+		return postStartCallingConfigurator{cl: deps.HTTP.New(appclient.Spec{Name: "test", BaseURL: "http://app.localhost:8080"})}
+	})
+	tc := Case{
+		Node:  "test-poststart-calling",
+		State: testState,
+	}
+	if err := postStartIdempotent(t, tc); err == nil {
+		t.Fatal("AssertPostStartIdempotent accepted a configurator whose second PostStart called the app API")
 	}
 }

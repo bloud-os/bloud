@@ -24,18 +24,37 @@ func TestConformanceGolden(t *testing.T) {
 	owned := map[string]bool{}
 	for _, spec := range conformanceTable {
 		spec := spec
-		owned[filepath.ToSlash(filepath.Join(spec.Dir, "testdata", "golden", spec.Node))] = true
+		base := filepath.Join(spec.Dir, "testdata", "golden", spec.Node)
+		owned[filepath.ToSlash(base)] = true
 		t.Run(spec.Node, func(t *testing.T) {
 			md := configtest.LoadMetadata(t, spec.Dir)
-			tc := configtest.Case{
-				Node:         spec.Node,
-				Metadata:     md,
-				State:        stateForSpec(spec),
-				Preseed:      spec.Preseed,
-				AllowRemover: spec.OwnsTeardown,
-				GoldenNode:   filepath.Join(spec.Dir, "testdata", "golden", spec.Node),
+			for _, variant := range providerVariants(md) {
+				variant := variant
+				goldenNode := base
+				if variant.Name != "" {
+					goldenNode = filepath.Join(base, variant.Name)
+				}
+				run := func(t *testing.T) {
+					state := stateForSpecVariant(spec, md, variant)
+					if variant.Name == "" {
+						state = stateForSpec(spec)
+					}
+					tc := configtest.Case{
+						Node:         spec.Node,
+						Metadata:     md,
+						State:        state,
+						Preseed:      spec.Preseed,
+						AllowRemover: spec.OwnsTeardown,
+						GoldenNode:   goldenNode,
+					}
+					configtest.AssertGolden(t, tc)
+				}
+				if variant.Name == "" {
+					run(t)
+					continue
+				}
+				t.Run(variant.Name, run)
 			}
-			configtest.AssertGolden(t, tc)
 		})
 	}
 

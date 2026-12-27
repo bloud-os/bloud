@@ -1,0 +1,19 @@
+{
+  "auth": {
+    "inviteQuotaShadowMode": true
+  },
+  "copilot": {
+    "byok": {
+      "allowCustomEndpoint": true,
+      "allowPrivateEndpoint": true,
+      "enabled": true
+    },
+    "enabled": true
+  },
+  "flags": {
+    "allowGuestDemoWorkspace": false
+  },
+  "server": {
+    "externalUrl": "http://affine.localhost:8080"
+  }
+}

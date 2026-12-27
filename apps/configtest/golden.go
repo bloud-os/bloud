@@ -19,6 +19,10 @@ import (
 // comparing them. The -update flag sets the same behavior.
 var Update bool
 
+// emptyGoldenMarker records a variant whose PreStart writes no files, so the
+// absence of output is itself a committed golden entry.
+const emptyGoldenMarker = ".empty"
+
 // goldenSecrets is a deterministic AppSecretsProvider for golden snapshots.
 // Every read returns a fixed value, so a PreStart pass that writes a secret
 // writes the same bytes on every run.
@@ -177,11 +181,15 @@ func readGoldenTree(root string) (map[string][]byte, error) {
 		if err != nil {
 			return err
 		}
+		rel = filepath.ToSlash(rel)
+		if rel == emptyGoldenMarker {
+			return nil
+		}
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			return err
 		}
-		files[filepath.ToSlash(rel)] = raw
+		files[rel] = raw
 		return nil
 	})
 	if err != nil {
@@ -192,6 +200,11 @@ func readGoldenTree(root string) (map[string][]byte, error) {
 
 func writeGoldenTree(root string, files map[string][]byte) error {
 	if err := os.RemoveAll(root); err != nil {
+		return err
+	}
+	if len(files) == 0 {
+		target := filepath.Join(root, emptyGoldenMarker)
+		_, err := managedfile.Write(target, []byte("no PreStart output\n"), managedfile.ModeSharedConfig)
 		return err
 	}
 	for rel, content := range files {
