@@ -130,19 +130,37 @@ func (c *Configurator) mintLongLivedToken(ctx context.Context, accessToken strin
 
 // revokeCompanionToken deletes every long-lived token labelled as this
 // integration's. It is teardown, so it is written to be safe to call when
-// nothing was ever minted, and it reports the reason it could not act rather
-// than pretending the tokens are gone.
+// nothing was ever minted.
 //
 // Revocation is by label, not by the stored string, so a token that was rotated
 // by hand (or a mint that published twice) is still cleaned up.
-func (c *Configurator) revokeCompanionToken(ctx context.Context) error {
+//
+// The revocation is best effort. A stopped or unreachable Home Assistant must
+// not block uninstall, so every failure logs a warning. After a successful
+// revocation, the stored token is cleared so a retry does not dial Home
+// Assistant again.
+func (c *Configurator) revokeCompanionToken(ctx context.Context) {
 	if c.secrets == nil {
-		return nil
+		return
 	}
 	token := c.secrets.GetAppSecret(appName, companionTokenKey)
 	if token == "" {
-		return nil
+		return
 	}
+	if err := c.deleteCompanionTokens(ctx, token); err != nil {
+		c.logger.Warn("could not revoke the Home Assistant companion token; the token may still exist in Home Assistant",
+			"app", appName, "secret", companionTokenKey, "client_name", companionClientName, "error", err)
+		return
+	}
+	if err := c.secrets.SetAppSecret(appName, companionTokenKey, ""); err != nil {
+		c.logger.Warn("could not clear the stored Home Assistant companion token",
+			"app", appName, "secret", companionTokenKey, "error", err)
+	}
+}
+
+// deleteCompanionTokens removes every long-lived token labelled for this
+// integration. It returns the error that stopped the revoke, if any.
+func (c *Configurator) deleteCompanionTokens(ctx context.Context, token string) error {
 	wsURL, err := wsURLFor(c.BaseURL())
 	if err != nil {
 		return err
@@ -151,7 +169,7 @@ func (c *Configurator) revokeCompanionToken(ctx context.Context) error {
 	if err != nil {
 		// A refused connection is also the ordinary case for an instance that
 		// is already stopped: the token dies with the data it was minted from.
-		return fmt.Errorf("cannot reach Home Assistant to revoke its companion token: %w", err)
+		return err
 	}
 	defer func() { _ = conn.close() }()
 
@@ -205,8 +223,9 @@ func isTokenRevokedClose(err error) bool {
 // The orchestrator owns containers and data; this is the one thing outside the
 // container that this app leaves behind, because a long-lived admin token is
 // stored in Bloud's secrets and is not part of Home Assistant's data directory.
-// A failure is returned rather than swallowed: the uninstall should say that a
-// token is still live somewhere instead of reporting a clean removal.
+// A failed revoke logs a warning and returns nil, because a stopped or
+// unreachable instance must not block container and data cleanup.
 func (c *Configurator) Remove(ctx context.Context, _ *configurator.AppState, _ bool) error {
-	return c.revokeCompanionToken(ctx)
+	c.revokeCompanionToken(ctx)
+	return nil
 }
