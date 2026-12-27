@@ -363,14 +363,66 @@ select.input{appearance:none;background-image:linear-gradient(45deg,transparent 
 .rsel:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
 
 /* ---------- chat ---------- */
-.chat-grid{display:grid;grid-template-columns:220px minmax(0,1fr);gap:14px;align-items:stretch}
-.sessions{padding:14px;border-radius:24px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;min-height:540px}
+main:has(#view-chat.active){max-width:none;padding:12px 16px;height:calc(100dvh - 64px);display:flex;flex-direction:column;overflow:hidden}
+#view-chat.active{display:flex;flex:1;min-height:0;flex-direction:column}
+.chat-grid{flex:1;min-height:0;display:grid;grid-template-columns:248px minmax(0,1fr);gap:14px;align-items:stretch}
+.chat-grid.sessions-closed{grid-template-columns:minmax(0,1fr)}
+.sessions{padding:14px;border-radius:24px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);display:flex;flex-direction:column;gap:8px;min-height:0;height:100%;overflow:hidden}
 .sessions h3{font-size:12px;font-weight:600;color:var(--muted);padding:0 6px}
-.sess-item{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 11px;border-radius:12px;font-size:13px;color:var(--ink-2);border:0;background:none;text-align:left;width:100%}
-.sess-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
-.sess-none{font-size:12px;color:var(--muted);padding:4px 11px;line-height:1.5}
-.chat-card{border-radius:24px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);display:flex;flex-direction:column;min-height:540px;overflow:hidden}
-.chat-scroll{flex:1;overflow-y:auto;padding:22px;display:flex;flex-direction:column;gap:12px}
+.sessions-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:0 2px 0 6px}
+.sessions-head h3{padding:0}
+.sessions-close{display:none}
+.sess-search{position:relative;flex:none}
+.sess-search .ic{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:14px;height:14px;color:var(--muted);pointer-events:none}
+.sess-search input{width:100%;height:36px;border-radius:10px;border:1px solid var(--line);background:var(--surface);padding:0 10px 0 31px;font-size:12.5px;color:var(--ink)}
+.sess-search input::placeholder{color:var(--muted)}
+.sess-search input:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.sess-list{display:flex;flex-direction:column;gap:2px;min-height:0;flex:1;overflow-y:auto}
+.sess-row{position:relative;display:flex;align-items:center;border-radius:12px}
+.sess-row:hover{background:var(--fill)}
+.sess-row.active{background:var(--accent-soft)}
+.sess-row.filtered-out{display:none}
+.sess-item{display:flex;align-items:center;gap:8px;min-height:40px;padding:0 11px;border-radius:12px;font-size:13px;color:var(--ink-2);border:0;background:none;text-align:left;width:100%;min-width:0;flex:1}
+.sess-item span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sess-row:hover .sess-item{color:var(--ink)}
+.sess-row.active .sess-item{color:var(--accent);font-weight:600}
+.sess-row-actions{position:absolute;right:4px;top:50%;transform:translateY(-50%);display:flex;align-items:center;gap:1px;padding:0 2px 0 16px;border-radius:10px;background:linear-gradient(90deg,transparent,var(--fill) 14px);opacity:0;pointer-events:none;transition:opacity .12s}
+.sess-row.active .sess-row-actions{background:linear-gradient(90deg,transparent,var(--accent-soft) 14px)}
+.sess-row:hover .sess-row-actions,.sess-row:focus-within .sess-row-actions{opacity:1;pointer-events:auto}
+@media (hover:none){.sess-row-actions{opacity:1;pointer-events:auto}.sess-item{padding-right:82px}}
+.sess-act{width:28px;height:28px;border-radius:8px;border:0;background:none;color:var(--muted);display:grid;place-items:center;flex:none;cursor:pointer}
+.sess-act:hover{background:var(--fill-2);color:var(--ink)}
+.sess-act .ic{width:14px;height:14px}
+.sess-rename{flex:1;min-width:0;height:32px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface);padding:0 8px;color:var(--ink);font-size:12.5px}
+.sess-rename:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-soft)}
+.sessions-scrim{display:none}
+.chat-card{position:relative;flex:1;border-radius:24px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow);display:flex;flex-direction:column;min-height:0;height:100%;overflow:hidden}
+.jump-latest{position:absolute;left:50%;bottom:84px;transform:translateX(-50%);z-index:6;min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line-strong);background:var(--surface);color:var(--ink);font-size:12px;font-weight:600;box-shadow:var(--shadow);display:inline-flex;align-items:center;gap:5px;cursor:pointer}
+.jump-latest:hover{background:var(--fill)}
+.chat-slim{display:flex;align-items:center;gap:8px;flex:none;min-height:48px;padding:6px 10px;border-bottom:1px solid var(--line);background:var(--surface)}
+.current-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;font-weight:600;color:var(--ink)}
+.chat-slim-actions{display:flex;align-items:center;gap:6px;flex:none}
+.chat-slim .btn-sm{min-height:36px;padding:0 11px}
+.agent-menu{position:relative}
+.agent-menu summary{position:relative;list-style:none;cursor:pointer}
+.agent-menu summary::-webkit-details-marker{display:none}
+.agent-menu summary::after{content:'';position:absolute;right:4px;bottom:4px;width:7px;height:7px;border-radius:50%;background:var(--ok);border:2px solid var(--surface)}
+.agent-pop{position:absolute;right:0;top:calc(100% + 8px);width:min(360px,calc(100vw - 48px));max-height:min(62dvh,430px);overflow-y:auto;padding:12px 14px;border-radius:16px;background:var(--surface);border:1px solid var(--line);box-shadow:var(--shadow-lg);font-size:12.5px;line-height:1.45;color:var(--ink-2);z-index:30}
+.agent-pop b{display:block;color:var(--ink);font-size:13px;margin-bottom:4px}
+.agent-pop p{margin:4px 0 0;line-height:1.45}
+.agent-pop code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--fill);padding:1px 4px;border-radius:5px}
+.agent-write{display:flex;align-items:center;gap:8px;margin-top:10px;font-size:12.5px;font-weight:600;color:var(--ink);cursor:pointer}
+.agent-write input{width:15px;height:15px;margin:0;accent-color:var(--accent-solid)}
+.agent-url{display:flex;align-items:center;gap:6px;margin-top:10px}
+.agent-url code{flex:1;min-width:0;padding:6px 8px;border-radius:8px;background:var(--fill);font-size:11px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.agent-cred{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.agent-cred-head{font-size:12.5px;font-weight:600;color:var(--ink)}
+.agent-cred-reaches{margin:4px 0 0;font-size:12px;line-height:1.45;color:var(--ink-2)}
+.agent-cred-actions{display:flex;gap:6px;margin-top:8px;flex-wrap:wrap}
+.agent-token{display:flex;align-items:center;gap:6px;margin-top:8px}
+.agent-token code{flex:1;min-width:0;padding:6px 8px;border-radius:8px;background:var(--fill);font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;color:var(--ink);overflow-wrap:anywhere;word-break:break-all}
+.agent-cred-hint{margin:6px 0 0;font-size:11.5px;color:var(--muted);line-height:1.4}
+.chat-scroll{flex:1;min-height:0;overflow-y:auto;padding:22px;display:flex;flex-direction:column;gap:12px}
 .chat-empty{margin:auto;text-align:center;max-width:420px;display:flex;flex-direction:column;align-items:center;gap:9px}
 .chat-empty .orb{width:58px;height:58px;border-radius:22px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;margin-bottom:4px}
 .chat-empty .orb .ic{width:26px;height:26px}
@@ -384,21 +436,62 @@ select.input{appearance:none;background-image:linear-gradient(45deg,transparent 
 .chat-notice b{display:block;font-size:13px;margin-bottom:2px}
 .chat-notice span{font-size:12px;color:var(--ink-2);line-height:1.45;display:block}
 .chat-notice button{margin-top:8px}
-.msg{max-width:78%;padding:10px 14px;border-radius:18px;font-size:13.5px;line-height:1.45}
+.msg{max-width:min(78%,46rem);padding:10px 14px;border-radius:18px;font-size:13.5px;line-height:1.45}
 .msg.user{align-self:flex-end;background:var(--ink);color:var(--canvas);border-bottom-right-radius:6px}
 .msg.bot{align-self:flex-start;background:var(--fill);color:var(--ink);border-bottom-left-radius:6px}
-.chat-composer{border-top:1px solid var(--line);padding:12px 16px 14px;background:var(--surface)}
-.composer-box{display:flex;align-items:center;gap:8px;padding:5px 5px 5px 16px;border-radius:24px;background:var(--fill);border:1px solid var(--line)}
-.composer-box input{flex:1;min-width:0;height:40px;border:0;background:none;color:var(--ink);font-size:13.5px}
-.composer-box input:focus{outline:none}
+.msg.bot code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;background:var(--fill-2);padding:1px 4px;border-radius:5px}
+.msg.bot a{color:var(--accent);text-decoration:underline;text-underline-offset:2px}
+.reasoning{align-self:flex-start;max-width:min(78%,46rem);font-size:12.5px;color:var(--ink-2)}
+.reasoning summary{display:flex;align-items:center;gap:7px;max-width:100%;padding:2px 4px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.02em;list-style:none;cursor:pointer}
+.reasoning summary::-webkit-details-marker{display:none}
+.reasoning summary::before{content:'\25B8';font-size:10px;line-height:1;flex:none}
+.reasoning[open] summary::before{content:'\25BE'}
+.reasoning summary:hover{color:var(--ink)}
+.reasoning-label{flex:none}
+.reasoning-preview{flex:0 1 auto;min-width:0;max-width:24rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:400;text-transform:none;letter-spacing:0;color:var(--muted)}
+.reasoning-time{flex:none;font-size:11px;font-weight:500;text-transform:none;letter-spacing:0;color:var(--muted)}
+.reasoning .block-body{margin-top:6px;padding:10px 14px;border-radius:16px;background:var(--fill);border:1px solid var(--line);color:var(--ink);line-height:1.45}
+.tool-group{align-self:flex-start;max-width:100%;width:100%}
+.tool-group-head{display:inline-flex;align-items:center;gap:6px;padding:2px 4px;font-size:11px;font-weight:600;color:var(--muted);letter-spacing:.02em;list-style:none;cursor:pointer}
+.tool-group-head::-webkit-details-marker{display:none}
+.tool-group-head::before{content:'\25B8';font-size:10px;line-height:1;flex:none}
+.tool-group[open] > .tool-group-head::before{content:'\25BE'}
+.tool-group-head:hover{color:var(--ink)}
+.tool-group-meta{font-weight:500;color:var(--muted)}
+.tool-stack{display:flex;flex-direction:column;gap:4px;align-items:flex-start;width:100%;margin-top:4px}
+.tool-card{max-width:min(78%,46rem);padding:6px 10px;border-radius:12px;background:var(--fill);border:1px solid var(--line);font-size:12.5px;line-height:1.25}
+.tool-card summary{list-style:none;cursor:pointer}
+.tool-card summary::-webkit-details-marker{display:none}
+.tool-head{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.mcp-ic{width:20px;height:20px;border-radius:7px;display:grid;place-items:center;flex:none;background:var(--accent-soft);color:var(--accent);font-family:'Newsreader',Georgia,serif;font-size:12px;font-weight:600}
+.mcp-ic svg{width:14px;height:14px;fill:currentColor}
+.mcp-ic img{width:100%;height:100%;object-fit:cover;border-radius:7px;display:block}
+.tool-owner{font-weight:600}
+.tool-sep{color:var(--muted)}
+.tool-name{color:var(--ink-2)}
+.tool-ok{width:13px;height:13px;flex:none;color:var(--ok);fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round}
+.tool-detail{display:flex;flex-direction:column;gap:4px;margin-top:6px;padding-top:6px;border-top:1px solid var(--line);font-size:12px;line-height:1.45;color:var(--ink-2)}
+.tool-detail p{margin:0}
+.tool-kv{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.tool-kv > span{flex:none;font-size:11px;font-weight:600;color:var(--muted)}
+.tool-kv code{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11.5px;background:var(--fill-2);padding:1px 5px;border-radius:5px;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.tool-links{display:flex;flex-wrap:wrap;gap:8px}
+.tool-links a{color:var(--accent);font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.assistant-turn{display:flex;flex-direction:column;align-items:flex-start;gap:2px;max-width:100%}
+.msg-actions{display:flex;gap:2px;margin-left:4px;opacity:0;transition:opacity .15s}
+.assistant-turn:hover .msg-actions,.msg-actions:focus-within{opacity:1}
+@media (hover:none){.msg-actions{opacity:1}}
+.msg-act{width:28px;height:28px;border-radius:8px;border:0;background:none;color:var(--muted);display:grid;place-items:center;cursor:pointer}
+.msg-act:hover{background:var(--fill);color:var(--ink)}
+.msg-act .ic{width:14px;height:14px}
+.chat-composer{border-top:1px solid var(--line);padding:10px 12px 12px;background:var(--surface)}
+.composer-box{display:flex;align-items:flex-end;gap:8px;padding:5px 5px 5px 16px;border-radius:24px;background:var(--fill);border:1px solid var(--line)}
+.composer-box textarea{flex:1;min-width:0;min-height:40px;max-height:168px;padding:10px 0;border:0;background:none;color:var(--ink);font-family:inherit;font-size:13.5px;line-height:1.45;resize:none;overflow-y:hidden}
+.composer-box textarea:focus{outline:none}
+.composer-box textarea::placeholder{color:var(--muted)}
 .send{width:44px;height:44px;border-radius:50%;border:0;background:var(--accent-solid);color:var(--accent-on);display:grid;place-items:center;flex:none}
 .send:hover{filter:brightness(1.06)}
-.agent-toggle{margin-top:8px;font-size:12px;color:var(--muted)}
-.agent-toggle summary{cursor:pointer;list-style:none;display:inline-flex;align-items:center;gap:5px;font-weight:500;padding:6px 2px}
-.agent-toggle summary::-webkit-details-marker{display:none}
-.agent-toggle summary .chev{transition:transform .2s;width:13px;height:13px}
-.agent-toggle[open] summary .chev{transform:rotate(90deg)}
-.agent-toggle p{margin-top:4px;line-height:1.5;color:var(--ink-2)}
+@media (prefers-reduced-motion:reduce){.view{animation:none}.msg-actions,.sess-row-actions{transition:none}}
 
 /* ---------- advanced ---------- */
 .adv-wrap{max-width:820px;margin:0 auto}
@@ -656,14 +749,18 @@ main:has(#view-logs.active){padding-bottom:16px}
   .role-controls{width:100%}
   .role-controls .rsel{flex:1;width:auto}
   .ai-empty{flex-wrap:wrap}
-  .chat-grid{grid-template-columns:1fr;gap:12px}
-  .sessions{min-height:0;padding:0;border:0;background:none;box-shadow:none;display:flex;flex-direction:column;gap:0}
-  .sessions h3,.sessions .sess-item,.sessions .sess-none{display:none}
-  .sessions .btn{width:auto;align-self:flex-start;min-height:44px}
-  #view-chat .page-head{margin-bottom:12px}
-  #view-chat .page-head .eyebrow,#view-chat .page-head p{display:none}
-  #view-chat .page-head h1{font-size:25px}
-  .chat-card{min-height:max(460px,calc(100vh - 250px));min-height:max(460px,calc(100dvh - 250px))}
+  main:has(#view-chat.active){padding:10px 12px 78px;height:calc(100dvh - 56px);overflow:hidden}
+  #view-chat.active{display:flex;flex:1;min-height:0;flex-direction:column}
+  .chat-grid{grid-template-columns:minmax(0,1fr);gap:0;flex:1;min-height:0;position:relative}
+  .sessions{position:absolute;top:57px;bottom:0;left:0;width:min(300px,calc(100vw - 48px));height:auto;z-index:25;padding:14px;border:1px solid var(--line);border-radius:0 0 20px 20px;background:var(--surface);box-shadow:var(--shadow-lg)}
+  .sessions-close{display:grid}
+  .sess-item{min-height:44px}
+  .sessions-scrim{display:block;position:absolute;top:57px;right:0;bottom:0;left:0;z-index:20;background:var(--scrim);border-radius:0 0 20px 20px}
+  .chat-card{min-height:0;height:100%}
+  .chat-slim{padding:6px 8px}
+  .chat-slim .btn-sm{min-height:44px}
+  .sess-search input{height:44px}
+  .sess-act{width:40px;height:40px}
   .chat-scroll{padding:15px 13px;gap:10px}
   .chat-empty{gap:7px}
   .chat-empty .orb{width:50px;height:50px;border-radius:18px;margin-bottom:2px}
@@ -671,6 +768,8 @@ main:has(#view-logs.active){padding-bottom:16px}
   .chat-empty h2{font-size:21px}
   .chat-empty p{font-size:13px}
   .chat-notice{padding:11px;margin-top:6px}
+  .msg,.reasoning,.tool-card{max-width:94%}
+  .composer-box textarea{min-height:44px}
   .suggests{gap:6px;margin-top:4px}
   .suggest{height:44px;font-size:12.5px;padding:0 13px}
   .chat-composer{padding:10px 12px 12px}
@@ -898,28 +997,163 @@ main:has(#view-logs.active){padding-bottom:16px}
 
     <!-- ===== CHAT ===== -->
     <section class="view" id="view-chat">
-      <div class="page-head">
-        <div>
-          <div class="eyebrow">Chat</div>
-          <h1>Ask Bloud</h1>
-          <p>A helper that knows what is installed on this instance.</p>
-        </div>
-      </div>
-      <div class="chat-grid">
-        <aside class="sessions" aria-label="Chat sessions">
-          <button class="btn btn-soft btn-block" id="newChatBtn" type="button">
-            <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>New chat
-          </button>
-          <h3>Sessions</h3>
-          <button class="sess-item active" type="button">
-            <svg class="ic" viewBox="0 0 24 24" style="width:15px;height:15px"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1.2-4.2A8 8 0 1 1 21 12z"/></svg>
-            New chat
-          </button>
-          <p class="sess-none" id="sessNote">No conversations yet. Your chats stay on this server.</p>
+      <h1 class="sr-only">Chat</h1>
+      <div class="chat-grid sessions-closed">
+        <div class="sessions-scrim" id="sessionsScrim" hidden></div>
+        <aside class="sessions" id="sessionsPane" aria-label="Chat sessions" hidden>
+          <div class="sessions-head">
+            <h3>Sessions</h3>
+            <button class="iconbtn small sessions-close" id="sessionsClose" type="button" aria-label="Close conversations">
+              <svg class="ic" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg>
+            </button>
+          </div>
+          <div class="sess-search">
+            <svg class="ic" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+            <input id="sessSearch" type="search" placeholder="Search chats" aria-label="Search chats" autocomplete="off">
+          </div>
+          <div class="sess-list">
+            <div class="sess-row" id="emptyRow" hidden>
+              <button class="sess-item" id="emptySession" type="button">
+                <span>New chat</span>
+              </button>
+            </div>
+            <div class="sess-row active" id="exampleRow">
+              <button class="sess-item" id="exampleSession" type="button" title="Media stack health">
+                <span>Media stack health</span>
+              </button>
+              <div class="sess-row-actions">
+                <button class="sess-act" type="button" data-act="rename" aria-label="Rename conversation" title="Rename">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
+                </button>
+                <button class="sess-act" type="button" data-act="delete" aria-label="Delete conversation" title="Delete">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="sess-row">
+              <button class="sess-item" type="button" title="Why did Jellyfin stop after I updated my media library?" data-toast="This design mock shows one example conversation.">
+                <span>Why did Jellyfin stop after I updated my media library?</span>
+              </button>
+              <div class="sess-row-actions">
+                <button class="sess-act" type="button" data-act="rename" aria-label="Rename conversation" title="Rename">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
+                </button>
+                <button class="sess-act" type="button" data-act="delete" aria-label="Delete conversation" title="Delete">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="sess-row">
+              <button class="sess-item" type="button" title="Find the beach photos from our trip to Portugal last summer" data-toast="This design mock shows one example conversation.">
+                <span>Find the beach photos from our trip to Portugal last summer</span>
+              </button>
+              <div class="sess-row-actions">
+                <button class="sess-act" type="button" data-act="rename" aria-label="Rename conversation" title="Rename">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
+                </button>
+                <button class="sess-act" type="button" data-act="delete" aria-label="Delete conversation" title="Delete">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="sess-row">
+              <button class="sess-item" type="button" title="Install Seerr for movie requests" data-toast="This design mock shows one example conversation.">
+                <span>Install Seerr for movie requests</span>
+              </button>
+              <div class="sess-row-actions">
+                <button class="sess-act" type="button" data-act="rename" aria-label="Rename conversation" title="Rename">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
+                </button>
+                <button class="sess-act" type="button" data-act="delete" aria-label="Delete conversation" title="Delete">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="sess-row">
+              <button class="sess-item" type="button" title="Check my download queue" data-toast="This design mock shows one example conversation.">
+                <span>Check my download queue</span>
+              </button>
+              <div class="sess-row-actions">
+                <button class="sess-act" type="button" data-act="rename" aria-label="Rename conversation" title="Rename">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
+                </button>
+                <button class="sess-act" type="button" data-act="delete" aria-label="Delete conversation" title="Delete">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="sess-row">
+              <button class="sess-item" type="button" title="Move my library to the new 4 TB disk" data-toast="This design mock shows one example conversation.">
+                <span>Move my library to the new 4 TB disk</span>
+              </button>
+              <div class="sess-row-actions">
+                <button class="sess-act" type="button" data-act="rename" aria-label="Rename conversation" title="Rename">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
+                </button>
+                <button class="sess-act" type="button" data-act="delete" aria-label="Delete conversation" title="Delete">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+                </button>
+              </div>
+            </div>
+            <div class="sess-row">
+              <button class="sess-item" type="button" title="Add a user for Sam" data-toast="This design mock shows one example conversation.">
+                <span>Add a user for Sam</span>
+              </button>
+              <div class="sess-row-actions">
+                <button class="sess-act" type="button" data-act="rename" aria-label="Rename conversation" title="Rename">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 20h4l10-10-4-4L4 16v4z"/><path d="m13.5 6.5 4 4"/></svg>
+                </button>
+                <button class="sess-act" type="button" data-act="delete" aria-label="Delete conversation" title="Delete">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13"/></svg>
+                </button>
+              </div>
+            </div>
+          </div>
         </aside>
         <div class="chat-card">
-          <div class="chat-scroll" id="chatScroll">
-            <div class="chat-empty" id="chatEmpty">
+          <header class="chat-slim">
+            <button class="iconbtn small" id="sessionsToggle" type="button" aria-label="Show conversations" aria-expanded="false" aria-controls="sessionsPane">
+              <svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg>
+            </button>
+            <span class="current-title" id="chatTitle">Media stack health</span>
+            <div class="chat-slim-actions">
+              <button class="btn btn-soft btn-sm" id="newChatBtn" type="button" title="New chat">
+                <svg class="ic" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg><span>New chat</span>
+              </button>
+              <details class="agent-menu" id="agentMenu">
+                <summary class="iconbtn small" aria-label="Connect an agent" title="Connect an agent">
+                  <svg class="ic" viewBox="0 0 24 24"><path d="M9 3v5M15 3v5M7 8h10v3a5 5 0 0 1-10 0zM12 16v5"/></svg>
+                </summary>
+                <div class="agent-pop">
+                  <b>Connect an agent</b>
+                  <p>Bloud serves its MCP endpoint on the front door at <code>/mcp</code>, behind this agent bearer. An agent that can reach your Bloud address can read what is installed, what is degraded, and how the apps are wired. With writes enabled below, it can also install and change apps after you approve each change.</p>
+                  <label class="agent-write">
+                    <input type="checkbox" id="mcpWrites">
+                    <span>Allow agents to change this instance</span>
+                  </label>
+                  <div class="agent-url">
+                    <code id="mcpEndpoint">http://localhost:8080/mcp</code>
+                    <button class="btn btn-ghost btn-sm" id="copyMcpUrl" type="button">Copy</button>
+                  </div>
+                  <div class="agent-cred">
+                    <div class="agent-cred-head">Agent bearer</div>
+                    <p class="agent-cred-reaches">Grants access to the Bloud MCP endpoint. An agent holding this token can read what is installed, what is degraded, and how the apps are wired, and can change apps only when MCP writes are enabled.</p>
+                    <div class="agent-cred-actions">
+                      <button class="btn btn-primary btn-sm" id="revealBearer" type="button">Reveal</button>
+                      <button class="btn btn-ghost btn-sm" id="rotateBearer" type="button">Rotate</button>
+                    </div>
+                    <div class="agent-token" id="agentToken" hidden>
+                      <code id="agentTokenValue">kQ9v3n2xL0pY7rT1sB6mC8dF4gH2jK5wN9zA3eR7qXs</code>
+                      <button class="btn btn-ghost btn-sm" id="copyBearer" type="button">Copy</button>
+                    </div>
+                    <p class="agent-cred-hint">Rotating issues a new value. Give the new value to whatever uses it.</p>
+                  </div>
+                </div>
+              </details>
+            </div>
+          </header>
+          <div class="chat-scroll" id="chatScroll" role="log" aria-live="polite" aria-label="Chat transcript">
+            <div class="chat-empty" id="chatEmpty" hidden>
               <div class="orb">
                 <svg class="ic" viewBox="0 0 24 24"><path d="M21 12a8 8 0 0 1-8 8H7l-4 2 1.2-4.2A8 8 0 1 1 21 12z"/><path d="M8.5 12h.01M12 12h.01M15.5 12h.01"/></svg>
               </div>
@@ -939,22 +1173,81 @@ main:has(#view-logs.active){padding-bottom:16px}
                 </div>
               </div>
             </div>
-            <div id="thread" hidden style="display:flex;flex-direction:column;gap:10px"></div>
+            <div id="thread" style="display:flex;flex-direction:column;gap:10px">
+              <div class="msg user">Is my media stack healthy?</div>
+              <details class="reasoning">
+                <summary>
+                  <span class="reasoning-label">Reasoning</span>
+                  <span class="reasoning-preview">Checking Jellyfin and the media stack…</span>
+                  <span class="reasoning-time">4s</span>
+                </summary>
+                <div class="block-body">Jellyfin is in the attention state, so I'll read its status in Bloud. I'll also check the movie queue in Radarr and search Immich for the newest photo.</div>
+              </details>
+              <details class="tool-group" open>
+                <summary class="tool-group-head">Used 3 tools <span class="tool-group-meta">· 4s</span></summary>
+                <div class="tool-stack">
+                  <details class="tool-card">
+                    <summary class="tool-head">
+                      <span class="mcp-ic"><svg viewBox="0 0 32 32" aria-hidden="true"><path d="M26 16.5c0-2.8-2.3-5-5-5-0.4 0-0.8 0.1-1.2 0.2C19 9.1 16.5 7 13.5 7 9.9 7 7 9.9 7 13.5c0 0.3 0 0.5 0.1 0.8C4.7 14.8 3 16.8 3 19.2c0 2.9 2.4 5.3 5.3 5.3h15.4c2.4 0 4.3-1.9 4.3-4.3 0-2-1.4-3.7-3.2-4.2 0.1-0.2 0.2-0.3 0.2-0.5z"/></svg></span>
+                      <span class="tool-owner">Bloud</span>
+                      <span class="tool-sep" aria-hidden="true">·</span>
+                      <span class="tool-name">App status</span>
+                      <svg class="tool-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+                    </summary>
+                    <div class="tool-detail">
+                      <p>Reports the status of Jellyfin and its containers.</p>
+                      <p class="tool-kv"><span>Input</span><code>jellyfin</code></p>
+                      <div class="tool-links"><a href="#app/jellyfin">Open Jellyfin</a><a href="#logs/jellyfin">View logs</a></div>
+                    </div>
+                  </details>
+                  <details class="tool-card">
+                    <summary class="tool-head">
+                      <span class="mcp-ic"><img src="../apps/radarr/icon.png" alt=""></span>
+                      <span class="tool-owner">Radarr</span>
+                      <span class="tool-sep" aria-hidden="true">·</span>
+                      <span class="tool-name">Check queue</span>
+                      <svg class="tool-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+                    </summary>
+                    <div class="tool-detail">
+                      <p class="tool-kv"><span>Result</span><code>{"totalRecords":5,"records":[{"title":"Dune: Part Two","status":"downloading","progress":42.5}]}…</code></p>
+                    </div>
+                  </details>
+                  <details class="tool-card">
+                    <summary class="tool-head">
+                      <span class="mcp-ic"><img src="../apps/immich/icon.png" alt=""></span>
+                      <span class="tool-owner">Immich</span>
+                      <span class="tool-sep" aria-hidden="true">·</span>
+                      <span class="tool-name">Search photos</span>
+                      <svg class="tool-ok" viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+                    </summary>
+                    <div class="tool-detail">
+                      <p class="tool-kv"><span>Input</span><code>newest</code></p>
+                      <div class="tool-links"><a href="#app/immich">Open Immich</a></div>
+                    </div>
+                  </details>
+                </div>
+              </details>
+              <div class="assistant-turn">
+                <div class="msg bot"><a href="#app/jellyfin">Jellyfin</a> exited 139 while transcoding <code>The Grand Tour S01E01.mkv</code>; Bloud is restarting it. Radarr has 1 download in progress with none stuck, and <a href="#app/immich">Immich</a>'s newest photo is <code>IMG_4821.HEIC</code>.</div>
+                <div class="msg-actions">
+                  <button class="msg-act" type="button" data-copy-answer aria-label="Copy answer" title="Copy answer">
+                    <svg class="ic" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h9"/></svg>
+                  </button>
+                </div>
+              </div>
+            </div>
           </div>
+          <button class="jump-latest" id="jumpLatest" type="button" hidden>
+            <svg class="ic" viewBox="0 0 24 24" style="width:13px;height:13px"><path d="M12 5v14M5 12l7 7 7-7"/></svg>
+            Jump to latest
+          </button>
           <div class="chat-composer">
             <form class="composer-box" id="chatForm">
-              <input id="chatInput" type="text" placeholder="Ask about your Bloud instance..." aria-label="Message" autocomplete="off">
+              <textarea id="chatInput" rows="1" placeholder="Ask about your Bloud instance..." aria-label="Message" autocomplete="off"></textarea>
               <button class="send" type="submit" aria-label="Send">
                 <svg class="ic" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></svg>
               </button>
             </form>
-            <details class="agent-toggle">
-              <summary>
-                <svg class="ic chev" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></svg>
-                Connect an agent
-              </summary>
-              <p>Bloud MCP is installed on this instance at <code>bloud-mcp.localhost:8080</code>. A compatible agent can read status through it. Chat needs its own AI endpoint before it can answer.</p>
-            </details>
           </div>
         </div>
       </div>
@@ -2113,6 +2406,7 @@ function applyPendingChat(){
   const input = $('#chatInput');
   input.value = pendingChat;
   pendingChat = '';
+  if(typeof syncComposer === 'function') syncComposer();
   setTimeout(() => input.focus(), 60);
 }
 searchInput.addEventListener('focus', openSearch);
@@ -2543,6 +2837,20 @@ document.addEventListener('keydown', e => {
     if(sheetApp) closeSheet();
     if(!searchDrop.hidden){ closeSearch(true); }
     setMenu(false);
+    const agentMenu = document.getElementById('agentMenu');
+    if(agentMenu) agentMenu.open = false;
+    const sessionsPane = document.getElementById('sessionsPane');
+    if(sessionsPane && !sessionsPane.hidden && window.matchMedia('(max-width: 900px)').matches) setSessionsOpen(false);
+  }
+  if(e.key === '/' && !e.metaKey && !e.ctrlKey && !e.altKey){
+    const t = e.target;
+    if(t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+    const view = document.getElementById('view-chat');
+    if(view && view.classList.contains('active')){
+      e.preventDefault();
+      const input = document.getElementById('chatInput');
+      if(input) input.focus();
+    }
   }
   if((e.key === 'Enter' || e.key === ' ') && e.target.classList && e.target.classList.contains('ccard')){
     e.preventDefault(); openSheet(e.target.dataset.openApp);
@@ -2588,31 +2896,237 @@ $('#addUserForm').addEventListener('submit', e => {
 });
 
 /* chat */
+const exampleThreadHTML = $('#thread').innerHTML;
+const agentMenuEl = $('#agentMenu');
+function newBearerToken(){
+  const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+  const bytes = new Uint8Array(43);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, b => alphabet[b % 64]).join('');
+}
+function syncMcpEndpoint(){
+  const host = $('#hostInput');
+  const endpoint = $('#mcpEndpoint');
+  if(!host || !endpoint) return;
+  const base = host.value.trim().replace(/\/+$/, '');
+  if(base) endpoint.textContent = base + '/mcp';
+}
+if(agentMenuEl) agentMenuEl.addEventListener('toggle', syncMcpEndpoint);
+$('#revealBearer').addEventListener('click', () => {
+  $('#agentToken').hidden = false;
+  $('#revealBearer').hidden = true;
+});
+$('#rotateBearer').addEventListener('click', () => {
+  $('#agentTokenValue').textContent = newBearerToken();
+  toast('Agent bearer rotated.');
+});
+$('#copyBearer').addEventListener('click', () => {
+  const value = $('#agentTokenValue').textContent.trim();
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(value).catch(() => {});
+  toast('Agent bearer copied.');
+});
+$('#copyMcpUrl').addEventListener('click', () => {
+  const value = $('#mcpEndpoint').textContent.trim();
+  if(navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(value).catch(() => {});
+  toast('MCP endpoint copied.');
+});
+$('#mcpWrites').addEventListener('change', e => {
+  toast(e.target.checked ? 'Agent changes are enabled.' : 'Agent changes are disabled.');
+});
+const sessionsPane = $('#sessionsPane');
+const sessionsScrim = $('#sessionsScrim');
+const sessionsToggle = $('#sessionsToggle');
+const chatGrid = document.querySelector('.chat-grid');
+const chatScroll = $('#chatScroll');
+const jumpLatest = $('#jumpLatest');
+const chatInput = $('#chatInput');
+const exampleRow = $('#exampleRow');
+const emptyRow = $('#emptyRow');
+const chatDrafts = {};
+let currentDraftKey = 'example';
+const isNarrowChat = () => window.matchMedia('(max-width: 900px)').matches;
+let sessionsOpen = false;
+try{ sessionsOpen = localStorage.getItem('bloud-mock-chat-sessions') === 'open'; }catch(e){}
+function setSessionsOpen(open){
+  sessionsOpen = !!open;
+  sessionsPane.hidden = !sessionsOpen;
+  chatGrid.classList.toggle('sessions-closed', !sessionsOpen);
+  sessionsToggle.setAttribute('aria-expanded', sessionsOpen ? 'true' : 'false');
+  sessionsToggle.setAttribute('aria-label', sessionsOpen ? 'Hide conversations' : 'Show conversations');
+  sessionsScrim.hidden = !sessionsOpen;
+  try{ localStorage.setItem('bloud-mock-chat-sessions', sessionsOpen ? 'open' : 'closed'); }catch(e){}
+}
+setSessionsOpen(sessionsOpen);
+sessionsToggle.addEventListener('click', () => setSessionsOpen(!sessionsOpen));
+sessionsScrim.addEventListener('click', () => setSessionsOpen(false));
+$('#sessionsClose').addEventListener('click', () => setSessionsOpen(false));
+function setChatTitle(title){ $('#chatTitle').textContent = title.replace(/\s+/g, ' ').trim(); }
+function clearSessFilter(){
+  const s = $('#sessSearch');
+  if(s && s.value){ s.value = ''; $$('.sess-row').forEach(row => row.classList.remove('filtered-out')); }
+}
+function rowTitle(row){
+  const span = row && row.querySelector('.sess-item span');
+  return span ? span.textContent.trim() : '';
+}
+function switchDraft(key, reset){
+  chatDrafts[currentDraftKey] = chatInput.value;
+  currentDraftKey = key;
+  if(reset) chatDrafts[key] = '';
+  chatInput.value = chatDrafts[key] || '';
+  syncComposer();
+}
+function syncComposer(){
+  const el = chatInput; if(!el) return;
+  const cs = getComputedStyle(el);
+  const maxH = parseFloat(cs.maxHeight) || 176;
+  el.style.height = 'auto';
+  el.style.height = Math.min(el.scrollHeight, maxH) + 'px';
+  el.style.overflowY = el.scrollHeight > maxH ? 'auto' : 'hidden';
+}
+function updateJumpLatest(){
+  if(!chatScroll || !jumpLatest) return;
+  const away = chatScroll.scrollHeight - chatScroll.scrollTop - chatScroll.clientHeight > 60;
+  jumpLatest.hidden = !away;
+}
+chatScroll.addEventListener('scroll', updateJumpLatest);
+jumpLatest.addEventListener('click', () => {
+  const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  chatScroll.scrollTo({ top: chatScroll.scrollHeight, behavior: reduce ? 'auto' : 'smooth' });
+});
+function showExampleChat(){
+  $('#chatEmpty').hidden = true;
+  const thread = $('#thread'); thread.innerHTML = exampleThreadHTML; thread.hidden = false;
+  $$('.sess-row').forEach(row => row.classList.remove('active'));
+  if(exampleRow){ exampleRow.hidden = false; exampleRow.classList.remove('filtered-out'); exampleRow.classList.add('active'); }
+  if(emptyRow) emptyRow.hidden = true;
+  setChatTitle(rowTitle(exampleRow) || 'Media stack health');
+  clearSessFilter();
+  switchDraft('example');
+  if(isNarrowChat()) setSessionsOpen(false);
+  updateJumpLatest();
+}
+function showEmptyChat(){
+  $('#chatEmpty').hidden = false;
+  const thread = $('#thread'); thread.innerHTML = ''; thread.hidden = true;
+  $$('.sess-row').forEach(row => row.classList.remove('active'));
+  if(emptyRow){ emptyRow.hidden = false; emptyRow.classList.add('active'); }
+  if(exampleRow) exampleRow.hidden = false;
+  setChatTitle('New chat');
+  clearSessFilter();
+  switchDraft('new', true);
+  if(isNarrowChat()) setSessionsOpen(false);
+  updateJumpLatest();
+}
+function copyAnswerButton(){
+  const wrap = document.createElement('div');
+  wrap.className = 'msg-actions';
+  wrap.innerHTML = '<button class="msg-act" type="button" data-copy-answer aria-label="Copy answer" title="Copy answer"><svg class="ic" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h9"/></svg></button>';
+  return wrap;
+}
 $('#chatForm').addEventListener('submit', e => {
   e.preventDefault();
-  const input = $('#chatInput');
-  const text = input.value.trim(); if(!text) return;
-  $('#chatEmpty').style.display = 'none';
+  const text = chatInput.value.trim(); if(!text) return;
+  $('#chatEmpty').hidden = true;
   const thread = $('#thread'); thread.hidden = false;
   const u = document.createElement('div'); u.className = 'msg user'; u.textContent = text; thread.appendChild(u);
+  const turn = document.createElement('div'); turn.className = 'assistant-turn';
   const b = document.createElement('div'); b.className = 'msg bot';
   b.textContent = aiEndpoints.length
     ? 'This is a design mock, so Chat cannot call ' + aiEndpoints[0].name + '. A real instance would answer here.'
-    : 'Chat needs an AI endpoint first. Open Settings \u2192 AI to add one, then ask again.';
-  thread.appendChild(b);
-  input.value = '';
-  $('#sessNote').textContent = '1 conversation in this view. Chat stays off until an AI endpoint is added.';
-  $('#chatScroll').scrollTop = $('#chatScroll').scrollHeight;
+    : 'This is a design mock. A real instance would answer here after you add an AI endpoint in Settings.';
+  turn.append(b, copyAnswerButton());
+  thread.appendChild(turn);
+  $$('.sess-row').forEach(row => row.classList.remove('active'));
+  if(exampleRow) exampleRow.hidden = false;
+  if(emptyRow) emptyRow.hidden = true;
+  chatInput.value = ''; chatDrafts[currentDraftKey] = '';
+  syncComposer();
+  setChatTitle(text);
+  chatScroll.scrollTop = chatScroll.scrollHeight;
+  updateJumpLatest();
 });
-$('#newChatBtn').addEventListener('click', () => {
-  $('#chatEmpty').style.display = ''; $('#thread').innerHTML = ''; $('#thread').hidden = true;
-  $('#sessNote').textContent = 'No conversations yet. Your chats stay on this server.';
-  $('#chatInput').value = '';
+$('#newChatBtn').addEventListener('click', showEmptyChat);
+const exampleSessionBtn = $('#exampleSession');
+if(exampleSessionBtn) exampleSessionBtn.addEventListener('click', showExampleChat);
+chatInput.addEventListener('input', syncComposer);
+chatInput.addEventListener('keydown', e => {
+  if(e.key === 'Enter' && !e.shiftKey){
+    e.preventDefault();
+    $('#chatForm').requestSubmit();
+  }
 });
+$('#sessSearch').addEventListener('input', e => {
+  const q = e.target.value.trim().toLowerCase();
+  $$('.sess-row').forEach(row => {
+    const title = row.id === 'emptyRow' ? 'new chat' : rowTitle(row).toLowerCase();
+    row.classList.toggle('filtered-out', !!q && !title.includes(q));
+  });
+});
+function startRename(row){
+  const item = row.querySelector('.sess-item');
+  if(!item || item.querySelector('input')) return;
+  const span = item.querySelector('span');
+  if(!span) return;
+  const original = span.textContent;
+  const input = document.createElement('input');
+  input.className = 'sess-rename';
+  input.value = original;
+  input.setAttribute('aria-label', 'Conversation title');
+  span.replaceWith(input);
+  input.focus(); input.select();
+  let done = false;
+  const finish = commit => {
+    if(done) return; done = true;
+    const title = input.value.trim();
+    if(commit && title){
+      span.textContent = title;
+      item.title = title;
+      if(row.classList.contains('active')) setChatTitle(title);
+    }
+    input.replaceWith(span);
+  };
+  input.addEventListener('keydown', ev => {
+    if(ev.key === 'Enter'){ ev.preventDefault(); finish(true); }
+    else if(ev.key === 'Escape'){ ev.preventDefault(); ev.stopPropagation(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+  input.addEventListener('click', ev => ev.stopPropagation());
+}
+function deleteRow(row){
+  const wasActive = row.classList.contains('active');
+  row.remove();
+  toast('Conversation deleted.');
+  if(wasActive) showEmptyChat();
+}
 document.addEventListener('click', e => {
   const s = e.target.closest('.suggest');
-  if(s){ $('#chatInput').value = s.dataset.prompt; $('#chatInput').focus(); }
+  if(s){ chatInput.value = s.dataset.prompt; syncComposer(); chatInput.focus(); }
+  const session = e.target.closest('#emptySession');
+  if(session) showEmptyChat();
+  const copyAns = e.target.closest('[data-copy-answer]');
+  if(copyAns){
+    const turn = copyAns.closest('.assistant-turn');
+    const bubble = turn && turn.querySelector('.msg.bot');
+    const text = bubble ? bubble.textContent.trim() : '';
+    if(text && navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).catch(() => {});
+    toast('Answer copied.');
+    return;
+  }
+  const act = e.target.closest('.sess-act');
+  if(act){
+    e.preventDefault(); e.stopPropagation();
+    const row = act.closest('.sess-row'); if(!row) return;
+    if(act.dataset.act === 'rename') startRename(row);
+    else if(act.dataset.act === 'delete') deleteRow(row);
+    return;
+  }
+  const agentMenu = $('#agentMenu');
+  if(agentMenu && agentMenu.open && !e.target.closest('#agentMenu')) agentMenu.open = false;
 });
+window.addEventListener('resize', updateJumpLatest);
+syncComposer();
+updateJumpLatest();
 
 /* advanced */
 $('#svcToggle').addEventListener('click', () => {
