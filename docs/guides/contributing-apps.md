@@ -324,6 +324,13 @@ func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppSta
 }
 ```
 
+`PreStart` runs on every reconciliation pass, not only at install. Follow the
+read-first no-op rule. Read the current state, compare it to the desired state,
+and write only when the content differs. Use `managedfile.Write`,
+`managedfile.Render`, or `configurator.WriteConfig` for generated files. They
+read the existing bytes first and return `changed=false` when the bytes match.
+A second `PreStart` pass must leave the data directory tree unchanged.
+
 Teardown is the orchestrator's job: it removes the app's containers and, on a
 clear-data uninstall, the app data directory. A configurator only implements
 `configurator.Remover` (`Remove(ctx, state, clearData bool) error`) when it owns
@@ -845,7 +852,7 @@ split, the non-lifecycle helpers move into `lib/` as part of that work.
 ### The conformance harness covers you before you write anything
 
 You do not opt in to the conformance harness. The moment your app registers a
-node, `apps/conformance_test.go` picks it up and holds it to the same six
+node, `apps/conformance_test.go` picks it up and holds it to the same seven
 checks as every other app:
 
 | Check | What it proves |
@@ -853,6 +860,7 @@ checks as every other app:
 | `name_matches_the_registered_node` | `Name()` returns the node you registered under |
 | `prestart_is_offline` | `PreStart` opens no socket. It is the filesystem-only phase |
 | `prestart_is_idempotent` | A second `PreStart` asks for no recreate. It must converge |
+| `prestart_leaves_tree_unchanged` | A second `PreStart` leaves the data directory tree unchanged. It must read first and write only on a difference |
 | `survives_empty_deps` | A zero-valued `Deps` does not panic |
 | `teardown_is_not_a_lie` | If you implement `Remover`, it actually does something |
 | `port_matches_metadata` | Your constructor's default port equals `metadata.yaml`'s `port` |
