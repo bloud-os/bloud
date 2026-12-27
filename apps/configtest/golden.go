@@ -5,7 +5,6 @@ package configtest
 import (
 	"bytes"
 	"context"
-	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -19,16 +18,6 @@ import (
 // Update rewrites golden files from the current PreStart output instead of
 // comparing them. The -update flag sets the same behavior.
 var Update bool
-
-func updateRequested() bool {
-	if Update {
-		return true
-	}
-	if f := flag.Lookup("update"); f != nil {
-		return f.Value.String() == "true"
-	}
-	return false
-}
 
 // goldenSecrets is a deterministic AppSecretsProvider for golden snapshots.
 // Every read returns a fixed value, so a PreStart pass that writes a secret
@@ -60,6 +49,9 @@ func AssertGolden(t *testing.T, tc Case) {
 	if tc.GoldenNode == "" {
 		t.Fatalf("%s: Case.GoldenNode is empty", tc.Node)
 	}
+	// Pin the one environment variable a configurator reads, so a dev shell
+	// or root .env cannot change the golden output.
+	t.Setenv("BLOUD_DEV_VAULTWARDEN_ALLOW_HTTP", "")
 
 	cfg := tc.Cfg
 	if cfg == nil {
@@ -95,7 +87,7 @@ func AssertGolden(t *testing.T, tc Case) {
 	}
 	actual = filterPreStartOutput(baseline, actual)
 
-	if updateRequested() {
+	if Update {
 		if err := writeGoldenTree(tc.GoldenNode, actual); err != nil {
 			t.Fatalf("%s: update golden tree: %v", tc.Node, err)
 		}

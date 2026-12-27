@@ -3,6 +3,7 @@
 package configtest
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -130,6 +131,40 @@ func TestWriteGoldenTreeRemovesStaleFiles(t *testing.T) {
 	if err != nil || string(got) != "fresh\n" {
 		t.Fatalf("updated golden = %q, %v", got, err)
 	}
+}
+
+type envEchoConfigurator struct{}
+
+func (envEchoConfigurator) Name() string { return "test-env-echo" }
+
+func (envEchoConfigurator) PreStart(_ context.Context, state *configurator.AppState) (configurator.PreStartResult, error) {
+	path := filepath.Join(state.DataPath, "config", "env")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return configurator.NoRestart(), err
+	}
+	content := "allow_http=" + os.Getenv("BLOUD_DEV_VAULTWARDEN_ALLOW_HTTP") + "\n"
+	return configurator.NoRestart(), os.WriteFile(path, []byte(content), 0o644)
+}
+
+func (envEchoConfigurator) PostStart(context.Context, *configurator.AppState) error {
+	return nil
+}
+
+func TestAssertGoldenPinsVaultwardenDevSwitch(t *testing.T) {
+	t.Setenv("BLOUD_DEV_VAULTWARDEN_ALLOW_HTTP", "1")
+	golden := filepath.Join(t.TempDir(), "golden", "test-env-echo")
+	if err := writeGoldenTree(golden, map[string][]byte{
+		"config/env": []byte("allow_http=\n"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	AssertGolden(t, Case{
+		Node:       "test-env-echo",
+		Cfg:        envEchoConfigurator{},
+		State:      testState,
+		GoldenNode: golden,
+	})
 }
 
 func TestGoldenSecretsAreDeterministic(t *testing.T) {
