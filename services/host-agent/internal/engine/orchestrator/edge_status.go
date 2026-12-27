@@ -5,7 +5,7 @@ package orchestrator
 import "time"
 
 // EdgeState is the read-model state of one integration edge. The set is closed
-// and follows the fixed priority order in docs/plans/edge-status.md.
+// and follows a fixed priority order.
 type EdgeState string
 
 const (

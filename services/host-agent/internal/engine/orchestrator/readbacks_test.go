@@ -49,6 +49,14 @@ func TestReadBacksStampVerifiedAtOnSuccess(t *testing.T) {
 	prestarts, poststarts := cfg.counts()
 	assert.Equal(t, 1, prestarts, "PreStart runs once in the pass")
 	assert.Equal(t, 1, poststarts, "PostStart runs once in the pass")
+
+	h.pass(t)
+	rows, err = h.revs.GetByConsumer("sonarr")
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.NotEmpty(t, rows[0].VerifiedAt, "an unchanged read-back pass keeps verified_at stamped")
+	assert.NotEqual(t, EdgeStateUnknown, edgeStateFor(t, rows[0]),
+		"an unchanged read-back pass does not decay the edge to unknown")
 }
 
 func TestFailedPostStartLeavesVerifiedAtAlone(t *testing.T) {

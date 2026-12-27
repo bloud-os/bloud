@@ -198,8 +198,8 @@ func dropChatSchema(tx *sql.Tx) error {
 // dropDeadRevisionState removes the leftover revision fields that no code
 // reads: the node_config_revisions table, which only the rejected config-resync
 // skip used, and integration_revisions.verify_mismatch, which nothing sets true.
-// Both drops are existence-guarded, so a fresh database takes this migration as
-// a no-op.
+// Both drops are existence-guarded. Migration 19 still creates both on a fresh
+// walk, so a fresh database creates them there and this migration drops them.
 func dropDeadRevisionState(tx *sql.Tx) error {
 	ok, err := tableExists(tx, "node_config_revisions")
 	if err != nil {

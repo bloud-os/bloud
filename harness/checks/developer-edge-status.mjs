@@ -11,7 +11,7 @@ export const name = 'developer edge status';
 export const description = 'a labeled developer graph edge shows its state and age in both color schemes';
 export const options = { target: 'developer', open: false, timeoutMs: 4 * 60_000 };
 
-const STATE_WORD = /(verified|not verified|not confirmed|change pending|does not match|failed)/;
+const STATE_WORD = /(verified|not verified|not confirmed|change pending|failed)/;
 const AGE = /(just now|\d+ (second|minute|hour|day)s? ago)/;
 
 async function edgeLabels(page) {
