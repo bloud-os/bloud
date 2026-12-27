@@ -19,24 +19,24 @@ import (
 func registerMCPControlPlaneWriteMoreTools(server *mcp.Server, mod *mcpModule) {
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_set_setting",
-		Description: "Write one allowlisted instance setting: public_url, " +
-			"timezone, or mcp_write_enabled. Requires MCP writes enabled. " +
-			"Input: {\"key\": \"<key>\", \"value\": \"<value>\"}.",
+		Description: "Write one allowlisted Bloud setting: public_url, timezone, or " +
+			"mcp_write_enabled. Requires MCP writes enabled. Input: " +
+			"{\"key\": \"<key>\", \"value\": \"<value>\"}.",
 	}, func(in setSettingInput) string { return in.Key }, mod.bloudSetSetting)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_create_user",
-		Description: "Create a managed user. Requires MCP writes enabled. " +
+		Description: "Create a managed Bloud user. Requires MCP writes enabled. " +
 			"Input: {\"username\": \"<name>\", \"password\": \"<password>\", \"role\": \"member|admin\"}.",
 	}, func(in createUserInput) string { return in.Username }, mod.bloudCreateUser)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_delete_user",
-		Description: "Delete a managed user. Destructive: requires MCP writes " +
+		Description: "Delete a managed Bloud user. Destructive: requires MCP writes " +
 			"enabled. Input: {\"username\": \"<name>\"}.",
 	}, func(in deleteUserInput) string { return in.Username }, mod.bloudDeleteUser)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_add_external_app",
-		Description: "Add an external app: a launcher tile, or a provider that " +
-			"stands in for a catalog app Bloud does not run. Requires MCP writes " +
+		Description: "Add an external app to Bloud: a launcher tile, or a provider " +
+			"that stands in for a catalog app Bloud does not run. Requires MCP writes " +
 			"enabled. Never returns credential values. Input: {\"kind\": " +
 			"\"launcher|provider\", \"source\": \"app:<id>|contract:<name>\", \"name\": \"<name>\", " +
 			"\"url\": \"<url>\", \"icon\": \"<icon>\", \"values\": {...}, \"secrets\": {...}}.",

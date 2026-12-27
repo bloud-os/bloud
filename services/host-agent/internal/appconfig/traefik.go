@@ -223,12 +223,16 @@ func (c *TraefikConfigurator) baseDynamicConfig() string {
       service: host-agent
       priority: 89
 
-    # Bloud UI (catch-all). /mcp is excluded: the MCP endpoint is direct-only
-    # on the agent port behind its bearer, and the public origin must not
-    # forward to it. A request to /mcp here matches no router and Traefik
-    # answers 404.
+    # Bloud MCP endpoint: served on the front door behind its bearer, the
+    # same origin every agent already reaches.
+    host-mcp:
+      rule: "PathPrefix(` + "`" + `/mcp` + "`" + `)"
+      service: host-agent
+      priority: 91
+
+    # Bloud UI (catch-all).
     bloud-ui:
-      rule: "PathPrefix(` + "`" + `/` + "`" + `) && !PathPrefix(` + "`" + `/mcp` + "`" + `)"
+      rule: "PathPrefix(` + "`" + `/` + "`" + `)"
       service: host-agent
       priority: 1
 

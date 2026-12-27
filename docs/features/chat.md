@@ -129,10 +129,11 @@ After an answer, the card collapses to one line: "Approved once", "Approved for
 this chat", or "Denied". That line stays in the stored transcript. Cards are keyed
 by `request_id`, so a run can show several requests in order.
 
-When `mcp_write_enabled` is off, the proxy answers `deny` for a `bloud-mcp`
-`change` or `destructive` tool. The card shows "Agent changes are off" with a
-link to Settings. The tool never runs. The setting is the capability; the card
-is the consent.
+The operator turns MCP writes on with the checkbox under "Connect an agent" on
+the chat page. When `mcp_write_enabled` is off, the proxy answers `deny` for a `bloud-mcp`
+`change` or `destructive` tool. The card says agent changes are off and points
+to the checkbox under "Connect an agent". The tool never runs. The setting is
+the capability; the card is the consent.
 
 The approval route accepts only a choice that the matching `approval.request`
 offered, and it never adds `always`. Hermes enforces the ask rule, so a mode

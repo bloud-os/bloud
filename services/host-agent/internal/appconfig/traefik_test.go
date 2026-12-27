@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"testing"
 	"time"
 
@@ -372,22 +371,19 @@ func TestBaseDynamicConfig_DoesNotExposePublicPing(t *testing.T) {
 	require.Positive(t, pingRouters, "the health check needs a ping route on the internal entrypoint")
 }
 
-// The MCP endpoint is direct-only on the agent port behind its bearer. The
-// base catch-all must exclude /mcp so the public origin does not forward to
-// it; a request there then matches no router and Traefik answers 404.
-func TestBaseDynamicConfig_DoesNotExposeMCP(t *testing.T) {
+// The MCP endpoint is served on the front door behind its bearer, at the same
+// origin every agent reaches. The catch-all must not swallow it.
+func TestBaseDynamicConfig_ExposesMCPOnFrontDoor(t *testing.T) {
 	c := NewTraefikConfigurator(nil, 80, 3000, 9001, t.TempDir(), nil)
 	cfg := parseBaseConfig(t, c)
 
-	for name, router := range cfg.HTTP.Routers {
-		if router.Service != "host-agent" {
-			continue
-		}
-		if strings.Contains(router.Rule, "PathPrefix(`/`)") {
-			require.Contains(t, router.Rule, "!PathPrefix(`/mcp`)",
-				"the %s catch-all must exclude /mcp from the public origin", name)
+	found := false
+	for _, router := range cfg.HTTP.Routers {
+		if router.Service == "host-agent" && router.Rule == "PathPrefix(`/mcp`)" {
+			found = true
 		}
 	}
+	require.True(t, found, "the base config needs a /mcp router to host-agent")
 }
 
 // The priority contract: base routes stay below the app routers at 200, so an

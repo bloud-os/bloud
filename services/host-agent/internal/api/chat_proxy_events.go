@@ -33,6 +33,17 @@ func (p *chatProxy) lastRunTool(runID string) (hermesToolIdentity, bool) {
 	return identity, ok
 }
 
+// applyBloudApprovalIdentity hides Hermes' trust-gate boilerplate for a known
+// Bloud tool: the title and effect already say what happens.
+func applyBloudApprovalIdentity(block *chatTranscriptBlock, identity hermesToolIdentity, args map[string]any) {
+	if identity.Tier == "" {
+		return
+	}
+	block.Description = ""
+	block.Command = identity.Command
+	block.Preview = previewFromArgs(args)
+}
+
 func (p *chatProxy) translateApproval(ev map[string]any) chatTranscriptBlock {
 	args := eventArguments(ev)
 	if args == nil {
@@ -84,6 +95,7 @@ func (p *chatProxy) translateApproval(ev map[string]any) chatTranscriptBlock {
 	if block.Effect == "" {
 		block.Effect = identity.Effect
 	}
+	applyBloudApprovalIdentity(&block, identity, args)
 	if p.approvalCapabilityOff(block.App, block.Tier) {
 		block.CapabilityOff = true
 		block.Reason = mcpWriteOffReason
@@ -191,9 +203,10 @@ func lastAssistantContent(raw any) string {
 func (p *chatProxy) translateMessageEvent(ev map[string]any) any {
 	switch stringValue(ev, "event") {
 	case "message.delta", "assistant.delta":
-		text := stringValue(ev, "delta")
+		// Deltas are token fragments, so their leading and trailing spaces are text.
+		text := jsonString(ev, "delta")
 		if text == "" {
-			text = stringValue(ev, "text")
+			text = jsonString(ev, "text")
 		}
 		return chatProxyDeltaEvent{Type: "delta", Text: text, MessageID: stringValue(ev, "message_id")}
 	case "message.interim", "assistant.commentary":

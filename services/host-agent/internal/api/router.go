@@ -227,10 +227,9 @@ func NewRouter(
 
 	registerManifestRoutes(r, mods, logger)
 
-	// The MCP endpoint is direct-only on the agent port: the base Traefik
-	// config excludes /mcp from the public catch-all, so it is reachable only
-	// on host-agent's own listener. It is also outside the operator middleware:
-	// its credential is the bearer the bloud-mcp app publishes.
+	// The MCP endpoint is served on the front door at /mcp. It is outside the
+	// operator middleware: its credential is the bearer the bloud-mcp app
+	// publishes.
 	NewMCPRouter(mods.mcp, r)
 
 	r.NotFound(func(w http.ResponseWriter, r *http.Request) {

@@ -400,8 +400,8 @@ func bloudMCPBinding() bindings.MCPBinding {
 		ProviderRef: bindings.ProviderRef{
 			App:       "bloud-mcp",
 			Installed: true,
-			BaseURL:   "http://host.docker.internal:3000",
-			LocalURL:  "http://localhost:3000",
+			BaseURL:   "http://host.docker.internal:8080",
+			LocalURL:  "http://localhost:8080",
 		},
 		ServerName: "bloud",
 		Token:      "bloud-bearer",
@@ -423,8 +423,9 @@ func penpotMCPBinding() bindings.MCPBinding {
 	}
 }
 
-// The instance itself is an MCP provider. Hermes dials its host loopback and
-// presents the published bearer, and the entry stays at full trust.
+// The instance itself is an MCP provider. Hermes dials the front door and
+// presents the published bearer; its write tools go through the trust gate
+// like every other MCP server.
 func TestPreStartWritesBloudMCPServer(t *testing.T) {
 	dir := t.TempDir()
 
@@ -434,15 +435,15 @@ func TestPreStartWritesBloudMCPServer(t *testing.T) {
 
 	doc := readConfigDoc(t, dir)
 	srv := nested(t, doc, mcpServersKey, "bloud")
-	if srv["url"] != "http://localhost:3000/mcp" {
-		t.Errorf("url = %v, want http://localhost:3000/mcp", srv["url"])
+	if srv["url"] != "http://localhost:8080/mcp" {
+		t.Errorf("url = %v, want http://localhost:8080/mcp", srv["url"])
 	}
 	headers := nested(t, doc, mcpServersKey, "bloud", "headers")
 	if headers["Authorization"] != "Bearer bloud-bearer" {
 		t.Errorf("Authorization = %v", headers["Authorization"])
 	}
-	if srv["trust"] == "untrusted" {
-		t.Error("the bloud entry must keep full trust")
+	if srv["trust"] != "untrusted" {
+		t.Error("the bloud entry must be untrusted so writes ask for approval")
 	}
 }
 
@@ -461,8 +462,8 @@ func TestPreStartMarksWrapperAndPenpotMCPServersUntrusted(t *testing.T) {
 			t.Errorf("%s trust = %v, want untrusted", name, srv["trust"])
 		}
 	}
-	if got := nested(t, doc, mcpServersKey, "bloud")["trust"]; got == "untrusted" {
-		t.Errorf("bloud trust = %v, must stay at full trust", got)
+	if got := nested(t, doc, mcpServersKey, "bloud")["trust"]; got != "untrusted" {
+		t.Errorf("bloud trust = %v, want untrusted", got)
 	}
 }
 

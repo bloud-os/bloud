@@ -32,14 +32,14 @@ var managedAppConfigKeys = []string{
 func registerMCPAppConfigReadTools(server *mcp.Server, mod *mcpModule) {
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_get_app_config_schema",
-		Description: "Return the declared config schema of an app: the `config:` " +
+		Description: "Return the config schema of a Bloud app: the `config:` " +
 			"block from its catalog metadata. An app with no config block returns " +
 			"an empty schema. Input: {\"app\": \"<id>\"}.",
 	}, func(in appStatusInput) string { return in.App }, mod.bloudGetAppConfigSchema)
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_get_app_config",
-		Description: "Return the effective config values of an installed app: the " +
-			"declared defaults overlaid with the stored operator values. Input: " +
+		Description: "Return the effective config values of an installed Bloud app: " +
+			"declared defaults overlaid with stored operator values. Input: " +
 			"{\"app\": \"<id>\"}.",
 	}, func(in appStatusInput) string { return in.App }, mod.bloudGetAppConfig)
 }
@@ -49,8 +49,8 @@ func registerMCPAppConfigReadTools(server *mcp.Server, mod *mcpModule) {
 func registerMCPAppConfigWriteTools(server *mcp.Server, mod *mcpModule) {
 	addMCPTool(server, mod, &mcp.Tool{
 		Name: "bloud_set_app_config",
-		Description: "Set one declared config value of an installed app. Requires " +
-			"MCP writes enabled. The key must be declared by the app; Bloud-managed " +
+		Description: "Set one config value of an installed Bloud app. Requires MCP " +
+			"writes enabled. The key must be declared by the app; Bloud-managed " +
 			"properties are refused. Input: {\"app\": \"<id>\", \"key\": \"<key>\", " +
 			"\"value\": <bool|string|int>}.",
 	}, func(in setAppConfigInput) string { return in.App }, mod.bloudSetAppConfig)

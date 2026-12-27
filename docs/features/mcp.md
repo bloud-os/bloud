@@ -38,7 +38,7 @@ the inference setting resolves. Hermes receives the `mcp` binding of every
 compatible provider that is installed, including `bloud-mcp`. The chat page is
 a proxy over Hermes and holds no agent loop and no separate MCP client. The chat
 page surfaces the `bloud-mcp` endpoint address and bearer under "Connect an
-agent".
+agent". The endpoint is on the instance front door at `/mcp`.
 
 ### Tool tiers and approvals
 
@@ -49,17 +49,18 @@ approval policy, and the chat approval card text. A `read` tool reports
 `destructiveHint: false`. A `destructive` tool reports both
 `readOnlyHint: false` and `destructiveHint: true`.
 
-Hermes receives one `approvals.tools` rule with `ask` for every `change` and
-`destructive` tool in the table. The configurator preserves operator rules and
-removes only stale rules that name a `bloud` tool. Hermes keeps full trust for
-`bloud-mcp`, because a person answers those write tools in the chat page. Every
-other MCP server entry carries `trust: untrusted`, so Hermes asks before the
-first call to each wrapper tool in a chat.
+Bloud writes one `approvals.tools` rule with `ask` for every `change` and
+`destructive` tool in the table, and removes only stale rules that name a
+`bloud` tool. The pinned Hermes enforces write approval through its MCP trust
+gate: every `mcp_servers` entry carries `trust: untrusted`, so Hermes asks
+before any write-capable tool runs. The read tools publish `readOnlyHint` and
+stay direct. The chat page shows that trust-gate prompt as the approval card.
 
 The `mcp_write_enabled` setting is the capability. The approval card is the
 consent. When `mcp_write_enabled` is off, the chat proxy answers `deny` for a
-`bloud-mcp` `change` or `destructive` approval, and the card shows
-"Agent changes are off" with a link to Settings. The tool never runs. See
+`bloud-mcp` `change` or `destructive` approval, and the card says that agent
+changes are off and points to the "Allow agents to change this instance" checkbox
+under "Connect an agent" on the chat page. The tool never runs. See
 [chat.md](chat.md).
 
 A namespace is not the only way to give the agent a capability, and it is the
