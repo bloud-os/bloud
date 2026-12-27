@@ -1,25 +1,43 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 //
-// no-component-fetch: fail if a Svelte component calls fetch directly.
+// no-component-fetch: fail if a component or component module calls fetch directly.
 //
 //   node scripts/no-component-fetch.mjs [file ...]
 //
 // Shared reads belong in the store, behind a client module and a command. A
-// component that calls fetch bypasses the store phase, the error contract, and
-// every other surface that reads the same endpoint. The table prints on every
-// run, and an entry that matches nothing fails the check so the list cannot rot.
+// component or its module that calls fetch bypasses the store phase, the error
+// contract, and every other surface that reads the same endpoint. The table
+// prints on every run, and an entry that matches nothing fails the check so the
+// list cannot rot.
 
 import { readFileSync } from 'node:fs';
 import { workingFiles } from './checkTargets.mjs';
 
 const FRONTEND = 'services/host-agent/web/src';
 
-// Every component that may call fetch, why, and the narrower pattern when a
-// file also needs to be checked for other calls.
-const EXCEPTIONS = [];
+// Every component or component module that may call fetch, why, and the
+// narrower pattern when a file also needs to be checked for other calls.
+const EXCEPTIONS = [
+  {
+    file: `${FRONTEND}/lib/components/chatController.svelte.ts`,
+    pattern: "fetch\\('/api/chat/turns'",
+    reason:
+      'chat turns stream and need an Idempotency-Key header; the generated postChatTurns client cannot send it.',
+  },
+  {
+    file: `${FRONTEND}/lib/components/chatRunFlow.ts`,
+    pattern: '/api/chat/runs/.*\\/events',
+    reason:
+      'run events stream from SSE and need a Last-Event-ID header; no generated client function covers it.',
+  },
+];
 
 const FETCH = /\bfetch\s*\(/g;
-const PATTERNS = [`${FRONTEND}/**/*.svelte`];
+const PATTERNS = [
+  `${FRONTEND}/**/*.svelte`,
+  `${FRONTEND}/**/*.svelte.ts`,
+  `${FRONTEND}/lib/components/*.ts`,
+];
 const explicit = (process.argv.slice(2) ?? []).filter((arg) => !arg.startsWith('-'));
 const files =
   explicit.length > 0

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 /** Run recovery, stream parsing, and approval answers shared with the controller. */
 
-import { getChatSessionsId } from '$lib/clients/generated/client';
+import { getChatRunsRun_id, getChatSessionsId } from '$lib/clients/generated/client';
+import { isHttpError } from '$lib/clients/httpClient';
 import { storedBlockMap, type ChatBlock, type ProxyEvent } from './chatBlocks';
 import {
 	clearLastEventId,
@@ -95,11 +96,9 @@ type runStatusResult = { status?: Record<string, unknown>; notFound?: boolean };
 
 async function loadRunStatus(runId: string): Promise<runStatusResult> {
 	try {
-		const res = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}`);
-		if (res.status === 404) return { notFound: true };
-		if (!res.ok) return {};
-		return { status: (await res.json()) as Record<string, unknown> };
-	} catch {
+		return { status: await getChatRunsRun_id(runId) };
+	} catch (e) {
+		if (isHttpError(e) && e.status === 404) return { notFound: true };
 		return {};
 	}
 }
