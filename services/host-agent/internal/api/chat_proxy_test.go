@@ -1361,3 +1361,12 @@ func TestChatProxyRunEventsReportTruncatedHermesStream(t *testing.T) {
 	assert.Contains(t, out, `"type":"run_state"`)
 	assert.Contains(t, out, `"type":"error"`)
 }
+
+func TestTitleFromMessage(t *testing.T) {
+	assert.Equal(t, "hello world next", titleFromMessage("  hello world \n next "))
+
+	long := strings.Repeat("x", 60)
+	got := titleFromMessage(long)
+	assert.Len(t, []rune(got), 49, "title must truncate to 48 runes plus an ellipsis")
+	assert.Equal(t, strings.Repeat("x", 48)+"…", got)
+}
