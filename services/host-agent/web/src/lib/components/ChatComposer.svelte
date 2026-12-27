@@ -13,13 +13,15 @@
 	interface Props {
 		/** A turn is in flight: the stop control stands in for send. */
 		pending: boolean;
+		/** A run waits for an approval answer; say so in the composer. */
+		waitingApproval?: boolean;
 		/** Called with the trimmed message when the operator sends it. */
 		onsend: (text: string) => void;
 		/** Called when the operator stops the live turn. */
 		onstop: () => void;
 	}
 
-	let { pending, onsend, onstop }: Props = $props();
+	let { pending, waitingApproval = false, onsend, onstop }: Props = $props();
 
 	let input = $state('');
 	let inputEl = $state<HTMLTextAreaElement | null>(null);
@@ -57,6 +59,10 @@
 		el.style.overflowY = cap > 0 && full > cap ? 'auto' : 'hidden';
 	});
 </script>
+
+{#if waitingApproval}
+	<p class="waiting-approval" role="status">Waiting for your approval</p>
+{/if}
 
 <form
 	class="composer"
@@ -178,5 +184,12 @@
 	.send.stop:hover {
 		border-color: var(--color-border-strong);
 		color: var(--color-text);
+	}
+
+	.waiting-approval {
+		margin: 0 0 var(--space-xs);
+		font-family: var(--font-sans);
+		font-size: 0.78rem;
+		color: var(--color-text-secondary);
 	}
 </style>

@@ -129,14 +129,13 @@ function applyTool(host: ChatEventHost, evt: ProxyEvent, status: string) {
 	host.appendBlock({ id: evt.tool_call_id || host.nextId('tool'), type: 'tool', ...patch });
 }
 
-function onApproval(host: ChatEventHost, evt: ProxyEvent) {
-	startTurn(host);
-	host.finishStreaming();
-	host.appendBlock({
-		id: `approval-${evt.request_id ?? host.nextId('approval')}`,
-		type: 'approval',
+function approvalPatch(evt: ProxyEvent) {
+	return {
 		requestId: evt.request_id,
+		runId: evt.run_id,
+		title: evt.title,
 		description: evt.description,
+		preview: evt.preview,
 		command: evt.command,
 		effect: evt.effect,
 		choices: evt.choices,
@@ -145,7 +144,28 @@ function onApproval(host: ChatEventHost, evt: ProxyEvent) {
 		icon: evt.icon,
 		tool: evt.tool,
 		name: evt.name,
-		tier: evt.tier
+		tier: evt.tier,
+		capabilityOff: evt.capability_off,
+		reason: evt.reason
+	};
+}
+
+function onApproval(host: ChatEventHost, evt: ProxyEvent) {
+	startTurn(host);
+	host.finishStreaming();
+	const existing = evt.request_id
+		? host
+				.allBlocks()
+				.find((block) => block.type === 'approval' && block.requestId === evt.request_id)
+		: undefined;
+	if (existing) {
+		host.updateBlock(existing.id, approvalPatch(evt));
+		return;
+	}
+	host.appendBlock({
+		id: `approval-${evt.request_id ?? host.nextId('approval')}`,
+		type: 'approval',
+		...approvalPatch(evt)
 	});
 }
 
@@ -159,6 +179,13 @@ function onApprovalAnswered(host: ChatEventHost, evt: ProxyEvent) {
 
 function onDone(host: ChatEventHost, evt: ProxyEvent) {
 	host.finishStreaming();
+	if (evt.cancelled) {
+		for (const block of host.allBlocks()) {
+			if (block.type === 'approval' && !block.choice) {
+				host.updateBlock(block.id, { cancelled: true });
+			}
+		}
+	}
 	const tracker = turnTracker(host);
 	if (!tracker.active) {
 		tracker.start = host.allBlocks().length;

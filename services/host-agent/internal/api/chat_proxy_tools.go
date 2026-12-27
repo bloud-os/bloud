@@ -19,8 +19,10 @@ type hermesToolIdentity struct {
 	Display string
 	Icon    string
 	Tier    string
+	Title   string
 	Effect  string
 	Command string
+	Preview string
 }
 
 // splitHermesToolName splits Hermes' MCP tool namespace: mcp__<server>__<tool>.
@@ -184,6 +186,9 @@ func (p *chatProxy) enrichTool(name string, args map[string]any) hermesToolIdent
 		}
 	}
 	if server != bloudMCPServerName {
+		if id.Display != "" {
+			id.Title = id.Display + " wants to run " + humanizeToolName(bare)
+		}
 		return id
 	}
 	spec, ok := mcp.ToolSpecFor(bare)
@@ -192,10 +197,63 @@ func (p *chatProxy) enrichTool(name string, args map[string]any) hermesToolIdent
 	}
 	id.Tier = string(spec.Tier)
 	id.Effect = p.renderEffect(spec, args)
+	id.Title = p.renderApprovalTitle(bare, args, spec)
 	if bare == "bloud_app_exec" {
 		id.Command = stringValue(args, "command")
 	}
 	return id
+}
+
+func humanizeToolName(name string) string {
+	return strings.ReplaceAll(strings.TrimSpace(name), "_", " ")
+}
+
+var approvalTitleTemplates = map[string]string{
+	"bloud_uninstall_app":    "Uninstall {{app}}",
+	"bloud_install_app":      "Install {{app}}",
+	"bloud_rename_app":       "Rename {{app}} to {{displayName}}",
+	"bloud_refresh_catalog":  "Reload the app catalog",
+	"bloud_set_app_config":   "Change {{key}} on {{app}}",
+	"bloud_set_setting":      "Change the {{key}} setting",
+	"bloud_create_user":      "Create user {{username}}",
+	"bloud_add_external_app": "Add {{name}}",
+	"bloud_delete_user":      "Delete user {{username}}",
+	"bloud_app_exec":         "Run a command inside {{app}}",
+}
+
+func (p *chatProxy) renderApprovalTitle(bare string, args map[string]any, _ mcp.ToolSpec) string {
+	template, ok := approvalTitleTemplates[bare]
+	if !ok {
+		title := strings.ReplaceAll(bare, "_", " ")
+		if title == "" {
+			return ""
+		}
+		return strings.ToUpper(title[:1]) + title[1:]
+	}
+	if bare == "bloud_uninstall_app" && jsonBool(args, "clearData") {
+		template = "Uninstall {{app}} and delete its data"
+	}
+	values := map[string]string{
+		"app":         stringValue(args, "app"),
+		"displayName": stringValue(args, "displayName"),
+		"key":         stringValue(args, "key"),
+		"username":    stringValue(args, "username"),
+		"name":        stringValue(args, "name"),
+	}
+	if values["app"] != "" {
+		values["app"] = p.resolveAppArg(values["app"])
+	}
+	out := template
+	for key, value := range values {
+		if value == "" && strings.Contains(out, "{{"+key+"}}") {
+			return ""
+		}
+		out = strings.ReplaceAll(out, "{{"+key+"}}", value)
+	}
+	if strings.Contains(out, "{{") {
+		return ""
+	}
+	return out
 }
 
 func (p *chatProxy) renderEffect(spec mcp.ToolSpec, args map[string]any) string {

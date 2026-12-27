@@ -38,6 +38,7 @@ func (p *chatProxy) translateApproval(ev map[string]any) chatTranscriptBlock {
 	if args == nil {
 		args = map[string]any{}
 	}
+	runID := stringValue(ev, "run_id")
 	toolName := stringValue(ev, "tool")
 	if toolName == "" {
 		toolName = stringValue(ev, "tool_name")
@@ -48,24 +49,34 @@ func (p *chatProxy) translateApproval(ev map[string]any) chatTranscriptBlock {
 	identity := hermesToolIdentity{}
 	if toolName != "" {
 		identity = p.enrichTool(toolName, args)
-	} else if stored, ok := p.lastRunTool(stringValue(ev, "run_id")); ok {
+	} else if stored, ok := p.lastRunTool(runID); ok {
 		identity = stored
 		toolName = stored.Name
 	}
-	choices := stringsFromAny(ev["choices"])
+	choices := filterApprovalChoices(stringsFromAny(ev["choices"]), identity.Tier)
 	block := chatTranscriptBlock{
-		Type:        "approval",
-		RequestID:   stringValue(ev, "request_id"),
-		Description: stringValue(ev, "description"),
-		Command:     stringValue(ev, "command"),
-		Choices:     choices,
-		App:         identity.App,
-		Display:     identity.Display,
-		Icon:        identity.Icon,
-		Tool:        identity.Tool,
-		Name:        toolName,
-		Tier:        identity.Tier,
-		Effect:      identity.Effect,
+		Type:                "approval",
+		RequestID:           stringValue(ev, "request_id"),
+		RunID:               runID,
+		Title:               identity.Title,
+		Description:         stringValue(ev, "description"),
+		Preview:             identity.Preview,
+		Command:             stringValue(ev, "command"),
+		Choices:             choices,
+		App:                 identity.App,
+		Display:             identity.Display,
+		Icon:                identity.Icon,
+		Tool:                identity.Tool,
+		Name:                toolName,
+		Tier:                identity.Tier,
+		Effect:              identity.Effect,
+		executionGeneration: ev["execution_generation"],
+	}
+	if block.Preview == "" {
+		block.Preview = previewFromArgs(args)
+	}
+	if block.Title == "" && block.Description != "" {
+		block.Title = block.Description
 	}
 	if block.Command == "" {
 		block.Command = identity.Command
@@ -73,6 +84,11 @@ func (p *chatProxy) translateApproval(ev map[string]any) chatTranscriptBlock {
 	if block.Effect == "" {
 		block.Effect = identity.Effect
 	}
+	if p.approvalCapabilityOff(block.App, block.Tier) {
+		block.CapabilityOff = true
+		block.Reason = mcpWriteOffReason
+	}
+	p.rememberApproval(block)
 	return block
 }
 
@@ -121,7 +137,7 @@ func (p *chatProxy) translateRunLifecycle(ev map[string]any) any {
 				status = "running"
 			}
 		}
-		return chatRunStateEvent{Type: "run_state", Status: status}
+		return chatRunStateEvent{Type: "run_state", Status: status, RunID: stringValue(ev, "run_id")}
 	case "run.completed":
 		status := stringValue(ev, "status")
 		if status == "" {
@@ -204,18 +220,24 @@ func (p *chatProxy) translateToolEvent(ev map[string]any) any {
 	case "approval.request":
 		block := p.translateApproval(ev)
 		return chatApprovalEvent{
-			Type:        "approval",
-			RequestID:   block.RequestID,
-			Description: block.Description,
-			Command:     block.Command,
-			Effect:      block.Effect,
-			Choices:     block.Choices,
-			App:         block.App,
-			Display:     block.Display,
-			Icon:        block.Icon,
-			Tool:        block.Tool,
-			Name:        block.Name,
-			Tier:        block.Tier,
+			Type:                "approval",
+			RequestID:           block.RequestID,
+			RunID:               block.RunID,
+			Title:               block.Title,
+			Description:         block.Description,
+			Command:             block.Command,
+			Preview:             block.Preview,
+			Effect:              block.Effect,
+			Choices:             block.Choices,
+			App:                 block.App,
+			Display:             block.Display,
+			Icon:                block.Icon,
+			Tool:                block.Tool,
+			Name:                block.Name,
+			Tier:                block.Tier,
+			CapabilityOff:       block.CapabilityOff,
+			Reason:              block.Reason,
+			executionGeneration: block.executionGeneration,
 		}
 	case "approval.responded":
 		return chatApprovalAnsweredEvent{
@@ -233,7 +255,12 @@ func (p *chatProxy) translateToolProgress(name string, ev map[string]any) chatPr
 		toolName = stringValue(ev, "tool_name")
 	}
 	preview := stringValue(ev, "preview")
-	identity := p.enrichTool(toolName, eventArguments(ev))
+	args := eventArguments(ev)
+	if preview == "" {
+		preview = previewFromArgs(args)
+	}
+	identity := p.enrichTool(toolName, args)
+	identity.Preview = preview
 	if name == "tool.started" {
 		p.rememberRunTool(stringValue(ev, "run_id"), identity)
 	}
@@ -249,6 +276,7 @@ func (p *chatProxy) translateToolProgress(name string, ev map[string]any) chatPr
 		Tier:       identity.Tier,
 		Effect:     identity.Effect,
 		Command:    identity.Command,
+		Title:      identity.Title,
 	}
 	if name == "tool.failed" {
 		out.Error = true
@@ -273,13 +301,52 @@ func (p *chatProxy) openRunEvents(ctx context.Context, binding agentAPIBinding, 
 	return p.httpClient().Do(req)
 }
 
-func (p *chatProxy) pipeHermesFrames(w http.ResponseWriter, body io.Reader) {
+type proxyEventTarget struct {
+	ctx     context.Context
+	binding agentAPIBinding
+}
+
+func (p *chatProxy) autoDenyApproval(
+	translated any,
+	runID string,
+	target *proxyEventTarget,
+) any {
+	approval, ok := translated.(chatApprovalEvent)
+	if !ok {
+		return translated
+	}
+	if approval.RunID == "" {
+		approval.RunID = runID
+	}
+	if approval.CapabilityOff && target != nil && approval.RequestID != "" && approval.RunID != "" {
+		_ = p.respondHermesApproval(
+			target.ctx,
+			target.binding,
+			approval.RunID,
+			approval.RequestID,
+			approvalChoiceDeny,
+			approval.executionGeneration,
+		)
+	}
+	return approval
+}
+
+func (p *chatProxy) pipeHermesFrames(
+	w http.ResponseWriter,
+	body io.Reader,
+	targets ...*proxyEventTarget,
+) {
+	var target *proxyEventTarget
+	if len(targets) > 0 {
+		target = targets[0]
+	}
 	err := readHermesSSE(body, func(frame hermesSSEFrame) bool {
 		ev, ok := decodeSSEEvent(frame)
 		if !ok {
 			return true
 		}
 		if translated := p.translateEvent(ev); translated != nil {
+			translated = p.autoDenyApproval(translated, stringValue(ev, "run_id"), target)
 			writeChatSSE(w, frame.id, translated)
 		}
 		return true
@@ -289,10 +356,14 @@ func (p *chatProxy) pipeHermesFrames(w http.ResponseWriter, body io.Reader) {
 	}
 }
 
-func (p *chatProxy) streamHermesEvents(w http.ResponseWriter, body io.Reader) error {
+func (p *chatProxy) streamHermesEvents(
+	w http.ResponseWriter,
+	body io.Reader,
+	targets ...*proxyEventTarget,
+) error {
 	if !setSSEHeaders(w) {
 		return fmt.Errorf("streaming unsupported")
 	}
-	p.pipeHermesFrames(w, body)
+	p.pipeHermesFrames(w, body, targets...)
 	return nil
 }

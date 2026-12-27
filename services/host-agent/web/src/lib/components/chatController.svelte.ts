@@ -14,9 +14,17 @@ import {
 import type { ChatSession, chatStateResponse } from '$lib/clients/generated/types';
 import { storedBlockMap, type ChatBlock, type ProxyEvent } from './chatBlocks';
 import { handleChatEvent } from './chatProtocol';
-import { rememberSessionId, savedSessionId } from './chatStorage';
+import { answerApproval, stopRun } from './chatApprovalActions';
+import {
+	clearCurrentRun,
+	messageFor,
+	rememberCurrentRun,
+	restoreRun,
+	streamTurn,
+	type ChatRunHost
+} from './chatRunFlow';
+import { rememberRunId, rememberSessionId, savedSessionId } from './chatStorage';
 import type { ChatMessage } from '$lib/types';
-import { messageOf } from '$lib/utils/error';
 
 export interface ChatController {
 	readonly blocks: ChatBlock[];
@@ -24,6 +32,8 @@ export interface ChatController {
 	readonly sessions: ChatSession[];
 	readonly currentId: string;
 	readonly pending: boolean;
+	readonly waitingForApproval: boolean;
+	readonly answeringRequestId: string | null;
 	readonly error: string | null;
 	readonly streamText: string;
 	readonly toolCalls: ChatBlock[];
@@ -39,22 +49,9 @@ export interface ChatController {
 	removeSession(id: string): Promise<void>;
 	renameSession(id: string, title: string): Promise<void>;
 	send(text: string): Promise<void>;
-	stop(): void;
+	stop(): Promise<void>;
+	answerApproval(requestId: string, choice: string): Promise<void>;
 	dispose(): void;
-}
-
-function errorMessage(e: unknown): string {
-	return messageOf(
-		e,
-		'Something went wrong. Check that an AI provider is configured under Settings, then AI.'
-	);
-}
-
-async function errorFrom(res: Response): Promise<string> {
-	return res
-		.json()
-		.then((body: { error?: string }) => body.error || `Request failed: ${res.status}`)
-		.catch(() => `Request failed: ${res.status}`);
 }
 
 function newKey(): string {
@@ -64,7 +61,7 @@ function newKey(): string {
 	return `turn-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 }
 
-class ChatState implements ChatController {
+class ChatState implements ChatController, ChatRunHost {
 	private blocksState = $state<ChatBlock[]>([]);
 	private sessionsState = $state<ChatSession[]>([]);
 	private currentIdState = $state('');
@@ -73,6 +70,8 @@ class ChatState implements ChatController {
 	private copiedIndexState = $state(-1);
 	private stateValue = $state<chatStateResponse | null>(null);
 	private stateErrorValue = $state<string | null>(null);
+	private answeringRequestState = $state<string | null>(null);
+	private activeRunIdState = $state('');
 	private toolSeq = 0;
 	private blockSeq = 0;
 	private stateTimer: ReturnType<typeof setTimeout> | null = null;
@@ -82,6 +81,10 @@ class ChatState implements ChatController {
 	get blocks(): ChatBlock[] {
 		return this.blocksState;
 	}
+
+	setBlocks = (blocks: ChatBlock[]) => {
+		this.blocksState = blocks;
+	};
 
 	get messages(): ChatMessage[] {
 		return this.blocksState
@@ -103,6 +106,26 @@ class ChatState implements ChatController {
 	get pending(): boolean {
 		return this.pendingState;
 	}
+
+	setPending = (value: boolean) => {
+		this.pendingState = value;
+	};
+
+	get waitingForApproval(): boolean {
+		return this.blocksState.some(
+			(block) => block.type === 'approval' && !block.choice && !block.cancelled && !block.capabilityOff
+		);
+	}
+
+	get answeringRequestId(): string | null {
+		return this.answeringRequestState;
+	}
+
+	getAnswering = (): string | null => this.answeringRequestState;
+
+	setAnswering = (value: string | null) => {
+		this.answeringRequestState = value;
+	};
 
 	get error(): string | null {
 		return this.errorState;
@@ -135,6 +158,22 @@ class ChatState implements ChatController {
 		this.copiedIndexState = value;
 	}
 
+	setCopiedIndex = (value: number) => {
+		this.copiedIndexState = value;
+	};
+
+	getLiveRequest = (): AbortController | null => this.liveRequest;
+
+	setLiveRequest = (value: AbortController | null) => {
+		this.liveRequest = value;
+	};
+
+	getActiveRunId = (): string => this.activeRunIdState;
+
+	setActiveRunId = (value: string) => {
+		this.activeRunIdState = value;
+	};
+
 	async start() {
 		await this.refreshState();
 		if (!this.sessionsReady) await this.refreshSessions();
@@ -165,7 +204,7 @@ class ChatState implements ChatController {
 				await this.maybeRestoreSession();
 			} else this.sessionsReady = false;
 		} catch (e) {
-			this.stateErrorValue = errorMessage(e);
+			this.stateErrorValue = messageFor(e);
 			this.stateValue = { state: 'error', error: this.stateErrorValue };
 		}
 	}
@@ -187,10 +226,15 @@ class ChatState implements ChatController {
 	}
 
 	async switchSession(id: string) {
+		this.liveRequest?.abort();
+		this.liveRequest = null;
+		this.pendingState = false;
+		this.answeringRequestState = null;
 		this.currentIdState = id;
 		rememberSessionId(id);
 		this.copiedIndexState = -1;
 		this.errorState = null;
+		this.activeRunIdState = '';
 		this.blocksState = [];
 		if (!id) return;
 		try {
@@ -202,8 +246,9 @@ class ChatState implements ChatController {
 			this.blocksState = storedBlockMap(stored);
 		} catch (e) {
 			if (this.currentIdState !== id) return;
-			this.errorState = errorMessage(e);
+			this.errorState = messageFor(e);
 		}
+		await restoreRun(this, id);
 	}
 
 	newChat() {
@@ -214,7 +259,7 @@ class ChatState implements ChatController {
 		try {
 			await delChatSessionsId(id);
 		} catch (e) {
-			this.errorState = errorMessage(e);
+			this.errorState = messageFor(e);
 			return;
 		}
 		await this.refreshSessions();
@@ -228,7 +273,7 @@ class ChatState implements ChatController {
 				session.id === id ? res.session : session
 			);
 		} catch (e) {
-			this.errorState = errorMessage(e);
+			this.errorState = messageFor(e);
 		}
 	}
 
@@ -267,6 +312,7 @@ class ChatState implements ChatController {
 	adoptSession(id: string) {
 		this.currentIdState = id;
 		rememberSessionId(id);
+		if (this.activeRunIdState) rememberRunId(id, this.activeRunIdState);
 		if (!this.sessionsState.some((session) => session.id === id)) void this.refreshSessions();
 	}
 
@@ -274,9 +320,9 @@ class ChatState implements ChatController {
 		return this.blocksState;
 	}
 
-	setError(message: string) {
+	setError = (message: string | null) => {
 		this.errorState = message;
-	}
+	};
 
 	reloadCurrent() {
 		if (this.currentIdState) void this.switchSession(this.currentIdState);
@@ -288,57 +334,12 @@ class ChatState implements ChatController {
 	}
 
 	handleEvent(evt: ProxyEvent) {
+		if (evt.run_id) rememberCurrentRun(this, evt.run_id);
+		if (evt.type === 'approval_answered') this.answeringRequestState = null;
 		handleChatEvent(this, evt);
-	}
-
-	parseEvents(raw: string) {
-		for (const line of raw.split('\n')) {
-			if (!line.startsWith('data:')) continue;
-			try {
-				this.handleEvent(JSON.parse(line.slice(5).trim()));
-			} catch {
-				// Ignore malformed frames; the next frame still renders.
-			}
-		}
-	}
-
-	async readStream(res: Response) {
-		const reader = res.body!.getReader();
-		const decoder = new TextDecoder();
-		let buf = '';
-		let more = true;
-		while (more) {
-			const { done, value } = await reader.read();
-			more = !done;
-			if (done) continue;
-			buf += decoder.decode(value, { stream: true });
-			let sep = buf.indexOf('\n\n');
-			while (sep >= 0) {
-				this.parseEvents(buf.slice(0, sep));
-				buf = buf.slice(sep + 2);
-				sep = buf.indexOf('\n\n');
-			}
-		}
-	}
-
-	async streamTurn(request: (signal: AbortSignal) => Promise<Response>) {
-		this.errorState = null;
-		this.copiedIndexState = -1;
-		this.pendingState = true;
-		this.liveRequest = new AbortController();
-		try {
-			const res = await request(this.liveRequest.signal);
-			if (!res.ok || !res.body) {
-				this.errorState = await errorFrom(res);
-				return;
-			}
-			await this.readStream(res);
-		} catch (e) {
-			if (!this.liveRequest?.signal.aborted) this.errorState = errorMessage(e);
-		} finally {
-			this.finishStreaming();
-			this.pendingState = false;
-			this.liveRequest = null;
+		if (evt.type === 'done' || evt.type === 'error') {
+			clearCurrentRun(this);
+			this.answeringRequestState = null;
 		}
 	}
 
@@ -352,7 +353,7 @@ class ChatState implements ChatController {
 			text: prompt
 		});
 		const key = newKey();
-		await this.streamTurn((signal) =>
+		await streamTurn(this, (signal) =>
 			fetch('/api/chat/turns', {
 				method: 'POST',
 				headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key },
@@ -363,7 +364,11 @@ class ChatState implements ChatController {
 	}
 
 	stop() {
-		this.liveRequest?.abort();
+		return stopRun(this);
+	}
+
+	answerApproval(requestId: string, choice: string) {
+		return answerApproval(this, requestId, choice);
 	}
 }
 

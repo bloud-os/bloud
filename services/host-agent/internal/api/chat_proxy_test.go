@@ -74,7 +74,8 @@ func chatProxyFixture(t *testing.T, hermesURL string, inference bool) *chatModul
 	require.NoError(t, secrets.SetAppSecret("hermes", "apiKey", "secret-key"))
 	require.NoError(t, secrets.SetAppSecret("bloud-mcp", "httpToken", "bloud-token"))
 	require.NoError(t, secrets.SetAppSecret("immich-mcp", "httpToken", "immich-token"))
-	ai := endpoints.New(store.NewSettingsStore(db), store.NewExternalAppStore(db), secrets)
+	settingsStore := store.NewSettingsStore(db)
+	ai := endpoints.New(settingsStore, store.NewExternalAppStore(db), secrets)
 	if inference {
 		require.NoError(t, ai.Save(endpoints.Endpoint{ID: "ep", Name: "Test", BaseURL: "http://127.0.0.1:1/v1", Models: []string{"m"}}))
 		require.NoError(t, ai.SetSelection(endpoints.ContractInference, endpoints.Selection{EndpointID: "ep", Model: "m"}))
@@ -82,7 +83,8 @@ func chatProxyFixture(t *testing.T, hermesURL string, inference bool) *chatModul
 	apps := NewFakeAppStore()
 	apps.AddApp(&store.InstalledApp{CatalogID: "hermes", DisplayName: "Hermes", Status: store.AppStatusRunning})
 	cat := chatProxyCatalog()
-	mod := NewChatModule(ai, apps, cat, nil, secrets, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	mod := NewChatModule(ai, apps, cat, nil, secrets, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), settingsStore)
+	require.NoError(t, settingsStore.Set(store.SettingMCPWriteEnabled, "true"))
 	mod.SetProxyHosts(hostset.Static(hostset.New(hostset.PublicURL{Scheme: hostset.SchemeHTTP, Host: "localhost", Port: 8080}).WithServedPort(8080)))
 	// Redirect every host to the fake Hermes server so the resolved routed
 	// origin is still exercised without binding hermes.localhost:8080.

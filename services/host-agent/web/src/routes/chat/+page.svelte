@@ -175,6 +175,8 @@
 				oncopied={(index) => (chat.copiedIndex = index)}
 				serviceState={chat.state}
 				stateError={chat.stateError}
+				answeringRequestId={chat.answeringRequestId}
+				onanswer={(requestId, choice) => void chat.answerApproval(requestId, choice)}
 			/>
 
 			<div class="composer-area">
@@ -185,8 +187,9 @@
 				{#if chat.state?.state === 'ready'}
 					<ChatComposer
 						pending={chat.pending}
+						waitingApproval={chat.waitingForApproval}
 						onsend={(text) => void chat.send(text)}
-						onstop={() => chat.stop()}
+						onstop={() => void chat.stop()}
 					/>
 				{/if}
 

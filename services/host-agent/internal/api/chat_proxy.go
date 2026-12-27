@@ -32,6 +32,7 @@ type chatProxy struct {
 	activeRuns      map[string]*activeChatRun
 	idempotent      map[string]*activeChatRun
 	runTools        map[string]hermesToolIdentity
+	approvals       map[string]chatTranscriptBlock
 }
 
 type activeChatRun struct {
@@ -70,6 +71,7 @@ func (m *chatModule) proxy() *chatProxy {
 			activeRuns: map[string]*activeChatRun{},
 			idempotent: map[string]*activeChatRun{},
 			runTools:   map[string]hermesToolIdentity{},
+			approvals:  map[string]chatTranscriptBlock{},
 		}
 	})
 	return m.proxyState

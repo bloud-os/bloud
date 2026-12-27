@@ -4,6 +4,7 @@
 	// commentary or reasoning block, a tool card with its app identity, and an
 	// approval card when one is present.
 	import AppIcon from './AppIcon.svelte';
+	import ChatApprovalCard from './ChatApprovalCard.svelte';
 	import IconButton from './IconButton.svelte';
 	import type { ChatBlock } from './chatBlocks';
 	import { renderMarkdown } from '$lib/utils/markdown';
@@ -13,9 +14,18 @@
 		index: number;
 		copiedIndex: number;
 		oncopied: (index: number) => void;
+		answeringRequestId?: string | null;
+		onanswer?: (requestId: string, choice: string) => void;
 	}
 
-	let { block, index, copiedIndex, oncopied }: Props = $props();
+	let {
+		block,
+		index,
+		copiedIndex,
+		oncopied,
+		answeringRequestId = null,
+		onanswer
+	}: Props = $props();
 
 	async function copy() {
 		try {
@@ -113,29 +123,11 @@
 	</div>
 {:else if block.type === 'approval'}
 	<div class="message assistant">
-		<div class="approval-card">
-			<div class="approval-head">
-				{#if block.app === 'bloud' || block.app === 'bloud-mcp'}
-					<img class="bloud-icon" src="/favicon.svg" alt="" />
-					<span class="tool-owner">{block.display || 'Bloud'}</span>
-				{:else if block.app}
-					<AppIcon appName={block.app} displayName={block.display} size="sm" />
-					<span class="tool-owner">{block.display || block.app}</span>
-				{/if}
-				{#if block.tier}<span class="tier tier-{block.tier}">{tierLabel(block.tier)}</span>{/if}
-			</div>
-			{#if block.description}<p class="approval-text">{block.description}</p>{/if}
-			{#if block.effect}<p class="tool-effect">{block.effect}</p>{/if}
-			{#if block.command}<pre class="tool-command">{block.command}</pre>{/if}
-			{#if block.choices?.length}
-				<div class="approval-choices">
-					{#each block.choices.filter((choice) => choice !== 'always') as choice (choice)}
-						<span class="choice">{choice}</span>
-					{/each}
-				</div>
-			{/if}
-			{#if block.choice}<p class="approval-answer">{choiceLabel(block.choice)}</p>{/if}
-		</div>
+		<ChatApprovalCard
+			{block}
+			answering={answeringRequestId === block.requestId}
+			{onanswer}
+		/>
 	</div>
 {:else if block.type === 'approval_answered'}
 	<div class="message assistant">
