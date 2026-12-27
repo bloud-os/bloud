@@ -66,8 +66,9 @@ Not landed, and named so the next reader does not assume otherwise:
 - **`check:no-legacy-store`** is in, with an empty exception table: nothing in the
   tree imports `svelte/store`, and the check is what keeps it that way.
 - **`check:no-component-fetch` and `check:bundle-budget`.** The fetch check is
-  in, with one exception in `scripts/no-component-fetch.mjs`: the chat streaming
-  turn. The bundle budget is not landed.
+  in. It scans `*.svelte`, `*.svelte.ts`, and `lib/components/*.ts`, with two
+  declared streaming exceptions in `scripts/no-component-fetch.mjs`: the chat
+  turn request and the run event stream. The bundle budget is not landed.
 
 ## Goal
 
@@ -827,9 +828,11 @@ The repo keeps rules honest with data-driven checks that fail when an exemption
 guards nothing (`scripts/pinned-images.mjs`, `scripts/file-length.mjs`). The
 refactor needs the same treatment, or it quietly reverses itself.
 
-- **`check:no-component-fetch`**: no `fetch(` inside `*.svelte`, with an
-  `EXCEPTIONS` table carrying a reason per file, shrinking to empty as phases
-  land. Without it, phase 4 regrows the islands and the refactor is temporary.
+- **`check:no-component-fetch`**: no `fetch(` inside `*.svelte`, `*.svelte.ts`,
+  or `lib/components/*.ts`, with an `EXCEPTIONS` table carrying a reason per
+  file and two declared streaming exceptions. The table shrinks to empty as
+  phases land. Without it, phase 4 regrows the islands and the refactor is
+  temporary.
 - **`check:no-legacy-store`**: `from 'svelte/store'` may appear in
   `store/bindings.svelte.ts` and nowhere else. This is the check that keeps the
   runes binding from becoming an option.

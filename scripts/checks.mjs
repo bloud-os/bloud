@@ -214,9 +214,10 @@ const CHECKS = [
     run: () => ({ script: 'check:no-component-timers', args: [] }),
   },
   {
-    // Whole-tree on purpose, and cheap: it greps the .svelte set and validates
-    // its own exception table, which goes stale when a component is cleaned up
-    // rather than when a new one misbehaves.
+    // Whole-tree on purpose, and cheap: it greps the .svelte, .svelte.ts, and
+    // lib/components/*.ts sets and validates its own exception table (two
+    // declared streaming exceptions), which goes stale when a component is
+    // cleaned up rather than when a new one misbehaves.
     id: 'check:no-component-fetch',
     tiers: ['commit', 'push'],
     run: () => ({ script: 'check:no-component-fetch', args: [] }),

@@ -2,12 +2,11 @@
 /** Approval answers and stop requests that mutate the current chat run. */
 
 import {
-	attachRunStream,
-	clearCurrentRun,
-	messageFor,
-	responseError,
-	type ChatRunHost
-} from './chatRunFlow';
+	postChatRunsRun_idApproval,
+	postChatRunsRun_idStop
+} from '$lib/clients/generated/client';
+import type { chatApprovalAnswerResponse } from '$lib/clients/generated/types';
+import { attachRunStream, clearCurrentRun, messageFor, type ChatRunHost } from './chatRunFlow';
 import { savedRunId } from './chatStorage';
 
 function markPendingCancelled(host: ChatRunHost) {
@@ -28,13 +27,7 @@ export async function stopRun(host: ChatRunHost) {
 		return;
 	}
 	try {
-		const res = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}/stop`, {
-			method: 'POST'
-		});
-		if (!res.ok) {
-			host.setError(await responseError(res));
-			return;
-		}
+		await postChatRunsRun_idStop(runId);
 	} catch (e) {
 		host.setError(messageFor(e));
 		return;
@@ -48,28 +41,21 @@ export async function stopRun(host: ChatRunHost) {
 	host.finishStreaming();
 }
 
-type approvalAnswer = { body?: Record<string, unknown> | null; error?: string };
+type approvalAnswer = { body?: chatApprovalAnswerResponse; error?: string };
 
 async function postApproval(
 	runId: string,
 	requestId: string,
 	choice: string
 ): Promise<approvalAnswer> {
-	let res: Response;
 	try {
-		res = await fetch(`/api/chat/runs/${encodeURIComponent(runId)}/approval`, {
-			method: 'POST',
-			headers: { 'Content-Type': 'application/json' },
-			body: JSON.stringify({ request_id: requestId, choice })
+		const body = await postChatRunsRun_idApproval(runId, {
+			request_id: requestId,
+			choice
 		});
+		return { body };
 	} catch (e) {
 		return { error: messageFor(e) };
-	}
-	if (!res.ok) return { error: await responseError(res) };
-	try {
-		return { body: (await res.json()) as Record<string, unknown> };
-	} catch {
-		return { body: null };
 	}
 }
 
@@ -77,7 +63,7 @@ function applyApprovalAnswer(
 	host: ChatRunHost,
 	requestId: string,
 	choice: string,
-	body: Record<string, unknown> | null | undefined
+	body: chatApprovalAnswerResponse | undefined
 ) {
 	const appliedChoice = typeof body?.choice === 'string' ? body.choice : choice;
 	const target = host.blocks.find(

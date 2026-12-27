@@ -2,11 +2,21 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createChatController } from '../chatController.svelte';
 
-function jsonResponse(body: unknown): Response {
+function jsonResponse(body: unknown, status = 200): Response {
 	return new Response(JSON.stringify(body), {
-		status: 200,
+		status,
 		headers: { 'content-type': 'application/json' }
 	});
+}
+
+function memoryStorage() {
+	const data = new Map<string, string>();
+	return {
+		getItem: (key: string) => data.get(key) ?? null,
+		setItem: (key: string, value: string) => void data.set(key, value),
+		removeItem: (key: string) => void data.delete(key),
+		clear: () => data.clear()
+	};
 }
 
 function sseResponse(frames: string[]): Response {
@@ -79,6 +89,48 @@ describe('chatController reasoning reconciliation', () => {
 		const reasoning = chat.blocks.filter((block) => block.type === 'reasoning');
 		expect(reasoning).toHaveLength(1);
 		expect(reasoning[0].text).toBe(full);
+	});
+});
+
+describe('chatController run restore status', () => {
+	function restoreFetch(runResponse: () => Response) {
+		return vi.fn(async (url: string) => {
+			if (url === '/api/chat/state') return jsonResponse({ state: 'ready' });
+			if (url === '/api/chat/sessions') return jsonResponse([{ id: 's1', title: 'Mine' }]);
+			if (url === '/api/chat/sessions/s1') {
+				return jsonResponse({ session: { id: 's1' }, blocks: [] });
+			}
+			if (url === '/api/chat/runs/run-1') return runResponse();
+			throw new Error(`unexpected ${url}`);
+		});
+	}
+
+	async function startWithSavedRun(runResponse: () => Response) {
+		vi.stubGlobal('sessionStorage', memoryStorage());
+		sessionStorage.setItem('bloud.chat.current', 's1');
+		sessionStorage.setItem('bloud.chat.run.s1', 'run-1');
+		vi.stubGlobal('fetch', restoreFetch(runResponse));
+		const chat = createChatController();
+		await chat.start();
+		return chat;
+	}
+
+	it('clears a saved run the server reports missing', async () => {
+		const chat = await startWithSavedRun(() => jsonResponse({ error: 'run not found' }, 404));
+
+		expect(sessionStorage.getItem('bloud.chat.run.s1')).toBeNull();
+		expect(chat.pending).toBe(false);
+		expect(chat.error).toBeNull();
+		chat.dispose();
+	});
+
+	it('keeps a saved run when the status request fails for another reason', async () => {
+		const chat = await startWithSavedRun(() => jsonResponse({ error: 'run lookup failed' }, 500));
+
+		expect(sessionStorage.getItem('bloud.chat.run.s1')).toBe('run-1');
+		expect(chat.pending).toBe(false);
+		expect(chat.error).toBeNull();
+		chat.dispose();
 	});
 });
 

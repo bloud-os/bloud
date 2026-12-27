@@ -133,9 +133,11 @@ tiers:
       - id: no-component-timers
         cwd: .
         run: npm run check:no-component-timers
-      # A component that calls fetch directly bypasses the store and its error
-      # contract. The chat streaming turn is the one declared exception, and an
-      # entry that no longer matches a call fails the check.
+      # A component or component module that calls fetch directly bypasses the
+      # store and its error contract. The check scans `*.svelte`, `*.svelte.ts`,
+      # and `lib/components/*.ts`. It has two declared streaming exceptions: the
+      # chat turn request and the run event stream. An entry that matches no
+      # call fails the check.
       - id: no-component-fetch
         cwd: .
         run: npm run check:no-component-fetch
