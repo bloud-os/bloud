@@ -130,8 +130,11 @@ database, and never recreates a missing one. `ensureMountMarkers` creates the
 six folders of Immich's `StorageFolder` enum and their markers on every pass, so
 the check is self-healing after a data-dir wipe.
 
-Marker content is a create-only timestamp. `managedfile.Write` compares content
-and would report a change on every pass, so this one file is written directly.
+Marker content is the fixed non-empty value `bloud`. Immich accepts any
+non-empty marker, and a fixed value keeps the PreStart output deterministic so
+the golden snapshot does not change on every pass. `managedfile.Write` compares
+content and would report a change on every pass, so this one file is written
+directly.
 
 ## The bootstrap admin
 

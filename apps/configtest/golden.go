@@ -80,6 +80,11 @@ func AssertGolden(t *testing.T, tc Case) {
 		}
 	}
 
+	baseline, err := collectGoldenFiles(dir, bloud)
+	if err != nil {
+		t.Fatalf("%s: %v", tc.Node, err)
+	}
+
 	if _, err := cfg.PreStart(context.Background(), tc.State(dir, bloud)); err != nil {
 		t.Fatalf("%s: PreStart: %v", tc.Node, err)
 	}
@@ -88,6 +93,7 @@ func AssertGolden(t *testing.T, tc Case) {
 	if err != nil {
 		t.Fatalf("%s: %v", tc.Node, err)
 	}
+	actual = filterPreStartOutput(baseline, actual)
 
 	if updateRequested() {
 		if err := writeGoldenTree(tc.GoldenNode, actual); err != nil {
@@ -103,6 +109,20 @@ func AssertGolden(t *testing.T, tc Case) {
 	for _, msg := range compareGoldenTrees(tc.GoldenNode, want, actual) {
 		t.Error(msg)
 	}
+}
+
+// filterPreStartOutput drops files that carry the same bytes as the preseeded
+// baseline. Those files are fixture input the configurator only read, not
+// PreStart output, so they must not appear in the golden tree.
+func filterPreStartOutput(baseline, actual map[string][]byte) map[string][]byte {
+	out := make(map[string][]byte, len(actual))
+	for rel, raw := range actual {
+		if before, ok := baseline[rel]; ok && bytes.Equal(before, raw) {
+			continue
+		}
+		out[rel] = raw
+	}
+	return out
 }
 
 func collectGoldenFiles(dataDir, bloudDataDir string) (map[string][]byte, error) {
@@ -199,7 +219,7 @@ func compareGoldenTrees(root string, want, actual map[string][]byte) []string {
 		if !ok {
 			issues = append(issues, fmt.Sprintf(
 				"%s is written by PreStart but has no golden file; run\n"+
-					"\tgo test ./... -run TestConformanceGolden -update\n"+
+					"\tgo test . -run TestConformanceGolden -update\n"+
 					"and review the diff", goldenPath))
 			continue
 		}
@@ -208,7 +228,7 @@ func compareGoldenTrees(root string, want, actual map[string][]byte) []string {
 		}
 		issues = append(issues, fmt.Sprintf(
 			"%s differs from golden; run\n"+
-				"\tgo test ./... -run TestConformanceGolden -update\n"+
+				"\tgo test . -run TestConformanceGolden -update\n"+
 				"and review the diff:\n%s", goldenPath, unifiedGoldenDiff(goldenPath, expected, got)))
 	}
 	for rel := range want {
@@ -218,7 +238,7 @@ func compareGoldenTrees(root string, want, actual map[string][]byte) []string {
 		goldenPath := filepath.Join(root, filepath.FromSlash(rel))
 		issues = append(issues, fmt.Sprintf(
 			"golden file %s is no longer written by PreStart; run\n"+
-				"\tgo test ./... -run TestConformanceGolden -update\n"+
+				"\tgo test . -run TestConformanceGolden -update\n"+
 				"and review the diff", goldenPath))
 	}
 	return issues

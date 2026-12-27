@@ -3,11 +3,16 @@
 package apps
 
 import (
+	"flag"
 	"path/filepath"
 	"testing"
 
 	"github.com/bloud-os/bloud/apps/configtest"
 )
+
+func init() {
+	flag.Bool("update", false, "rewrite golden files from the current output")
+}
 
 // TestConformanceGolden pins every conformance node's PreStart output under
 // apps/<app>/testdata/golden/<node>/. Run with -update to regenerate the tree,

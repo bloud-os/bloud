@@ -66,7 +66,7 @@ written file. A binary file is stored verbatim; the diff message then says
 "binary files differ" instead of a text diff.
 
 **How they are regenerated.** A `-update` flag on the golden test, following the
-Go convention. `go test ./... -run TestConformanceGolden -update` rewrites the
+Go convention. From `apps/`, `go test . -run TestConformanceGolden -update` rewrites the
 golden tree from the current output, and the author reviews the diff before it
 lands. Without `-update`, a mismatch fails.
 
@@ -263,7 +263,7 @@ An example failure message, from the golden test:
 ```
 --- FAIL: TestConformanceGolden/apps-radarr
     golden.go:91: config/config.yaml differs from golden; run
-        go test ./... -run TestConformanceGolden -update
+        go test . -run TestConformanceGolden -update
         and review the diff:
     --- apps/radarr/testdata/golden/apps-radarr/config/config.yaml
     +++ (actual, normalized)

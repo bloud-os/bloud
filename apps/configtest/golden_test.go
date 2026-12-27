@@ -88,6 +88,29 @@ func TestCompareGoldenTreesRejectsEmbeddedTimestamp(t *testing.T) {
 	}
 }
 
+func TestFilterPreStartOutputDropsUnchangedPreseededFiles(t *testing.T) {
+	baseline := map[string][]byte{
+		"config/input.json": []byte("seeded\n"),
+		"config/merged.xml": []byte("seeded\n"),
+	}
+	actual := map[string][]byte{
+		"config/input.json":  []byte("seeded\n"),
+		"config/merged.xml":  []byte("rewritten\n"),
+		"config/created.env": []byte("new\n"),
+	}
+
+	got := filterPreStartOutput(baseline, actual)
+	if _, ok := got["config/input.json"]; ok {
+		t.Error("unchanged preseeded file must not appear in golden output")
+	}
+	if string(got["config/merged.xml"]) != "rewritten\n" {
+		t.Errorf("modified preseeded file = %q, want rewritten content", got["config/merged.xml"])
+	}
+	if string(got["config/created.env"]) != "new\n" {
+		t.Errorf("created file = %q, want new content", got["config/created.env"])
+	}
+}
+
 func TestWriteGoldenTreeRemovesStaleFiles(t *testing.T) {
 	root := filepath.Join(t.TempDir(), "golden", "apps-fixture")
 	if err := os.MkdirAll(root, 0o755); err != nil {
