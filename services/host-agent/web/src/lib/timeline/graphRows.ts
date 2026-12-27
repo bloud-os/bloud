@@ -36,6 +36,55 @@ export function nodeRow(
 	}));
 }
 
+const LABEL_STYLE =
+	'font-size: 10px; color: var(--color-text); background: var(--color-bg);' +
+	' padding: 2px 6px; border-radius: 3px;';
+
+const FAILED_LABEL_STYLE = ' color: var(--color-error); font-weight: 600;';
+
+/** A timestamp as the edge wording prints it: "2 days ago", empty when unusable. */
+function ageText(iso: string | undefined, now: number): string {
+	const at = Date.parse(iso ?? '');
+	if (Number.isNaN(at)) return '';
+	const seconds = Math.max(0, Math.floor((now - at) / 1000));
+	if (seconds < 60) return 'just now';
+	const minutes = Math.floor(seconds / 60);
+	if (minutes < 60) return `${minutes} minute${minutes === 1 ? '' : 's'} ago`;
+	const hours = Math.floor(minutes / 60);
+	if (hours < 24) return `${hours} hour${hours === 1 ? '' : 's'} ago`;
+	const days = Math.floor(hours / 24);
+	return `${days} day${days === 1 ? '' : 's'} ago`;
+}
+
+const STATE_WORDING: Record<
+	string,
+	(applied: string, verified: string, reason?: string) => string
+> = {
+	verified: (_a, verified) => (verified ? `verified ${verified}` : 'verified'),
+	unknown: (applied) => (applied ? `applied ${applied}, not verified` : 'not confirmed'),
+	stale: (applied) => (applied ? `change pending, applied ${applied}` : 'change pending'),
+	drifted: (_a, verified) =>
+		verified ? `does not match, verified ${verified}` : 'does not match',
+	failed: (_a, _v, reason) => (reason ? `failed: ${reason}` : 'failed')
+};
+
+/**
+ * The wording for one edge state, with its own timestamp.
+ *
+ * Empty when the state is unknown to this client, so an unlabeled edge draws no
+ * state and a newer backend state does not become a blank label.
+ */
+export function edgeStateText(
+	state: string | undefined,
+	appliedAt: string | undefined,
+	verifiedAt: string | undefined,
+	now: number,
+	reason?: string
+): string {
+	const wording = STATE_WORDING[state ?? ''];
+	return wording ? wording(ageText(appliedAt, now), ageText(verifiedAt, now), reason) : '';
+}
+
 /**
  * Every edge of the graph.
  *
@@ -43,14 +92,16 @@ export function nodeRow(
  * constant motion in the middle of a picture whose whole job is to be still
  * while the state readout beside it changes.
  */
-export function buildEdges(graph: DeveloperGraph): Edge[] {
+export function buildEdges(graph: DeveloperGraph, now = Date.now()): Edge[] {
 	return graph.edges.map((e, i) => {
 		const kind = edgeKind(e.label);
+		const labeled = showsLabel(kind);
+		const state = labeled ? edgeStateText(e.state, e.appliedAt, e.verifiedAt, now) : '';
 		return {
 			id: `e-${i}`,
 			source: e.source,
 			target: e.target,
-			label: showsLabel(kind) ? e.label : undefined,
+			label: labeled ? (state ? `${e.label} · ${state}` : e.label) : undefined,
 			// xyflow/svelte takes these as style strings, not objects: the renderer
 			// writes them straight into a `style` attribute.
 			style: `stroke: ${EDGE_STYLE.stroke}; stroke-width: ${EDGE_STYLE.width}px;`,
@@ -62,9 +113,7 @@ export function buildEdges(graph: DeveloperGraph): Edge[] {
 			// Both colors are tokens, because the canvas they sit on is a token. A literal
 			// canvas color is a label that turns white with black words the moment the
 			// page goes dark, which is what `route`, `agentApi`, and `native-oidc` did.
-			labelStyle:
-				'font-size: 10px; color: var(--color-text); background: var(--color-bg);' +
-				' padding: 2px 6px; border-radius: 3px;',
+			labelStyle: LABEL_STYLE + (e.state === 'failed' && state ? FAILED_LABEL_STYLE : ''),
 		};
 	});
 }
