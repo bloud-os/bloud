@@ -39,7 +39,7 @@ usage() {
 	printf '%s\n' 'carry a leading v. A pinned version is not a complete rollback after'
 	printf '%s\n' 'a newer host-agent migrates the database schema: restore the'
 	printf '%s\n' 'pre-upgrade archive, then start bloud-host-agent.service if it'
-	printf '%s\n' 'did not come back.'
+	printf '%s\n' 'did not come back. See docs/operations/backup-restore.md.'
 }
 
 # Parse the arguments. Every argument failure prints the usage and exits 1.

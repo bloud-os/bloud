@@ -130,7 +130,7 @@ archives.
 version, then restore the pre-upgrade archive from the backup directory. The
 default path is `/var/backups/bloud/bloud-<UTC timestamp>.tar.gz`, for example
 `/var/backups/bloud/bloud-20261006T230552Z.tar.gz`. Pass the exact archive path;
-`--dry-run` prints the archive and the paths it would replace:
+`--dry-run` prints the archive and the paths it would replace or add:
 
 ```bash
 sudo ./restore.sh /var/backups/bloud/bloud-20261006T230552Z.tar.gz --dry-run

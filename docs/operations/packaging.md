@@ -86,8 +86,9 @@ installer never falls back to the newest release.
 A pinned version is not a complete rollback after a newer host-agent migrates
 the database schema. The older host-agent exits on the newer schema, and
 systemd retries the service until the unit fails. After the pinned install,
-restore the pre-upgrade archive from the backup directory. Then clear the
-failed unit and start the service if the host-agent did not come back:
+run `restore.sh` from a repository checkout to restore the pre-upgrade archive
+from the backup directory. Then clear the failed unit and start the service if
+the host-agent did not come back:
 
 ```bash
 sudo ./restore.sh /var/backups/bloud/bloud-20261006T230552Z.tar.gz
