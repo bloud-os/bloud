@@ -153,8 +153,11 @@ type Orchestrator struct {
 	staleEdges    []StaleEdge
 	// configSuccess tracks the nodes that completed their config phases in the
 	// current pass, keyed by owner. Shared edge rows apply only after every
-	// configuration-bearing node of the owner succeeds.
-	configSuccess map[string]map[string]bool
+	// configuration-bearing node of the owner succeeds. configReadBacks holds
+	// the contracts those nodes read back in the same pass, keyed by owner and
+	// stamped onto the rows only with that apply.
+	configSuccess   map[string]map[string]bool
+	configReadBacks map[string]map[string]bool
 	// ai is the endpoint pool and the capability selections that point at it. It
 	// reads the two stores above and the secrets manager, so it is built here
 	// rather than passed in: there is exactly one correct wiring and a second
@@ -452,6 +455,7 @@ func (o *Orchestrator) Reconcile(ctx context.Context) error {
 	if o.revisions != nil {
 		o.revisionsMu.Lock()
 		o.configSuccess = make(map[string]map[string]bool)
+		o.configReadBacks = make(map[string]map[string]bool)
 		o.revisionsMu.Unlock()
 	}
 	if o.revisions != nil && o.appStore != nil {

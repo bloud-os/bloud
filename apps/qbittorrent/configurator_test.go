@@ -424,5 +424,5 @@ func TestPostStartReportsFailedApply(t *testing.T) {
 
 func TestReadBacksNamesProxyContract(t *testing.T) {
 	c := NewConfigurator(0, configurator.Deps{Logger: quietLogger()})
-	assert.Equal(t, []string{"proxy"}, c.ReadBacks())
+	assert.Equal(t, []string{"proxy"}, c.ReadBacks(testState(t)))
 }

@@ -223,7 +223,7 @@ func hostWritable(path string) bool {
 // reconciliation, so it converges rather than acting once.
 // ReadBacks names the contract PostStart confirms by a live read: the WebUI
 // accepts unauthenticated requests from the proxy.
-func (c *Configurator) ReadBacks() []string {
+func (c *Configurator) ReadBacks(_ *configurator.AppState) []string {
 	return []string{"proxy"}
 }
 

@@ -163,15 +163,19 @@ func (c *Configurator) PreStart(_ context.Context, state *configurator.AppState)
 	return configurator.RestartIf(changed, "Paperless-ngx config rewritten"), nil
 }
 
-// PostStart verifies against the running app that the configuration took
-// effect and that the instance has its internal admin account. Called on every
-// reconciliation, so every check is a read or an idempotent probe.
 // ReadBacks names the contract PostStart confirms by a live read: the sign-in
 // page advertises the OIDC provider and its authorization redirect resolves.
-func (c *Configurator) ReadBacks() []string {
+// Without an OIDC output PostStart skips both probes, so nothing is reported.
+func (c *Configurator) ReadBacks(state *configurator.AppState) []string {
+	if state == nil || state.OIDC == nil {
+		return nil
+	}
 	return []string{"sso"}
 }
 
+// PostStart verifies against the running app that the configuration took
+// effect and that the instance has its internal admin account. Called on every
+// reconciliation, so every check is a read or an idempotent probe.
 func (c *Configurator) PostStart(ctx context.Context, state *configurator.AppState) error {
 	if err := c.api.waitServer(ctx); err != nil {
 		return fmt.Errorf("waiting for paperless webserver: %w", err)

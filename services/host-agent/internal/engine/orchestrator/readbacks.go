@@ -6,49 +6,19 @@ import "github.com/bloud-os/bloud/pkg/configurator"
 
 // readBackContracts calls the optional ReadBacks declaration under the app-call
 // guard. It runs no lifecycle phase and adds no live read of its own.
-func (o *Orchestrator) readBackContracts(nodeID string, cfg configurator.NodeLifecycle) []string {
+func (o *Orchestrator) readBackContracts(nodeID string, cfg configurator.NodeLifecycle, state *configurator.AppState) []string {
 	rb, ok := cfg.(configurator.ReadBacks)
 	if !ok {
 		return nil
 	}
 	var contracts []string
 	if err := o.guardAppCall(nodeID, "ReadBacks", func() error {
-		contracts = rb.ReadBacks()
+		contracts = rb.ReadBacks(state)
 		return nil
 	}); err != nil {
 		return nil
 	}
 	return contracts
-}
-
-// stampReadBacksLocked records a successful read-back on the matching contract
-// rows for one consumer. verified_at is written only here, after a PostStart
-// that returned nil and a configurator that declared the contract.
-func (o *Orchestrator) stampReadBacksLocked(consumer string, contracts []string, now string) {
-	if len(contracts) == 0 {
-		return
-	}
-	wanted := make(map[string]bool, len(contracts))
-	for _, contract := range contracts {
-		wanted[contract] = true
-	}
-	rows, err := o.revisions.GetByConsumer(consumer)
-	if err != nil {
-		o.logger.Warn("failed to read integration revisions for verification", "consumer", consumer, "error", err)
-		return
-	}
-	for _, row := range rows {
-		if !wanted[row.Contract] {
-			continue
-		}
-		row.VerifiedAt = now
-		row.VerifyMismatch = false
-		row.LastError = ""
-		if err := o.revisions.Upsert(row); err != nil {
-			o.logger.Warn("failed to record integration revision verification",
-				"consumer", row.Consumer, "contract", row.Contract, "error", err)
-		}
-	}
 }
 
 // recordPostStartFailure stores the error on the consumer's revision rows

@@ -144,16 +144,24 @@ type SessionRevoker interface {
 }
 
 // ReadBacks is implemented by configurators that prove one or more contracts
-// by reading the live app back in PostStart. It is a declaration, not a phase:
-// it runs no code and adds no app call. The orchestrator reads it after a
-// successful PostStart and stamps verified_at on the matching revision rows.
+// they consume by reading the live app back in PostStart. It is a declaration,
+// not a phase: it runs no code and adds no app call. The orchestrator reads it
+// after a successful PostStart and stamps verified_at on the matching revision
+// rows where the declaring app is the consumer.
 //
-// Each entry is a contract name from the app's catalog metadata, such as
-// "sso" or "proxy". A configurator that does not implement this interface sets
+// The state is the one PostStart received in the same pass. A contract whose
+// live read did not run in that pass (for example because the app has no
+// configuration for it to probe) must not be reported, because it did not
+// verify anything. A configurator that does not implement this interface sets
 // no verified_at, so its edges read unknown in the developer graph.
+//
+// Provider-side verification is outside this interface: a read-back of a
+// contract the app provides does not belong to a consumer row, so it is not
+// reported here.
 type ReadBacks interface {
-	// ReadBacks returns the contract names PostStart confirms by a live read.
-	ReadBacks() []string
+	// ReadBacks returns the contract names PostStart confirmed by a live read
+	// for this pass's state.
+	ReadBacks(state *AppState) []string
 }
 
 // NodeLifecycle handles the lifecycle of a single app node.

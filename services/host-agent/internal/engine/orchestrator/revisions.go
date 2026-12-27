@@ -427,7 +427,7 @@ func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool, state
 	if o.revisions == nil {
 		return
 	}
-	contracts := o.readBackContracts(nodeID, cfg)
+	contracts := o.readBackContracts(nodeID, cfg, state)
 	o.revisionsMu.Lock()
 	defer o.revisionsMu.Unlock()
 	owner := o.ownerApp(nodeID)
@@ -441,8 +441,16 @@ func (o *Orchestrator) recordConfigApplied(nodeID string, applyEdges bool, state
 			o.configSuccess[owner] = make(map[string]bool)
 		}
 		o.configSuccess[owner][nodeID] = true
+		if o.configReadBacks == nil {
+			o.configReadBacks = make(map[string]map[string]bool)
+		}
+		if o.configReadBacks[owner] == nil {
+			o.configReadBacks[owner] = make(map[string]bool)
+		}
+		for _, contract := range contracts {
+			o.configReadBacks[owner][contract] = true
+		}
 	}
-	o.stampReadBacksLocked(owner, contracts, now)
 	rev, err := o.revisions.GetNode(nodeID)
 	if err != nil || rev == nil || rev.Desired == "" || revisionAppliedNode(rev) {
 		return

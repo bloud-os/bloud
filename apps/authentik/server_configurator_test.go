@@ -168,8 +168,3 @@ func TestServerConfigurator_RunDjangoShell_FailsWithoutOK(t *testing.T) {
 	c := NewServerConfigurator(deps, Params{})
 	require.Error(t, c.runDjangoShell(context.Background(), nil, "script"))
 }
-
-func TestReadBacksNamesSSOContract(t *testing.T) {
-	c := NewServerConfigurator(configurator.Deps{}, Params{})
-	assert.Equal(t, []string{"sso"}, c.ReadBacks())
-}

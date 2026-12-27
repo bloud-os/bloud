@@ -235,8 +235,13 @@ func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppStat
 // retry loops survive the pass because the pass ctx is process-scoped (only
 // Stop cancels it), not because the app detached.
 // ReadBacks names the contract PostStart confirms by a live read: the running
-// process honors the forwarded headers Traefik sends.
-func (c *Configurator) ReadBacks() []string {
+// process honors the forwarded headers Traefik sends. PostStart runs that probe
+// only when the stored http entry carries trust, so without trust there is
+// nothing to report.
+func (c *Configurator) ReadBacks(state *configurator.AppState) []string {
+	if state == nil || !storedProxyTrusted(filepath.Join(state.DataPath, "config")) {
+		return nil
+	}
 	return []string{"proxy"}
 }
 
