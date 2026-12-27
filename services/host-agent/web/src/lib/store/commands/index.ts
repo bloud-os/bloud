@@ -11,7 +11,7 @@
  * mutating client call outside `store/commands/` fails the fast tier.
  */
 
-import { bootstrapSession, signOut, startDashboard } from './session';
+import { bootstrapSession, startDashboard } from './session';
 import { installApp, renameApp, uninstallApp } from './apps';
 import { removeWidget, saveLayout, toggleWidget } from './layout';
 import {
@@ -47,7 +47,6 @@ import {
 export const commands = {
 	// Session
 	bootstrapSession,
-	signOut,
 	startDashboard,
 
 	// Catalog

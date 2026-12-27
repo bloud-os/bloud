@@ -146,7 +146,6 @@
   "services/host-agent/web/src/lib/store/commands/settings.ts": 23,
   "services/host-agent/web/src/lib/store/commands/users.ts": 13,
   "services/host-agent/web/src/lib/store/draft.svelte.ts": 34,
-  "services/host-agent/web/src/lib/store/effects/convergence.ts": 16,
   "services/host-agent/web/src/lib/store/effects/graphPoll.ts": 21,
   "services/host-agent/web/src/lib/store/effects/poller.ts": 13,
   "services/host-agent/web/src/lib/store/effects/sse.ts": 13,
