@@ -22,7 +22,6 @@ import { AppStatus, type App, type CatalogAppWithRelations } from '$lib/types';
 import type { AISettings } from '$lib/clients/settingsClient';
 import type { ManagedUserInfo as ManagedUser } from '$lib/clients/generated/types';
 import type { ExternalApp } from '$lib/clients/settingsClient';
-import type { SetupStatusResponse as SetupStatus } from '$lib/clients/generated/types';
 import type {
 	appLogLine,
 	HealthResponse,
@@ -91,11 +90,6 @@ export const allApps = memo<App[], RootState>(
 		return apps.order.map((id) => apps.byId[id]).filter((app): app is App => !!app);
 	}
 );
-
-/** One installed app, with the pending overlays applied. */
-export function installedApp(state: RootState, catalogId: string): App | undefined {
-	return resolvedApps(state).byId[catalogId];
-}
 
 /**
  * One app plus its live progress: the join the home page and the install modal
@@ -375,8 +369,4 @@ export function storageView(state: RootState): ReadState<StorageStats> {
 
 export function healthView(state: RootState): ReadState<HealthResponse> {
 	return state.system.health;
-}
-
-export function setupStatusView(state: RootState): ReadState<SetupStatus> {
-	return state.setup;
 }

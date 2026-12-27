@@ -15,9 +15,9 @@ import { setupLoaded, setupReadFailed, setupReadStarted } from '../actions';
 import { messageOf } from '$lib/utils/error';
 import { runCommand } from '../runner';
 import { commandKey } from '../reducers/commands';
-import { bootstrapLoaded, bootstrapStarted, connectionEvent, signedOut } from '../actions';
+import { bootstrapLoaded, bootstrapStarted, connectionEvent } from '../actions';
 import { dispatch } from '../kernel';
-import { startTransport, stopTransport } from '../effects/connection';
+import { startTransport } from '../effects/connection';
 
 const BOOTSTRAP_KEY = commandKey('bootstrap', 'session');
 
@@ -75,12 +75,6 @@ async function readIdentity() {
 		if (isHttpError(err)) return null;
 		throw err;
 	}
-}
-
-/** Tear the transport down before handing the browser to the logout route. */
-export function signOut(): void {
-	dispatch(signedOut());
-	stopTransport();
 }
 
 /** Boot the dashboard: watch the phase, then read the session. */

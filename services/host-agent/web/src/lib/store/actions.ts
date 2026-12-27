@@ -233,8 +233,6 @@ export const bootstrapLoaded = (payload: BootstrapLoadedPayload) =>
 export const bootstrapFailed = (payload: BootstrapFailedPayload) =>
 	action(actionTypes.SESSION_BOOTSTRAP_FAILED, payload);
 
-export const signedOut = () => action(actionTypes.SESSION_SIGNED_OUT, null);
-
 export const connectionEvent = (payload: ConnectionEvent) => action(actionTypes.CONNECTION_EVENT, payload);
 export const connectionReset = () => action(actionTypes.CONNECTION_RESET, null);
 

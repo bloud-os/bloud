@@ -7,8 +7,8 @@ import { join } from 'node:path';
  * Source contracts for the next-look primitives.
  *
  * The web unit suite runs without a DOM, so these assert the behavior written
- * into each component: the sheet's dialog semantics and focus lifecycle, the
- * segmented control's selection, and that every primitive draws from tokens.
+ * into each component: the sheet's dialog semantics and focus lifecycle, and
+ * that every primitive draws from tokens.
  */
 
 const SRC = new URL('../../..', import.meta.url).pathname;
@@ -16,11 +16,9 @@ const NEXT = join(SRC, 'lib/next');
 const read = (name: string) => readFileSync(join(NEXT, name), 'utf8');
 
 const PRIMITIVES = [
-	'Panel.svelte',
 	'Chip.svelte',
 	'StatusDot.svelte',
 	'Sheet.svelte',
-	'Segmented.svelte',
 	'EmptyState.svelte',
 	'NextAppSheet.svelte',
 	'NextSearch.svelte'
@@ -96,29 +94,6 @@ describe('Sheet', () => {
 	});
 });
 
-describe('Segmented', () => {
-	const source = read('Segmented.svelte');
-
-	it('marks the selected option and exposes the group label', () => {
-		expect(source).toMatch(/role="group"/);
-		expect(source).toMatch(/aria-label=\{label\}/);
-		expect(source).toMatch(/aria-pressed=\{option\.value === value\}/);
-	});
-
-	it('selects an option and reports the change', () => {
-		expect(source).toMatch(/value = \$bindable/);
-		expect(source).toMatch(/function select/);
-		expect(source).toMatch(/onchange\?\.\(next\)/);
-		expect(source).toMatch(/onclick=\{\(\) => select\(option\.value\)\}/);
-	});
-
-	it('keeps a 44px tap target on phone widths', () => {
-		expect(source).toMatch(/min-height: 38px/);
-		expect(source).toMatch(/@media \(max-width: 900px\)/);
-		expect(source).toMatch(/min-height: 44px/);
-	});
-});
-
 describe('Chip, StatusDot, and EmptyState', () => {
 	it('Chip renders a button that states its pressed state and has a phone tap target', () => {
 		const source = read('Chip.svelte');
@@ -144,7 +119,7 @@ describe('Chip, StatusDot, and EmptyState', () => {
 });
 
 describe('interactive primitives', () => {
-	it.each(['Chip.svelte', 'Segmented.svelte', 'Panel.svelte', 'EmptyState.svelte'])(
+	it.each(['Chip.svelte', 'EmptyState.svelte'])(
 		'%s stays inside a narrow viewport',
 		(file) => {
 			expect(read(file)).toMatch(/max-width|width: 100%|calc\(100vw/);

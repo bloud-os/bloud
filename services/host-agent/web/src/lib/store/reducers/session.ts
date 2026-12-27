@@ -12,8 +12,7 @@
 import {
 	SESSION_BOOTSTRAP_FAILED,
 	SESSION_BOOTSTRAP_LOADED,
-	SESSION_BOOTSTRAP_STARTED,
-	SESSION_SIGNED_OUT
+	SESSION_BOOTSTRAP_STARTED
 } from '../actions';
 import type {
 	Action,
@@ -56,8 +55,6 @@ export function session(state = initialSession, action: Action): SessionState {
 			const payload = readPayload<BootstrapFailedPayload>(action);
 			return { ...state, status: 'unreachable', error: payload.message };
 		}
-		case SESSION_SIGNED_OUT:
-			return { ...initialSession, status: 'anonymous' };
 		default:
 			return state;
 	}
