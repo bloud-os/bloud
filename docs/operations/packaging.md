@@ -67,7 +67,13 @@ the asset upload that followed was the call that started failing.
 curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh
 ```
 
-To install one published version, for a rollback, pin the version:
+`install.sh` does not take a backup. To upgrade an existing instance, run
+[`sudo ./update.sh`](../../update.sh) from a repository checkout. `update.sh`
+runs [`backup.sh`](../../backup.sh) first, then `install.sh`. If you use
+`install.sh` directly, run `sudo ./backup.sh` first. See
+[backup-restore.md](backup-restore.md).
+
+To install one published version, pin the version:
 
 ```bash
 curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh -s -- --version v0.6.0
@@ -76,6 +82,23 @@ curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh
 The installer accepts `vMAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH`. A version
 the releases API does not publish is an error before the download, and the
 installer never falls back to the newest release.
+
+A pinned version is not a complete rollback after a newer host-agent migrates
+the database schema. The older host-agent exits on the newer schema, and
+systemd retries the service until the unit fails. After the pinned install,
+run `restore.sh` from a repository checkout to restore the pre-upgrade archive
+from the backup directory. Then clear the failed unit and start the service if
+the host-agent did not come back:
+
+```bash
+sudo ./restore.sh /var/backups/bloud/bloud-20261006T230552Z.tar.gz
+sudo runuser -u bloud -- env XDG_RUNTIME_DIR=/run/user/$(id -u bloud) systemctl --user reset-failed bloud-host-agent.service
+sudo runuser -u bloud -- env XDG_RUNTIME_DIR=/run/user/$(id -u bloud) systemctl --user start bloud-host-agent.service
+```
+
+`--latest` selects the newest `bloud-*.tar.gz` in the backup directory, not
+necessarily the pre-upgrade archive; pass the pre-upgrade path instead. See
+[backup-restore.md](backup-restore.md) for `--dry-run` and the archive options.
 
 The installer selects the `.deb` that matches the host Debian architecture
 (`dpkg --print-architecture`, or the `uname -m` mapping when `dpkg` is not

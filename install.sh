@@ -13,9 +13,19 @@
 #
 #   curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh
 #
-# To install one published version, for a rollback, pin the version:
+# To install one published version, pin the version:
 #
 #   curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh -s -- --version v0.6.0
+#
+# This script does not take a backup. For a pinned install on an existing
+# instance, run backup.sh first. To install the newest release on an existing
+# instance, run update.sh from a repository checkout; it runs backup.sh and
+# then this script.
+#
+# A pinned version is not a complete rollback after a newer host-agent migrates
+# the database schema. Restore the pre-upgrade archive after the pinned
+# install, then start the service if the host-agent did not come back. See
+# docs/operations/backup-restore.md.
 
 set -eu
 
@@ -26,7 +36,10 @@ usage() {
 	printf '\n'
 	printf '%s\n' 'With no option, the installer resolves the newest published release.'
 	printf '%s\n' '--version <tag>  install that published release instead. The tag may'
-	printf '%s\n' 'carry a leading v. Use it to roll back to an older version.'
+	printf '%s\n' 'carry a leading v. A pinned version is not a complete rollback after'
+	printf '%s\n' 'a newer host-agent migrates the database schema: restore the'
+	printf '%s\n' 'pre-upgrade archive, then start bloud-host-agent.service if it'
+	printf '%s\n' 'did not come back. See docs/operations/backup-restore.md.'
 }
 
 # Parse the arguments. Every argument failure prints the usage and exits 1.
