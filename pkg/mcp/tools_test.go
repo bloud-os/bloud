@@ -42,6 +42,64 @@ func checkToolPlaceholders(t *testing.T, name, field, text string) {
 	}
 }
 
+// checkToolTierAndApproval refuses an unknown tier and keeps the approval
+// title rule: every change and destructive tool has one, a read tool has none.
+func checkToolTierAndApproval(t *testing.T, spec ToolSpec) {
+	t.Helper()
+	switch spec.Tier {
+	case TierRead, TierChange, TierDestructive:
+	default:
+		t.Fatalf("%s has unknown tier %q", spec.Name, spec.Tier)
+	}
+	if spec.Tier == TierChange || spec.Tier == TierDestructive {
+		if spec.ApprovalTitle == "" {
+			t.Fatalf("%s has no approval title", spec.Name)
+		}
+		return
+	}
+	if spec.ApprovalTitle != "" {
+		t.Fatalf("%s read tool has an unexpected approval title %q", spec.Name, spec.ApprovalTitle)
+	}
+}
+
+// checkUninstallClearDataPhrases pins the clear-data phrases on the uninstall
+// entry, and refuses them on every other entry.
+func checkUninstallClearDataPhrases(t *testing.T, spec ToolSpec) {
+	t.Helper()
+	if spec.Name != "bloud_uninstall_app" {
+		if spec.EffectClearData != "" || spec.ApprovalTitleClearData != "" {
+			t.Fatalf("%s has an unexpected clearData phrase", spec.Name)
+		}
+		return
+	}
+	if !strings.Contains(spec.Effect, "{{app}}") {
+		t.Fatalf("uninstall effect has no app placeholder: %q", spec.Effect)
+	}
+	if !strings.Contains(spec.EffectClearData, "{{app}}") {
+		t.Fatalf("uninstall clearData effect has no app placeholder: %q", spec.EffectClearData)
+	}
+	if !strings.Contains(spec.ApprovalTitle, "{{app}}") {
+		t.Fatalf("uninstall approval title has no app placeholder: %q", spec.ApprovalTitle)
+	}
+	if !strings.Contains(spec.ApprovalTitleClearData, "{{app}}") {
+		t.Fatalf("uninstall clearData approval title has no app placeholder: %q", spec.ApprovalTitleClearData)
+	}
+}
+
+// checkToolEntry runs every per-entry rule for one table entry.
+func checkToolEntry(t *testing.T, spec ToolSpec) {
+	t.Helper()
+	checkToolTierAndApproval(t, spec)
+	if !strings.Contains(spec.Effect, "{{") {
+		t.Fatalf("%s effect has no placeholder: %q", spec.Name, spec.Effect)
+	}
+	checkToolPlaceholders(t, spec.Name, "effect", spec.Effect)
+	checkToolPlaceholders(t, spec.Name, "approval title", spec.ApprovalTitle)
+	checkToolPlaceholders(t, spec.Name, "effect clearData", spec.EffectClearData)
+	checkToolPlaceholders(t, spec.Name, "approval title clearData", spec.ApprovalTitleClearData)
+	checkUninstallClearDataPhrases(t, spec)
+}
+
 // TestToolTableIsCompleteAndValid pins the table shape: unique names, a known
 // tier, an effect phrase with a target placeholder, an approval title on every
 // change and destructive tool, and the separate clear-data phrases on the
@@ -56,42 +114,7 @@ func TestToolTableIsCompleteAndValid(t *testing.T) {
 			t.Fatalf("duplicate table entry for %s", spec.Name)
 		}
 		seen[spec.Name] = true
-
-		switch spec.Tier {
-		case TierRead, TierChange, TierDestructive:
-		default:
-			t.Fatalf("%s has unknown tier %q", spec.Name, spec.Tier)
-		}
-		if !strings.Contains(spec.Effect, "{{") {
-			t.Fatalf("%s effect has no placeholder: %q", spec.Name, spec.Effect)
-		}
-		if spec.Tier == TierChange || spec.Tier == TierDestructive {
-			if spec.ApprovalTitle == "" {
-				t.Fatalf("%s has no approval title", spec.Name)
-			}
-		} else if spec.ApprovalTitle != "" {
-			t.Fatalf("%s read tool has an unexpected approval title %q", spec.Name, spec.ApprovalTitle)
-		}
-		checkToolPlaceholders(t, spec.Name, "effect", spec.Effect)
-		checkToolPlaceholders(t, spec.Name, "approval title", spec.ApprovalTitle)
-		if spec.Name == "bloud_uninstall_app" {
-			if !strings.Contains(spec.Effect, "{{app}}") {
-				t.Fatalf("uninstall effect has no app placeholder: %q", spec.Effect)
-			}
-			if !strings.Contains(spec.EffectClearData, "{{app}}") {
-				t.Fatalf("uninstall clearData effect has no app placeholder: %q", spec.EffectClearData)
-			}
-			if !strings.Contains(spec.ApprovalTitle, "{{app}}") {
-				t.Fatalf("uninstall approval title has no app placeholder: %q", spec.ApprovalTitle)
-			}
-			if !strings.Contains(spec.ApprovalTitleClearData, "{{app}}") {
-				t.Fatalf("uninstall clearData approval title has no app placeholder: %q", spec.ApprovalTitleClearData)
-			}
-		} else if spec.EffectClearData != "" || spec.ApprovalTitleClearData != "" {
-			t.Fatalf("%s has an unexpected clearData phrase", spec.Name)
-		}
-		checkToolPlaceholders(t, spec.Name, "effect clearData", spec.EffectClearData)
-		checkToolPlaceholders(t, spec.Name, "approval title clearData", spec.ApprovalTitleClearData)
+		checkToolEntry(t, spec)
 	}
 }
 
