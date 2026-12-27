@@ -10,7 +10,6 @@ type EdgeState string
 
 const (
 	EdgeStateFailed   EdgeState = "failed"
-	EdgeStateDrifted  EdgeState = "drifted"
 	EdgeStateStale    EdgeState = "stale"
 	EdgeStateUnknown  EdgeState = "unknown"
 	EdgeStateVerified EdgeState = "verified"
@@ -25,16 +24,12 @@ const DefaultVerificationCutoff = 5 * DefaultSelfHealInterval
 func computeEdgeState(
 	desired, applied string,
 	appliedAt, verifiedAt time.Time,
-	verifyMismatch bool,
 	lastErr string,
 	now time.Time,
 	cutoff time.Duration,
 ) EdgeState {
 	if lastErr != "" {
 		return EdgeStateFailed
-	}
-	if verifyMismatch {
-		return EdgeStateDrifted
 	}
 	if desired != applied {
 		return EdgeStateStale
@@ -53,10 +48,9 @@ func computeEdgeState(
 func ComputeEdgeState(
 	desired, applied string,
 	appliedAt, verifiedAt time.Time,
-	verifyMismatch bool,
 	lastErr string,
 	now time.Time,
 	cutoff time.Duration,
 ) EdgeState {
-	return computeEdgeState(desired, applied, appliedAt, verifiedAt, verifyMismatch, lastErr, now, cutoff)
+	return computeEdgeState(desired, applied, appliedAt, verifiedAt, lastErr, now, cutoff)
 }

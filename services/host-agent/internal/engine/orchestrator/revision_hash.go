@@ -57,12 +57,6 @@ func desiredEdgeHash(args ...any) string {
 	return canonicalHash(args...)
 }
 
-// nodeConfigHash returns the canonical SHA-256 commitment for one node's
-// bootstrap inputs and its edge hashes.
-func nodeConfigHash(args ...any) string {
-	return canonicalHash(args...)
-}
-
 func canonicalHash(args ...any) string {
 	data, err := json.Marshal(canonicalValue(reflect.ValueOf(args)))
 	if err != nil {
@@ -304,17 +298,19 @@ func (o *Orchestrator) applyOwnerEdgesLocked(owner, now string, contracts []stri
 		if !needsApply && !readBack {
 			continue
 		}
+		before := *row
 		if readBack {
 			row.VerifiedAt = now
-			row.VerifyMismatch = false
 			row.LastError = ""
 		}
 		if needsApply {
 			row.Applied = row.Desired
 			row.AppliedAt = now
 			row.Reason = ""
-			row.VerifyMismatch = false
 			row.LastError = ""
+		}
+		if before == *row {
+			continue
 		}
 		if err := o.revisions.Upsert(row); err != nil {
 			o.logger.Warn("failed to record applied integration revision", "consumer", row.Consumer, "error", err)

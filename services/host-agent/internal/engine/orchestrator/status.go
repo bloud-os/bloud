@@ -260,7 +260,6 @@ func (o *Orchestrator) Status() OrchestratorStatus {
 		LastConverged:        o.LastConverged(),
 		ResyncRestartSignals: o.ResyncRestartSignals(),
 		ResyncCostSignals:    o.ResyncCostSignals(),
-		StaleIntegrations:    o.staleIntegrations(),
 	}
 }
 

@@ -44,23 +44,11 @@ func TestReadBacksStampVerifiedAtOnSuccess(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	assert.NotEmpty(t, rows[0].VerifiedAt, "a successful read-back stamps verified_at on the matching row")
-	assert.False(t, rows[0].VerifyMismatch)
 	assert.Empty(t, rows[0].LastError)
 
 	prestarts, poststarts := cfg.counts()
 	assert.Equal(t, 1, prestarts, "PreStart runs once in the pass")
 	assert.Equal(t, 1, poststarts, "PostStart runs once in the pass")
-
-	row := *rows[0]
-	row.VerifyMismatch = true
-	require.NoError(t, h.revs.Upsert(&row))
-
-	h.pass(t)
-	rows, err = h.revs.GetByConsumer("sonarr")
-	require.NoError(t, err)
-	require.Len(t, rows, 1)
-	assert.NotEmpty(t, rows[0].VerifiedAt)
-	assert.False(t, rows[0].VerifyMismatch, "a successful read-back clears verify_mismatch")
 }
 
 func TestFailedPostStartLeavesVerifiedAtAlone(t *testing.T) {

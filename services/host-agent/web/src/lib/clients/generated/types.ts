@@ -339,7 +339,6 @@ export interface OrchestratorStatus {
 	recentActivity: ActivityEvent[];
 	resyncCostSignals?: ResyncCostSignal[];
 	resyncRestartSignals?: ResyncRestartSignal[];
-	staleIntegrations?: StaleEdge[];
 }
 
 export interface Position {
@@ -439,13 +438,6 @@ export interface SetupStatusResponse {
 	setupRequired: boolean;
 	systemAppsNotReady?: string[];
 	systemReady: boolean;
-}
-
-export interface StaleEdge {
-	consumer: string;
-	contract: string;
-	provider: string;
-	reason: string;
 }
 
 export interface Stats {

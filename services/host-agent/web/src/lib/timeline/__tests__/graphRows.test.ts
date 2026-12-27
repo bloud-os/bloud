@@ -21,9 +21,6 @@ describe('edgeStateText', () => {
 		expect(edgeStateText('stale', ago(3 * MINUTE), undefined, NOW)).toBe(
 			'change pending, applied 3 minutes ago'
 		);
-		expect(edgeStateText('drifted', ago(3 * MINUTE), ago(2 * DAY), NOW)).toBe(
-			'does not match, verified 2 days ago'
-		);
 		expect(edgeStateText('failed', ago(3 * MINUTE), undefined, NOW, 'connection refused')).toBe(
 			'failed: connection refused'
 		);
@@ -33,7 +30,6 @@ describe('edgeStateText', () => {
 		expect(edgeStateText('verified', ago(MINUTE), '', NOW)).toBe('verified');
 		expect(edgeStateText('unknown', '', '', NOW)).toBe('not confirmed');
 		expect(edgeStateText('stale', '', '', NOW)).toBe('change pending');
-		expect(edgeStateText('drifted', '', '', NOW)).toBe('does not match');
 		expect(edgeStateText('failed', '', '', NOW)).toBe('failed');
 		expect(edgeStateText('unknown', 'not a date', undefined, NOW)).toBe('not confirmed');
 	});

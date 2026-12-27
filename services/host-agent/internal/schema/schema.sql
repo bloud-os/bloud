@@ -127,19 +127,7 @@ CREATE TABLE IF NOT EXISTS integration_revisions (
     reason          TEXT NOT NULL DEFAULT '',
     applied_at      TEXT NOT NULL DEFAULT '',
     verified_at     TEXT NOT NULL DEFAULT '',
-    verify_mismatch INTEGER NOT NULL DEFAULT 0,
     last_error      TEXT NOT NULL DEFAULT '',
     updated_at      TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (consumer, contract, provider)
-);
-
--- Durable desired and applied revisions for the inputs that belong to a whole
--- node rather than one edge. See docs/plans/edge-revisions.md.
-CREATE TABLE IF NOT EXISTS node_config_revisions (
-    node       TEXT PRIMARY KEY,
-    desired    TEXT NOT NULL,
-    applied    TEXT NOT NULL DEFAULT '',
-    reason     TEXT NOT NULL DEFAULT '',
-    applied_at TEXT NOT NULL DEFAULT '',
-    updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
