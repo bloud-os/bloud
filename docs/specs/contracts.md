@@ -506,11 +506,24 @@ An instance can run more than one homeserver, so a consumer that declares this c
 gets one binding per installed provider rather than a choice, which is what invariant
 15 states for every contract.
 
+`TestContractRegistryGolden` pins the contract table as a reviewed diff. It
+compares `AllContracts()` with `internal/catalog/testdata/contracts.golden`.
+The golden records each contract's name, secrets, value flags, and
+`SatisfiedBy` list. A change to any field fails the test until someone
+regenerates and reviews the diff:
+
+```bash
+cd services/host-agent
+go test ./internal/catalog -run TestContractRegistryGolden -update
+```
+
 ## Where the code lives
 
 | Concern | File |
 |---|---|
 | The registry table | `internal/catalog/contracts.go` |
+| The contract registry golden test | `internal/catalog/contracts_test.go` |
+| The contract registry golden snapshot | `internal/catalog/testdata/contracts.golden` |
 | The metadata types for both sides | `internal/catalog/types.go` |
 | Load-time validation of both sides | `internal/catalog/loader.go` |
 | The provider set | `internal/catalog/resolution.go` |
