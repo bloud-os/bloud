@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 
 	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/pkg/configurator"
@@ -82,6 +83,41 @@ func (p *appProbe) bearer(tokenKey string) string {
 		return ""
 	}
 	return p.secrets.GetAppSecret(p.app, tokenKey)
+}
+
+// postStartMarker records that the probe passed for the current generated
+// config. A later pass with the same config skips the probe; PreStart clears it
+// whenever it rewrites the config, so the recreated container is probed again.
+const postStartMarker = ".poststart-converged"
+
+func postStartMarkerPath(state *configurator.AppState) string {
+	if state == nil || state.DataPath == "" {
+		return ""
+	}
+	return filepath.Join(state.DataPath, "config", postStartMarker)
+}
+
+func postStartConverged(path string) bool {
+	if path == "" {
+		return false
+	}
+	_, err := os.Stat(path)
+	return err == nil
+}
+
+func markPostStartConverged(path string) error {
+	if path == "" {
+		return nil
+	}
+	_, err := managedfile.Write(path, []byte("converged\n"), managedfile.ModeHostOnly)
+	return err
+}
+
+func clearPostStartConverged(path string) {
+	if path == "" {
+		return
+	}
+	_ = os.Remove(path)
 }
 
 // Wrapper implements configurator.NodeLifecycle and configurator.PortReporter
@@ -150,17 +186,27 @@ func (w *Wrapper) PreStart(_ context.Context, state *configurator.AppState) (con
 	if !changed {
 		return configurator.NoRestart(), nil
 	}
+	clearPostStartConverged(postStartMarkerPath(state))
 	w.logger.Info("wrote "+w.cfg.App+" config", "path", path, "bearer", bearer != "")
 	return configurator.MustRestart(w.cfg.App + " config rewritten"), nil
 }
 
-// PostStart proves the server is serving through the app's declared probe.
-func (w *Wrapper) PostStart(ctx context.Context, _ *configurator.AppState) error {
+// PostStart proves the server is serving through the app's declared probe. A
+// probe that already passed for the current generated config is not repeated on
+// later reconciliation passes; PreStart clears the record when the config changes.
+func (w *Wrapper) PostStart(ctx context.Context, state *configurator.AppState) error {
 	if w.api == nil {
+		return nil
+	}
+	marker := postStartMarkerPath(state)
+	if postStartConverged(marker) {
 		return nil
 	}
 	if err := w.cfg.Probe(ctx, w.api, w.bearer(w.cfg.TokenKey)); err != nil {
 		return fmt.Errorf("waiting for the %s server: %w", w.cfg.App, err)
+	}
+	if err := markPostStartConverged(marker); err != nil {
+		return fmt.Errorf("recording %s PostStart convergence: %w", w.cfg.App, err)
 	}
 	w.logger.Info(w.cfg.App + " is serving MCP")
 	return nil

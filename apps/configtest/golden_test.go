@@ -200,7 +200,21 @@ func TestGoldenTreeRecordsAnEmptyVariant(t *testing.T) {
 	if err != nil {
 		t.Fatalf("readGoldenTree: %v", err)
 	}
-	if len(files) != 0 {
-		t.Fatalf("empty golden tree read %d files, want 0: %v", len(files), files)
+	if _, ok := files[emptyGoldenMarker]; !ok || len(files) != 1 {
+		t.Fatalf("empty golden tree read %v, want only %s", files, emptyGoldenMarker)
+	}
+}
+
+func TestReadGoldenTreeRejectsMissingDirectory(t *testing.T) {
+	if _, err := readGoldenTree(filepath.Join(t.TempDir(), "missing")); err == nil {
+		t.Fatal("readGoldenTree accepted a missing golden directory")
+	}
+}
+
+func TestCompareGoldenTreesRequiresEmptyMarkerForEmptyOutput(t *testing.T) {
+	root := filepath.Join(t.TempDir(), "golden", "apps-fixture")
+	issues := compareGoldenTrees(root, map[string][]byte{}, map[string][]byte{})
+	if len(issues) != 1 || !strings.Contains(issues[0], emptyGoldenMarker) {
+		t.Fatalf("missing empty marker issue = %v, want one naming %s", issues, emptyGoldenMarker)
 	}
 }

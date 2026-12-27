@@ -88,6 +88,12 @@ func (f *fakeApp) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func (f *fakeApp) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.calls)
+}
+
 func (f *fakeApp) called(path string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -652,4 +658,68 @@ func TestWrapper_OnRefusesToStartWhenTheConstantIsGone(t *testing.T) {
 	assert.False(t, started, "must fail closed, not start unpatched")
 	assert.NotEqual(t, 0, exit)
 	assert.Contains(t, stderr, "refusing to start")
+}
+
+func TestPostStart_SkipsNetworkWorkOnceConverged(t *testing.T) {
+	app := newFakeApp()
+	c, dir := testConfigurator(t, app)
+	state := appState(dir, testOIDC())
+
+	_, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.NoError(t, c.PostStart(context.Background(), state))
+	first := app.callCount()
+	require.NotZero(t, first)
+
+	require.NoError(t, c.PostStart(context.Background(), state))
+	assert.Equal(t, first, app.callCount(), "a converged Vaultwarden must not probe the app again")
+}
+
+func TestPreStart_RearmsPostStartAfterConfigChange(t *testing.T) {
+	app := newFakeApp()
+	c, dir := testConfigurator(t, app)
+	state := appState(dir, nil)
+
+	_, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.NoError(t, c.PostStart(context.Background(), state))
+	first := app.callCount()
+
+	changed, err := c.PreStart(context.Background(), appState(dir, testOIDC()))
+	require.NoError(t, err)
+	require.True(t, changed.RestartNeeded, "wiring SSO changes the env file")
+
+	require.NoError(t, c.PostStart(context.Background(), appState(dir, testOIDC())))
+	assert.Greater(t, app.callCount(), first, "a changed env file must be verified again after the recreate")
+	assert.True(t, app.called(prevalidatePath))
+}
+
+func TestPostStartHelpersTolerateNoDataPath(t *testing.T) {
+	assert.Equal(t, "", postStartStatePath(nil))
+	assert.Equal(t, "", postStartStatePath(&configurator.AppState{}))
+	assert.False(t, postStartConverged(&configurator.AppState{}))
+	assert.NoError(t, markPostStartConverged(&configurator.AppState{}))
+	clearPostStartConverged(nil)
+}
+
+func TestPostStart_FailsWhenTheAppIsNotAlive(t *testing.T) {
+	app := newFakeApp()
+	c, dir := testConfigurator(t, app)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+
+	err := c.PostStart(ctx, appState(dir, testOIDC()))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "waiting for vaultwarden")
+}
+
+func TestPostStart_ReportsAConvergenceMarkerWriteFailure(t *testing.T) {
+	app := newFakeApp()
+	c, _ := testConfigurator(t, app)
+	dataFile := filepath.Join(t.TempDir(), "not-a-directory")
+	require.NoError(t, os.WriteFile(dataFile, []byte("file"), 0o600))
+
+	err := c.PostStart(context.Background(), appState(dataFile, nil))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "recording vaultwarden PostStart convergence")
 }

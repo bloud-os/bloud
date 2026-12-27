@@ -43,6 +43,13 @@ func AnsweringDeps(t *testing.T) (configurator.Deps, *Recorder) {
 		Logger:  quietLogger(),
 		Secrets: goldenSecrets{},
 		HTTP:    answeringFactory{transport: transport, logger: quietLogger()},
+		Runtime: configurator.RuntimeDeps{
+			Exec: func(context.Context, string, map[string]string, []string) ([]byte, error) {
+				return nil, nil
+			},
+			RestartContainer: func(context.Context, string) error { return nil },
+			ContainerRunning: func(context.Context, string) (bool, error) { return true, nil },
+		},
 	}
 	return deps, rec
 }
@@ -90,9 +97,9 @@ func postStartIdempotent(t *testing.T, tc Case) error {
 		return fmt.Errorf("%s: PreStart before PostStart: %w", tc.Node, err)
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
-	_ = cfg.PostStart(ctx, tc.State(dir, bloud))
-	cancel()
+	if err := runPostStartPass(t, cfg, tc, dir, bloud); err != nil {
+		return fmt.Errorf("%s: first PostStart: %w", tc.Node, err)
+	}
 
 	before, err := snapshotTree(dir, bloud)
 	if err != nil {
@@ -104,9 +111,9 @@ func postStartIdempotent(t *testing.T, tc Case) error {
 	// timestamps have coarse granularity.
 	time.Sleep(20 * time.Millisecond)
 
-	ctx, cancel = context.WithTimeout(context.Background(), 500*time.Millisecond)
-	_ = cfg.PostStart(ctx, tc.State(dir, bloud))
-	cancel()
+	if err := runPostStartPass(t, cfg, tc, dir, bloud); err != nil {
+		return fmt.Errorf("%s: second PostStart: %w", tc.Node, err)
+	}
 
 	after, err := snapshotTree(dir, bloud)
 	if err != nil {
@@ -125,6 +132,13 @@ func postStartIdempotent(t *testing.T, tc Case) error {
 	return nil
 }
 
+func runPostStartPass(t *testing.T, cfg configurator.NodeLifecycle, tc Case, dir, bloud string) error {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer cancel()
+	return cfg.PostStart(ctx, tc.State(dir, bloud))
+}
+
 // fakeJSONResponses are the exact-path fake answers whose shape satisfies the
 // apps' readiness and verification probes.
 var fakeJSONResponses = map[string]string{
@@ -136,7 +150,6 @@ var fakeJSONResponses = map[string]string{
 	"/System/Info/Public":               `{"StartupWizardCompleted":true}`,
 	"/api/onboarding":                   `[{"step":"user","done":true},{"step":"core_config","done":true},{"step":"analytics","done":true},{"step":"integration","done":true}]`,
 	"/api/auth/status":                  `{"require_auth":true}`,
-	"/api/auth/users":                   `{"users":[]}`,
 	"/api/auth/login":                   `{"token":"conformance-token","accessToken":"conformance-token"}`,
 	"/auth/login":                       `{"token":"conformance-token"}`,
 	"/auth/createAdmin":                 `{"token":"conformance-token"}`,
@@ -145,6 +158,12 @@ var fakeJSONResponses = map[string]string{
 	"/_matrix/client/v3/login":          `{"user_id":"@bloud-bot:localhost","access_token":"conformance-token","device_id":"DEVICE"}`,
 	"/_matrix/client/v3/account/whoami": `{"user_id":"@bloud-bot:localhost"}`,
 	"/api/api-keys/me":                  `{}`,
+	"/Library/VirtualFolders":           `[]`,
+	"/api/v1/rootfolder":                `[]`,
+	"/api/v3/rootfolder":                `[]`,
+	"/api/v1/applications":              `[]`,
+	"/api/v1/metadataprofile":           `[{"id":1}]`,
+	"/api/v1/qualityprofile":            `[{"id":1}]`,
 }
 
 func writeFakeResponse(w http.ResponseWriter, r *http.Request) {
@@ -198,6 +217,16 @@ func fakeMethodResponse(r *http.Request) (body string, status int, handled bool)
 		return "{}", http.StatusCreated, true
 	case "/api/api-keys":
 		return `{"id":"1","secret":"conformance-secret"}`, http.StatusCreated, true
+	case "/api/auth/users":
+		if r.Method == http.MethodPost {
+			return `{}`, http.StatusCreated, true
+		}
+		return `{"users":[]}`, http.StatusOK, true
+	case "/api/groups/":
+		if r.Method == http.MethodPost {
+			return `{}`, http.StatusCreated, true
+		}
+		return `{"results":[]}`, http.StatusOK, true
 	case "/api/user":
 		if r.Method == http.MethodGet {
 			return "[]", http.StatusOK, true

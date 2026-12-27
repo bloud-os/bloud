@@ -4,6 +4,7 @@ package configtest
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -153,5 +154,50 @@ func TestAssertPostStartIdempotentRejectsSecondCall(t *testing.T) {
 	}
 	if err := postStartIdempotent(t, tc); err == nil {
 		t.Fatal("AssertPostStartIdempotent accepted a configurator whose second PostStart called the app API")
+	}
+}
+
+// postStartFailingConfigurator returns an error from PostStart, as a
+// configurator that never reached its write or probe would.
+type postStartFailingConfigurator struct {
+	failOn int
+	calls  int
+}
+
+func (c *postStartFailingConfigurator) Name() string { return "test-poststart-failing" }
+
+func (c *postStartFailingConfigurator) PreStart(context.Context, *configurator.AppState) (configurator.PreStartResult, error) {
+	return configurator.NoRestart(), nil
+}
+
+func (c *postStartFailingConfigurator) PostStart(context.Context, *configurator.AppState) error {
+	c.calls++
+	if c.calls == c.failOn {
+		return errors.New("PostStart failed before writing anything")
+	}
+	return nil
+}
+
+func TestAssertPostStartIdempotentFailsOnFirstPostStartError(t *testing.T) {
+	c := &postStartFailingConfigurator{failOn: 1}
+	tc := Case{
+		Node:  "test-poststart-failing",
+		Cfg:   c,
+		State: testState,
+	}
+	if err := postStartIdempotent(t, tc); err == nil {
+		t.Fatal("postStartIdempotent accepted a configurator whose first PostStart failed")
+	}
+}
+
+func TestAssertPostStartIdempotentFailsOnSecondPostStartError(t *testing.T) {
+	c := &postStartFailingConfigurator{failOn: 2}
+	tc := Case{
+		Node:  "test-poststart-failing",
+		Cfg:   c,
+		State: testState,
+	}
+	if err := postStartIdempotent(t, tc); err == nil {
+		t.Fatal("postStartIdempotent accepted a configurator whose second PostStart failed")
 	}
 }

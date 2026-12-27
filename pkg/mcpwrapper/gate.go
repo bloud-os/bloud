@@ -92,15 +92,22 @@ func (g *Gate) PreStart(_ context.Context, state *configurator.AppState) (config
 	if !changed {
 		return configurator.NoRestart(), nil
 	}
+	clearPostStartConverged(postStartMarkerPath(state))
 	g.logger.Info("wrote "+g.cfg.App+" gate config", "path", confPath)
 	return configurator.MustRestart(g.cfg.App + " gate config rewritten"), nil
 }
 
 // PostStart proves the composed endpoint answers. A gate with no bearer yet is
 // deliberately locked, so that state is a no-op rather than an error: the next
-// pass retries once the credential exists.
-func (g *Gate) PostStart(ctx context.Context, _ *configurator.AppState) error {
+// pass retries once the credential exists. Once the probe passes for the current
+// generated config, later passes skip it; PreStart clears the record when the
+// config changes.
+func (g *Gate) PostStart(ctx context.Context, state *configurator.AppState) error {
 	if g.api == nil {
+		return nil
+	}
+	marker := postStartMarkerPath(state)
+	if postStartConverged(marker) {
 		return nil
 	}
 	bearer := g.bearer(g.cfg.TokenKey)
@@ -110,6 +117,9 @@ func (g *Gate) PostStart(ctx context.Context, _ *configurator.AppState) error {
 	}
 	if err := g.cfg.Probe(ctx, g.api, bearer); err != nil {
 		return fmt.Errorf("waiting for the %s endpoint: %w", g.cfg.App, err)
+	}
+	if err := markPostStartConverged(marker); err != nil {
+		return fmt.Errorf("recording %s PostStart convergence: %w", g.cfg.App, err)
 	}
 	g.logger.Info(g.cfg.App + " is serving its API through the gate")
 	return nil

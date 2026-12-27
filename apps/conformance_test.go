@@ -60,14 +60,14 @@ type appSpec struct {
 // to NodeNames() without adding it here fails TestConformanceTableIsComplete,
 // so coverage cannot silently shrink.
 var conformanceTable = []appSpec{
-	{Dir: "affine", Node: "apps-affine", WithSSO: true, PostStartException: "PostStart verifies and reconciles the live app over HTTP on every pass"},
-	{Dir: "affine-mcp", Node: "apps-affine-mcp", PostStartException: "PostStart polls the live /readyz endpoint on every pass"},
-	{Dir: "arr-mcp", Node: "apps-arr-mcp", PostStartException: "PostStart probes the live MCP handshake and stack health on every pass"},
+	{Dir: "affine", Node: "apps-affine", WithSSO: true, PostStartException: "PostStart reconciles the live owner, workspace, members, inference provider, and OIDC provider every pass, and restarts when the calendar config changes"},
+	{Dir: "affine-mcp", Node: "apps-affine-mcp"},
+	{Dir: "arr-mcp", Node: "apps-arr-mcp", PostStartException: "PostStart proves the MCP handshake and get_stack_health on every pass, because a wired service credential can stop working without a config change"},
 	{Dir: "cinny", Node: "apps-cinny"},
 	{Dir: "coder", Node: "apps-coder", WithSSO: true},
-	{Dir: "dav-mcp", Node: "apps-dav-mcp", PostStartException: "PostStart probes the live MCP handshake on every pass"},
+	{Dir: "dav-mcp", Node: "apps-dav-mcp"},
 	{Dir: "forgejo", Node: "apps-forgejo", WithSSO: true},
-	{Dir: "hermes", Node: "apps-hermes", WithSSO: true, PostStartException: "PostStart verifies the live dashboard and OIDC provider on every pass"},
+	{Dir: "hermes", Node: "apps-hermes", WithSSO: true, PostStartException: "PostStart verifies the live dashboard and OIDC provider, re-reads the app's agent API key for rotation, and repairs the memory plugin every pass"},
 	{Dir: "hermes-webui", Node: "apps-hermes-webui", WithSSO: true, WithAgent: true},
 	// Both halves of the split front door. The server node writes the env file its
 	// container is created from and the gate writes the nginx config it mounts, and
@@ -75,44 +75,44 @@ var conformanceTable = []appSpec{
 	// same idempotency rule. Only the gate publishes the app port, so only it
 	// reports one.
 	{Dir: "hindsight", Node: "apps-hindsight"},
-	{Dir: "hindsight", Node: "apps-hindsight-gate", PostStartException: "PostStart verifies the live memory API on every pass"},
-	{Dir: "homeassistant", Node: "apps-homeassistant", WithSSO: true, OwnsTeardown: true, Preseed: preseedHAComponent, PostStartException: "PostStart verifies onboarding, companion token, and OIDC over HTTP on every pass"},
+	{Dir: "hindsight", Node: "apps-hindsight-gate"},
+	{Dir: "homeassistant", Node: "apps-homeassistant", WithSSO: true, OwnsTeardown: true, Preseed: preseedHAComponent, PostStartException: "PostStart confirms the proxy read-back contract and reconciles onboarding, trust, companion token, and OIDC on every pass"},
 	{Dir: "ha-mcp", Node: "apps-ha-mcp", WithAppAPI: true},
-	{Dir: "ha-mcp", Node: "apps-ha-mcp-gate", WithAppAPI: true, PostStartException: "PostStart probes the live MCP handshake on every pass"},
-	{Dir: "immich", Node: "apps-immich-server", WithSSO: true, PostStartException: "PostStart verifies the live Immich admin and companion key on every pass"},
+	{Dir: "ha-mcp", Node: "apps-ha-mcp-gate", WithAppAPI: true},
+	{Dir: "immich", Node: "apps-immich-server", WithSSO: true, PostStartException: "PostStart verifies the live admin login, runs the legacy migration until its marker is set, and validates the companion key every pass"},
 	// Both halves of the MCP wrapper. The server node writes the env file its
 	// container is created from and mints the bearer; the gate writes the nginx
 	// config it mounts and proves the endpoint. Only the gate publishes the app
 	// port, so only it reports one.
 	{Dir: "immich-mcp", Node: "apps-immich-mcp", WithAppAPI: true},
-	{Dir: "immich-mcp", Node: "apps-immich-mcp-gate", WithAppAPI: true, PostStartException: "PostStart probes the live MCP handshake on every pass"},
-	{Dir: "jellyfin", Node: "apps-jellyfin", PostStartException: "PostStart verifies the live setup wizard, libraries, and LDAP over HTTP on every pass"},
-	{Dir: "lidarr", Node: "apps-lidarr", Preseed: preseedServarr, PostStartException: "PostStart verifies the live external-auth settings and root folders on every pass"},
-	{Dir: "tuwunel", Node: "apps-tuwunel", WithSSO: true, Preseed: preseedTuwunel, PostStartException: "PostStart verifies the live bot account and federation allowlist on every pass"},
-	{Dir: "navidrome", Node: "apps-navidrome", PostStartException: "PostStart verifies the live admin login and user sync on every pass"},
-	{Dir: "navidrome-mcp", Node: "apps-navidrome-mcp", WithMediaServer: true, PostStartException: "PostStart probes the live MCP handshake on every pass"},
-	{Dir: "paperless-ngx", Node: "apps-paperless-ngx", WithSSO: true, Preseed: preseedPaperless, PostStartException: "PostStart verifies the live admin account, baseline group, and OIDC redirect on every pass"},
+	{Dir: "immich-mcp", Node: "apps-immich-mcp-gate", WithAppAPI: true},
+	{Dir: "jellyfin", Node: "apps-jellyfin", PostStartException: "PostStart reconciles the setup wizard, libraries, and LDAP settings against the live instance every pass"},
+	{Dir: "lidarr", Node: "apps-lidarr", Preseed: preseedServarr, PostStartException: "PostStart repairs external-auth drift a UI settings save can introduce, and reconciles root folders and the download client every pass"},
+	{Dir: "tuwunel", Node: "apps-tuwunel", WithSSO: true, Preseed: preseedTuwunel, PostStartException: "PostStart checks the live bot token, display name, and admin allowlist every pass so changed matrix state is repaired"},
+	{Dir: "navidrome", Node: "apps-navidrome", PostStartException: "PostStart verifies the admin login and syncs Authentik users into the live instance every pass"},
+	{Dir: "navidrome-mcp", Node: "apps-navidrome-mcp", WithMediaServer: true},
+	{Dir: "paperless-ngx", Node: "apps-paperless-ngx", WithSSO: true, Preseed: preseedPaperless, PostStartException: "PostStart confirms the sso read-back contract, repairs baseline-group drift, and verifies the live provider redirect every pass"},
 	// The env file is written by the backend node and read by the frontend node,
 	// so both are held to the same idempotency rule. The frontend publishes the
 	// app port, so only its configurator reports one.
 	{Dir: "penpot", Node: "apps-penpot-backend", WithSSO: true, Preseed: preseedPenpot},
-	{Dir: "penpot", Node: "apps-penpot-frontend", WithSSO: true, Preseed: preseedPenpot, PostStartException: "PostStart reads the live frontend config and boot RPC on every pass"},
-	{Dir: "podly", Node: "apps-podly", Preseed: preseedPodly, PostStartException: "PostStart verifies and reconciles the live auth account and provider settings on every pass"},
-	{Dir: "prowlarr", Node: "apps-prowlarr", Preseed: preseedServarr, PostStartException: "PostStart verifies the live external-auth settings and PVR sync on every pass"},
-	{Dir: "qbittorrent", Node: "apps-qbittorrent", PostStartException: "PostStart verifies the live WebUI reachability and queueing setting on every pass"},
-	{Dir: "radarr", Node: "apps-radarr", Preseed: preseedServarr, PostStartException: "PostStart verifies the live external-auth settings and root folders on every pass"},
-	{Dir: "radicale", Node: "apps-radicale", WithSSO: true, WithLDAP: true, PostStartException: "PostStart verifies the live credential enforcement and calendars over DAV on every pass"},
+	{Dir: "penpot", Node: "apps-penpot-frontend", WithSSO: true, Preseed: preseedPenpot, PostStartException: "PostStart checks the live frontend flags and boot probe, and reads the operator's MCP key from the running database every pass"},
+	{Dir: "podly", Node: "apps-podly", Preseed: preseedPodly, PostStartException: "PostStart reads the live user list every pass so a deleted sign-in account is recreated, and reconciles transcription and inference settings"},
+	{Dir: "prowlarr", Node: "apps-prowlarr", Preseed: preseedServarr, PostStartException: "PostStart repairs external-auth drift and reconciles PVR links and stale entries against the live instance every pass"},
+	{Dir: "qbittorrent", Node: "apps-qbittorrent", PostStartException: "PostStart confirms the proxy read-back contract and reconciles queueing_enabled against the live app every pass"},
+	{Dir: "radarr", Node: "apps-radarr", Preseed: preseedServarr, PostStartException: "PostStart repairs external-auth drift a UI settings save can introduce, and reconciles root folders and the download client every pass"},
+	{Dir: "radicale", Node: "apps-radicale", WithSSO: true, WithLDAP: true, PostStartException: "PostStart ensures calendars over DAV and probes live credential enforcement every pass"},
 	// The feed-sync sidecar shares the radicale directory, and the server
 	// publishes the app port, so only the server reports one.
 	{Dir: "radicale", Node: "apps-radicale-pimsync"},
-	{Dir: "seerr", Node: "apps-seerr", PostStartException: "PostStart reads the live initialization state on every pass"},
-	{Dir: "sonarr", Node: "apps-sonarr", Preseed: preseedServarr, PostStartException: "PostStart verifies the live external-auth settings and root folders on every pass"},
+	{Dir: "seerr", Node: "apps-seerr", PostStartException: "PostStart reads the live initialization state and reconciles PVR and Jellyfin coupling every pass"},
+	{Dir: "sonarr", Node: "apps-sonarr", Preseed: preseedServarr, PostStartException: "PostStart repairs external-auth drift a UI settings save can introduce, and reconciles root folders and the download client every pass"},
 	// The web node writes the env file both containers are created from and owns the
 	// account step. The worker needs only the recreate signal for its own container,
 	// and only the web node publishes the app port, so only it reports one.
 	{Dir: "terminus", Node: "apps-terminus", Preseed: preseedTerminus},
 	{Dir: "terminus", Node: "apps-terminus-worker", Preseed: preseedTerminus},
-	{Dir: "vaultwarden", Node: "apps-vaultwarden", WithSSO: true, PostStartException: "PostStart verifies the live SSO prevalidation and authorization redirect on every pass"},
+	{Dir: "vaultwarden", Node: "apps-vaultwarden", WithSSO: true},
 }
 
 // TestConformanceTableIsComplete pins the table against the registry, so a new
