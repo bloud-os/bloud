@@ -304,7 +304,13 @@ immutability setting enabled. See
 out, and for how [`install.sh`](../../install.sh) resolves the newest or a
 pinned release at install time.
 
-To install one published version, for a rollback, pin the version:
+`install.sh` does not take a backup. To upgrade an existing instance, run
+[`sudo ./update.sh`](../../update.sh) from a repository checkout. `update.sh`
+runs [`backup.sh`](../../backup.sh) first, then `install.sh`. If you use
+`install.sh` directly, run `sudo ./backup.sh` first. See
+[backup-restore.md](backup-restore.md).
+
+To install one published version, pin the version:
 
 ```bash
 curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh -s -- --version v0.6.0
@@ -313,6 +319,13 @@ curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh
 The installer accepts `vMAJOR.MINOR.PATCH` or `MAJOR.MINOR.PATCH`. A version
 the releases API does not publish is an error before the download, and the
 installer never falls back to the newest release.
+
+A pinned version is not a complete rollback after a newer Bloud has run. The
+newer binary migrates the database schema, and the older host-agent refuses to
+start on that schema. If the newer schema is already applied, restore the
+pre-upgrade backup after the pinned install with `sudo ./restore.sh --latest`.
+The restore replaces the database and starts the older binary on it. See
+[backup-restore.md](backup-restore.md).
 
 **A version number is spent the moment it publishes, and deleting the release
 does not give it back.** GitHub reserves the tag name of every release

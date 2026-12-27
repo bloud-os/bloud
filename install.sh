@@ -13,9 +13,13 @@
 #
 #   curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh
 #
-# To install one published version, for a rollback, pin the version:
+# To install one published version, pin the version:
 #
 #   curl -fsSL https://github.com/bloud-os/bloud/releases/latest/download/install.sh | sudo sh -s -- --version v0.6.0
+#
+# This script does not take a backup. To upgrade an existing instance, run
+# update.sh or backup.sh first. A pinned version is not a rollback after a
+# newer Bloud has run: restore the pre-upgrade backup with restore.sh --latest.
 
 set -eu
 
@@ -26,7 +30,8 @@ usage() {
 	printf '\n'
 	printf '%s\n' 'With no option, the installer resolves the newest published release.'
 	printf '%s\n' '--version <tag>  install that published release instead. The tag may'
-	printf '%s\n' 'carry a leading v. Use it to roll back to an older version.'
+	printf '%s\n' 'carry a leading v. If a newer Bloud has already run, restore'
+	printf '%s\n' 'a pre-upgrade backup with restore.sh --latest.'
 }
 
 # Parse the arguments. Every argument failure prints the usage and exits 1.

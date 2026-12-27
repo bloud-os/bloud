@@ -126,6 +126,11 @@ the upgrade fails, Bloud is already back up and running the previous version.
 `--keep`, the backup runs with `backup.sh`'s own default: it keeps the 7 newest
 archives.
 
+`install.sh` alone does not take a backup. To roll back, install the older
+version, then restore the pre-upgrade backup with `sudo ./restore.sh --latest`.
+A pinned version alone does not work after the newer binary has migrated the
+database schema: the older host-agent refuses to start on it.
+
 ## Why the containers are restarted by name
 
 The scripts start back exactly the containers they stopped. The orchestrator's
