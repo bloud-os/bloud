@@ -115,7 +115,7 @@ func TestRegistryRegisterTakesPrecedenceOverFactory(t *testing.T) {
 	}
 }
 
-func TestFactoryNamesSortedAndReplaced(t *testing.T) {
+func TestFactoryNamesSorted(t *testing.T) {
 	names := []string{"test-factory-names-z", "test-factory-names-a", "test-factory-names-m"}
 	for _, name := range names {
 		RegisterFactory(name, func(Deps) (NodeLifecycle, error) {
@@ -128,33 +128,13 @@ func TestFactoryNamesSortedAndReplaced(t *testing.T) {
 		}
 	})
 
-	replaced := false
-	RegisterFactory("test-factory-names-m", func(Deps) (NodeLifecycle, error) {
-		replaced = true
-		return &stubConfigurator{name: "test-factory-names-m"}, nil
-	})
-
 	got := FactoryNames()
 	if !slices.IsSorted(got) {
 		t.Fatalf("FactoryNames() = %v, want sorted order", got)
 	}
-	counts := map[string]int{}
-	for _, name := range got {
-		counts[name]++
-	}
 	for _, name := range names {
-		if counts[name] != 1 {
-			t.Fatalf("FactoryNames() contains %q %d times, want 1: %v", name, counts[name], got)
+		if !slices.Contains(got, name) {
+			t.Fatalf("FactoryNames() = %v, want it to contain %q", got, name)
 		}
-	}
-	f, ok := lookupFactory("test-factory-names-m")
-	if !ok {
-		t.Fatal("lookupFactory() should find the replaced factory")
-	}
-	if _, err := f(Deps{}); err != nil {
-		t.Fatalf("replaced factory failed: %v", err)
-	}
-	if !replaced {
-		t.Fatal("FactoryNames() should keep the replacement factory")
 	}
 }

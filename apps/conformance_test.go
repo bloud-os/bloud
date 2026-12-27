@@ -58,9 +58,10 @@ type appSpec struct {
 	PostStartException string
 }
 
-// conformanceTable covers every user app the catalog registers. Adding an app
-// to NodeNames() without adding it here fails TestConformanceTableIsComplete,
-// so coverage cannot silently shrink.
+// conformanceTable covers every user app the catalog registers. Adding a
+// configurator factory without a row here fails TestConformanceTableIsComplete.
+// Adding an app directory with registration.go and no row here fails
+// TestConformanceCoverageIsCatalogDriven. Coverage cannot silently shrink.
 var conformanceTable = []appSpec{
 	{Dir: "affine", Node: "apps-affine", WithSSO: true, PostStartException: "PostStart reconciles the live owner, workspace, members, inference provider, and OIDC provider every pass, and restarts when the calendar config changes"},
 	{Dir: "affine-mcp", Node: "apps-affine-mcp", PostStartException: "PostStart polls the live /readyz endpoint on every pass, because the configured AFFiNE binding can stop working without a config change"},
@@ -175,6 +176,9 @@ func catalogConformanceCoverage(root string, coveredDirs map[string]bool) ([]str
 	metadataPaths, err := filepath.Glob(filepath.Join(root, "*", "metadata.yaml"))
 	if err != nil {
 		return nil, err
+	}
+	if len(metadataPaths) == 0 {
+		return nil, fmt.Errorf("no metadata.yaml found under %s", root)
 	}
 	var issues []string
 	for _, metadataPath := range metadataPaths {

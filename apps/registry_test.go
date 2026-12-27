@@ -12,10 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// TestRegisterAll asserts that every user app this package claims to link
-// actually has a configurator factory registered. This is the guard against
-// the failure mode the registry exists to prevent: an app directory that
-// installs but has no configurator, because the wiring was forgotten.
+// TestRegisterAll asserts that NodeNames() and the registered configurator
+// factories name the same nodes. This is the guard against the failure mode the
+// registry exists to prevent: an app directory that installs but has no
+// configurator, because the wiring was forgotten.
 func TestRegisterAll(t *testing.T) {
 	RegisterAll()
 
@@ -24,6 +24,8 @@ func TestRegisterAll(t *testing.T) {
 
 	missing := MissingConfigurators(reg)
 	assert.Empty(t, missing, "every NodeNames() entry must have a registered configurator factory")
+	assert.ElementsMatch(t, NodeNames(), configurator.FactoryNames(),
+		"every registered configurator factory must be listed in NodeNames()")
 }
 
 // TestNodeNamesStable pins the node-name list so a rename has to be a
