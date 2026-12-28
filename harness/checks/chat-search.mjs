@@ -184,9 +184,6 @@ async function waitHermesAbsent(api, ms) {
 async function newChatPage(page) {
   await page.goto('/chat?ui=next', { waitUntil: 'domcontentloaded' });
   await page.waitForSelector('.composer-box textarea', { timeout: 60_000 });
-  await page.evaluate(() => sessionStorage.removeItem('bloud.chat.current'));
-  await page.reload({ waitUntil: 'domcontentloaded' });
-  await page.waitForSelector('.composer-box textarea', { timeout: 60_000 });
 }
 
 async function elementText(locator) {
@@ -291,9 +288,15 @@ export default async function ({ api, page, check, note, shot, session, harness,
     await search.fill(SEARCH_QUESTION);
     await search.press('Enter');
     await check.must('the search opens Chat and sends the question', async () => {
-      await page.waitForURL((url) => url.pathname === '/chat' && !url.searchParams.has('q'), {
-        timeout: 20_000
-      });
+      await page.waitForURL(
+        (url) =>
+          url.pathname === '/chat' && url.searchParams.has('session') && !url.searchParams.has('q'),
+        { timeout: 20_000 }
+      );
+      check.ok(
+        new URL(page.url()).searchParams.get('session'),
+        'the search session has its own address'
+      );
       await harness.waitFor(
         'the user message appears',
         async () =>
@@ -322,9 +325,10 @@ export default async function ({ api, page, check, note, shot, session, harness,
       waitUntil: 'domcontentloaded'
     });
     await check.must('the direct chat address opens and clears the query', async () => {
-      await page.waitForURL((url) => url.pathname === '/chat' && !url.searchParams.has('q'), {
-        timeout: 20_000
-      });
+      await page.waitForURL(
+        (url) => url.pathname === '/chat' && !url.searchParams.has('q'),
+        { timeout: 20_000 }
+      );
       await harness.waitFor(
         'the direct prompt appears',
         async () =>
@@ -334,6 +338,11 @@ export default async function ({ api, page, check, note, shot, session, harness,
       return true;
     });
     await check.poll('the direct address sends once', async () => turnRequests.length === beforeDirect + 1, 10_000);
+    await check.poll(
+      'the direct session has its own address',
+      async () => Boolean(new URL(page.url()).searchParams.get('session')),
+      10_000
+    );
 
     const beforeEmpty = turnRequests.length;
     await page.goto('/chat?q=&ui=next', { waitUntil: 'domcontentloaded' });

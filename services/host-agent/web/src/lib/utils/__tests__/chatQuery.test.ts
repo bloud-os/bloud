@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import { describe, expect, it } from 'vitest';
-import { readChatQuery } from '../chatQuery';
+import { readChatQuery, readChatSession } from '../chatQuery';
 
 describe('readChatQuery', () => {
 	it('decodes and trims the prompt the top search passes', () => {
@@ -29,6 +29,14 @@ describe('readChatQuery', () => {
 		expect(readChatQuery('?q=')).toEqual({ prompt: '', found: true, clearedSearch: '' });
 	});
 
+	it('drops the session parameter with a new prompt', () => {
+		expect(readChatQuery('?session=s1&q=hello&ui=next')).toEqual({
+			prompt: 'hello',
+			found: true,
+			clearedSearch: '?ui=next'
+		});
+	});
+
 	it('keeps every other parameter while removing q', () => {
 		expect(readChatQuery('?ui=next&q=hello&tab=one')).toEqual({
 			prompt: 'hello',
@@ -39,5 +47,13 @@ describe('readChatQuery', () => {
 
 	it('reads the first value when the query repeats q', () => {
 		expect(readChatQuery('?q=first&q=second').prompt).toBe('first');
+	});
+});
+
+describe('readChatSession', () => {
+	it('reads the session id and trims it', () => {
+		expect(readChatSession('?session=s1')).toBe('s1');
+		expect(readChatSession('?session=%20s2%20&ui=next')).toBe('s2');
+		expect(readChatSession('')).toBe('');
 	});
 });

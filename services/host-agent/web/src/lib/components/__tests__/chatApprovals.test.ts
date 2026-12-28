@@ -221,11 +221,10 @@ function statusFetch(url: string): Response {
 describe('chatController approval recovery and stop', () => {
 	it('restores a pending approval from run status after reload', async () => {
 		vi.stubGlobal('fetch', vi.fn(async (url: string) => statusFetch(url)));
-		sessionStorage.setItem('bloud.chat.current', 's1');
 		sessionStorage.setItem('bloud.chat.run.s1', 'run-1');
 		const chat = createChatController();
 
-		await chat.start();
+		await chat.start('s1');
 
 		const approval = chat.blocks.find((block) => block.type === 'approval');
 		expect(approval).toMatchObject({

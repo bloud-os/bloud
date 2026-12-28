@@ -150,11 +150,10 @@ describe('chatController run restore status', () => {
 
 	async function startWithSavedRun(runResponse: () => Response) {
 		vi.stubGlobal('sessionStorage', memoryStorage());
-		sessionStorage.setItem('bloud.chat.current', 's1');
 		sessionStorage.setItem('bloud.chat.run.s1', 'run-1');
 		vi.stubGlobal('fetch', restoreFetch(runResponse));
 		const chat = createChatController();
-		await chat.start();
+		await chat.start('s1');
 		return chat;
 	}
 
@@ -178,6 +177,27 @@ describe('chatController run restore status', () => {
 });
 
 describe('chatController session switching', () => {
+	it('opens the session named by the address on start', async () => {
+		const fetchMock = vi.fn(async (url: string) => {
+			if (url === '/api/chat/state') return jsonResponse({ state: 'ready' });
+			if (url === '/api/chat/sessions') return jsonResponse([{ id: 's2', title: 'Linked' }]);
+			if (url === '/api/chat/sessions/s2') {
+				return jsonResponse({
+					session: { id: 's2', title: 'Linked' },
+					blocks: [{ id: 'b1', type: 'assistant', text: 'from the link' }]
+				});
+			}
+			throw new Error(`unexpected ${url}`);
+		});
+		vi.stubGlobal('fetch', fetchMock);
+		const chat = createChatController();
+
+		await chat.start('s2');
+
+		expect(chat.currentId).toBe('s2');
+		expect(chat.blocks.map((block) => block.text)).toEqual(['from the link']);
+	});
+
 	it('ignores a slower response from a session the page already left', async () => {
 		let release: (value: Response) => void = () => {};
 		const slow = new Promise<Response>((resolve) => {

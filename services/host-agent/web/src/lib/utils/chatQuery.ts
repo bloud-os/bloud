@@ -8,6 +8,7 @@
  */
 
 export const CHAT_QUERY_PARAM = 'q';
+export const CHAT_SESSION_PARAM = 'session';
 
 export interface ChatQuery {
 	/** The decoded, trimmed prompt, or an empty string when no prompt arrived. */
@@ -25,6 +26,11 @@ export function readChatQuery(search: string): ChatQuery {
 	}
 	const prompt = (params.get(CHAT_QUERY_PARAM) ?? '').trim();
 	params.delete(CHAT_QUERY_PARAM);
+	params.delete(CHAT_SESSION_PARAM);
 	const rest = params.toString();
 	return { prompt, found: true, clearedSearch: rest ? `?${rest}` : '' };
+}
+
+export function readChatSession(search: string): string {
+	return (new URLSearchParams(search).get(CHAT_SESSION_PARAM) ?? '').trim();
 }

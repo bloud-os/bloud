@@ -1,20 +1,8 @@
 // SPDX-License-Identifier: AGPL-3.0-only
-/** The browser hints the chat page keeps: the current session and active run. */
+/** The browser hints the chat page keeps: the active run per session. */
 
-const CURRENT_KEY = 'bloud.chat.current';
 const RUN_PREFIX = 'bloud.chat.run.';
 const EVENT_PREFIX = 'bloud.chat.event.';
-
-export function savedSessionId(): string {
-	if (typeof sessionStorage === 'undefined') return '';
-	return sessionStorage.getItem(CURRENT_KEY) ?? '';
-}
-
-export function rememberSessionId(id: string) {
-	if (typeof sessionStorage === 'undefined') return;
-	if (id) sessionStorage.setItem(CURRENT_KEY, id);
-	else sessionStorage.removeItem(CURRENT_KEY);
-}
 
 function runKey(sessionId: string): string {
 	return RUN_PREFIX + sessionId;

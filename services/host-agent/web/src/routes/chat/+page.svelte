@@ -14,10 +14,19 @@
 	import { createChatController } from '$lib/components/chatController.svelte';
 	import { screenUiMode } from '$lib/uiMode';
 	import { uiMode } from '$lib/uiMode.svelte';
-	import { readChatQuery } from '$lib/utils/chatQuery';
+	import { CHAT_SESSION_PARAM, readChatQuery, readChatSession } from '$lib/utils/chatQuery';
 
 	const chat = createChatController();
 	const mode = $derived(screenUiMode('chat', uiMode.current));
+	const routeSessionId = $derived(readChatSession(page.url.search));
+
+	function sessionUrl(id: string): string {
+		const params = new URLSearchParams(page.url.search);
+		if (id) params.set(CHAT_SESSION_PARAM, id);
+		else params.delete(CHAT_SESSION_PARAM);
+		const search = params.toString();
+		return `/chat${search ? `?${search}` : ''}${page.url.hash}`;
+	}
 
 	// The top search hands a question in through `?q=`. Send it once, after the
 	// endpoint read answers, and drop the parameter so a reload cannot send it.
@@ -38,6 +47,33 @@
 		pendingPrompt = query.prompt;
 		const cleaned = `/chat${query.clearedSearch ?? ''}${url.hash}`;
 		void goto(resolve(cleaned as RouteId), {
+			replaceState: true,
+			noScroll: true,
+			keepFocus: true,
+			state: page.state
+		});
+	});
+
+	// The URL names the session. A change in the path opens that session, and
+	// a change in the controller (a new session id, a new chat, a delete) writes
+	// the path back with replaceState.
+	let lastRouteId: string | null = null;
+
+	$effect(() => {
+		if (!bootstrapped || chat.state?.state !== 'ready') return;
+		const id = routeSessionId;
+		if (id === lastRouteId) return;
+		lastRouteId = id;
+		if (id !== chat.currentId) void chat.switchSession(id);
+	});
+
+	$effect(() => {
+		if (!bootstrapped) return;
+		const id = chat.currentId;
+		if (id === routeSessionId) return;
+		// The query handoff owns its own navigation and clears q there.
+		if (new URLSearchParams(page.url.search).has('q')) return;
+		void goto(resolve(sessionUrl(id) as RouteId), {
 			replaceState: true,
 			noScroll: true,
 			keepFocus: true,
@@ -109,7 +145,7 @@
 	}
 
 	onMount(() => {
-		void chat.start().then(() => {
+		void chat.start(routeSessionId).then(() => {
 			bootstrapped = true;
 		});
 	});
