@@ -252,7 +252,7 @@ func parseCollectFlags(args []string) (changelogFlags, error) {
 		case "--since":
 			flags.since = nextValue(args, &i)
 		default:
-			return flags, fmt.Errorf("unknown flag %q (usage: ./bloud changelog collect [--bump major|minor|patch] [--version v1.2.3] [--since <ref>])", args[i])
+			return flags, fmt.Errorf("unknown flag %q (usage: ./bloud changelog collect [--bump patch] [--version v1.2.3] [--since <ref>])", args[i])
 		}
 	}
 	return flags, nil
@@ -267,6 +267,13 @@ func resolveCollectVersion(doc *changelogDoc, flags changelogFlags) (string, err
 	}
 	if !semverTagRe.MatchString(version) {
 		return "", fmt.Errorf("%q is not a release version (use the form v1.2.3)", version)
+	}
+	if head, ok := doc.newest(); ok {
+		headParts, _ := semverParts(head.Version)
+		versionParts, _ := semverParts(version)
+		if versionParts[0] != headParts[0] || versionParts[1] != headParts[1] {
+			return "", fmt.Errorf("%s changes the major or minor version from %s: this project only cuts patch versions", version, head.Version)
+		}
 	}
 	if _, taken := doc.find(version); taken {
 		return "", fmt.Errorf("%s already has a section for %s", changelogFile, version)
@@ -350,7 +357,7 @@ func printChangelogUsage() {
 		"",
 		"./bloud changelog collect [flags]",
 		"",
-		"  --bump major|minor|patch   The version to cut (default: patch)",
+		"  --bump patch               Raise only the patch number (default: patch)",
 		"  --version v1.2.3           The version to cut, instead of a bump",
 		"  --since <ref>              Collect since a ref (default: the newest v tag)",
 	} {

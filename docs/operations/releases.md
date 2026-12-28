@@ -9,7 +9,7 @@ The commands that carry the process:
 | Command | What it does |
 |---|---|
 | `./bloud changelog --check` | Reports a changelog that cannot be published from. A command in the fast validation tier. |
-| `./bloud changelog collect --bump <major\|minor\|patch>` | Gathers the entries of the pull requests merged since the last tag, and writes the next section into `CHANGELOG.md`. |
+| `./bloud changelog collect` | Gathers the entries of the pull requests merged since the last tag, and writes the next patch section into `CHANGELOG.md`. |
 | `./bloud changelog --notes <v> --out FILE` | Renders the release notes for one version. `./bloud release publish` writes this file. |
 | `./bloud changelog --check-pr FILE` | Checks one pull request body for its Changelog section. |
 | `./bloud release check [v]` | Reports every reason a publish would fail, and changes nothing. |
@@ -48,10 +48,10 @@ omit the change. That is why the check is a build failure rather than advice.
 ## Cutting a release
 
 A release is cut on GitHub, and merging its pull request is the approval. Open the
-**Cut release** workflow, choose the bump, and run it:
+**Cut release** workflow and run it:
 
 ```bash
-gh workflow run cut-release.yml -f bump=minor
+gh workflow run cut-release.yml
 ```
 
 That run gathers the entries from the `## Changelog` sections of the pull requests
@@ -140,8 +140,8 @@ the release PR for that version instead, or use the workflow path from the start
 | Flag | What it changes |
 |---|---|
 | `--yes` | Do it. Without it the run prints the plan, including the section it would write, and stops. |
-| `v0.3.0` | Name the version instead of taking the next patch. |
-| `--bump minor` | Take the next minor (or `major`) instead of the next patch. |
+| `v0.2.15` | Name the version instead of taking the next patch. |
+| `--bump patch` | Raise the patch number. Bloud cuts patch releases only. |
 
 `./bloud release check [v]` runs the same gate and changes nothing.
 
@@ -218,13 +218,9 @@ architectures.
   say is a release that should not exist yet.
 - the version already has a section, or is not newer than the newest one.
 
-Pick the bump by what changed:
-
-| Bump | Use it when |
-|---|---|
-| `patch` | Fixes only. No new capability, and no change an operator must act on. |
-| `minor` | A new capability: an app, a setting, a contract, a command. |
-| `major` | A change an operator must act on to upgrade: a data migration with no rollback, or a removed interface. |
+Bloud cuts patch releases only. Every release raises the patch number, and the
+release commands refuse a minor or major bump. `./bloud changelog --check`
+rejects a section that changes the major or minor version.
 
 ### When there is no tag to start from
 

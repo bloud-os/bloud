@@ -11,7 +11,7 @@ const changelogFixture = `# Changelog
 
 The changes Bloud publishes, newest first.
 
-## [v0.2.0] - 2026-02-10
+## [v0.2.1] - 2026-02-10
 
 ### Added
 
@@ -21,7 +21,7 @@ The changes Bloud publishes, newest first.
 
 - Stop the waiting page from swallowing an app's own 503 (#311).
 
-## [v0.1.0] - 2026-01-31
+## [v0.2.0] - 2026-01-31
 
 ### Added
 
@@ -41,8 +41,8 @@ func TestParseChangelog(t *testing.T) {
 		t.Fatalf("releases = %d, want 2", len(doc.Releases))
 	}
 	head := doc.Releases[0]
-	if head.Version != "v0.2.0" || head.Date != "2026-02-10" {
-		t.Fatalf("head = %+v, want v0.2.0 2026-02-10", head)
+	if head.Version != "v0.2.1" || head.Date != "2026-02-10" {
+		t.Fatalf("head = %+v, want v0.2.1 2026-02-10", head)
 	}
 	if len(head.Entries) != 2 {
 		t.Fatalf("head entries = %d, want 2", len(head.Entries))
@@ -131,7 +131,7 @@ func TestValidateChangelog(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	if problems := validateChangelog(doc, "v0.2.0"); len(problems) != 0 {
+	if problems := validateChangelog(doc, "v0.2.1"); len(problems) != 0 {
 		t.Fatalf("problems = %v, want none", problems)
 	}
 
@@ -165,11 +165,21 @@ func TestValidateChangelog(t *testing.T) {
 	// tag, so a head newer than the newest tag is a pending release, not a
 	// gap: the gate is for the tag's own section.
 	pending := &changelogDoc{Releases: []changelogRelease{
-		{Version: "v0.3.0", Date: "2026-02-20", Entries: []changelogEntry{{Category: "Added", Text: "z"}}},
+		{Version: "v0.2.1", Date: "2026-02-20", Entries: []changelogEntry{{Category: "Added", Text: "z"}}},
 		{Version: "v0.2.0", Date: "2026-02-10", Entries: []changelogEntry{{Category: "Added", Text: "x"}}},
 	}}
 	if problems := validateChangelog(pending, "v0.2.0"); len(problems) != 0 {
 		t.Fatalf("problems = %v, want none: a pending section above the newest tag is a release branch", problems)
+	}
+
+	minorBump := &changelogDoc{Releases: []changelogRelease{
+		{Version: "v0.3.0", Date: "2026-02-20", Entries: []changelogEntry{{Category: "Added", Text: "z"}}},
+		{Version: "v0.2.0", Date: "2026-02-10", Entries: []changelogEntry{{Category: "Added", Text: "x"}}},
+	}}
+	if problems := validateChangelog(minorBump, "v0.2.0"); len(problems) == 0 {
+		t.Fatal("a section that raises the minor version validated clean")
+	} else if !strings.Contains(problems[0], "only raise the patch number") {
+		t.Fatalf("problems = %v, want the patch-only message", problems)
 	}
 }
 
@@ -180,7 +190,7 @@ func TestRenderReleaseNotes(t *testing.T) {
 	}
 	head, _ := doc.newest()
 	notes := renderReleaseNotes(head)
-	if strings.Contains(notes, "v0.2.0") {
+	if strings.Contains(notes, "v0.2.1") {
 		t.Fatalf("notes carry the version heading, which the release title already prints:\n%s", notes)
 	}
 	if !strings.HasPrefix(notes, "### Added\n") {
@@ -220,19 +230,13 @@ func TestNextVersion(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	cases := []struct{ bump, want string }{
-		{"patch", "v0.2.1"},
-		{"minor", "v0.3.0"},
-		{"major", "v1.0.0"},
+	if got, err := nextVersion(doc, "patch"); err != nil || got != "v0.2.2" {
+		t.Fatalf("patch bump = %q, %v; want v0.2.2", got, err)
 	}
-	for _, tc := range cases {
-		got, err := nextVersion(doc, tc.bump)
-		if err != nil || got != tc.want {
-			t.Fatalf("bump %s = %q, %v; want %q", tc.bump, got, err, tc.want)
+	for _, bump := range []string{"minor", "major", "huge"} {
+		if _, err := nextVersion(doc, bump); err == nil {
+			t.Fatalf("bump %s succeeded; this project only cuts patch versions", bump)
 		}
-	}
-	if _, err := nextVersion(doc, "huge"); err == nil {
-		t.Fatal("an unknown bump succeeded")
 	}
 }
 
@@ -259,15 +263,15 @@ func TestInsertRelease(t *testing.T) {
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	rel := changelogRelease{Version: "v0.3.0", Date: "2026-03-01", Entries: []changelogEntry{{Category: "Added", Text: "New thing."}}}
+	rel := changelogRelease{Version: "v0.2.2", Date: "2026-03-01", Entries: []changelogEntry{{Category: "Added", Text: "New thing."}}}
 	out := insertRelease(doc, rel)
-	if len(out.Releases) != 3 || out.Releases[0].Version != "v0.3.0" {
+	if len(out.Releases) != 3 || out.Releases[0].Version != "v0.2.2" {
 		t.Fatalf("insert did not put the new section on top: %v", out.Releases)
 	}
 	if len(doc.Releases) != 2 {
 		t.Fatal("insertRelease mutated the document it was given")
 	}
-	if problems := validateChangelog(out, "v0.3.0"); len(problems) != 0 {
+	if problems := validateChangelog(out, "v0.2.2"); len(problems) != 0 {
 		t.Fatalf("problems after insert = %v", problems)
 	}
 }

@@ -122,11 +122,12 @@ jobs:
               echo "::error::$version is not newer than $newest. Releases go newest first; a section out of order is a changelog mistake, not a release."
               exit 1
             fi
-            # The commit that added the heading, which is the release commit. A
-            # merge does not show for a path unless it changed it itself, so this
-            # names the branch commit for a merge and the squash commit for a
-            # squash, and both are right.
-            commit=$(git log -S"## [$version]" --format=%H -- CHANGELOG.md | tail -n1)
+            # The newest commit that changed the count of the heading, which is
+            # the release commit. A merge does not show for a path unless it
+            # changed it itself, so this names the branch commit for a merge and
+            # the squash commit for a squash. Newest, not oldest: a version
+            # string that appeared earlier in history must not capture the tag.
+            commit=$(git log -S"## [$version]" --format=%H -- CHANGELOG.md | head -n1)
             if [ -z "$commit" ]; then
               echo "::error::no commit in this history added the $version section"
               exit 1

@@ -35,15 +35,6 @@ name: Cut release
 
 on:
   workflow_dispatch:
-    inputs:
-      bump:
-        description: Which part of the version to raise
-        type: choice
-        options:
-          - patch
-          - minor
-          - major
-        default: minor
 
 # One cut at a time. Two runs read the same newest tag and would raise the same
 # version twice, and a queued run must wait rather than cancel a run that may
@@ -101,7 +92,8 @@ jobs:
         id: cut
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BUMP: ${{ inputs.bump }}
+          # Bloud cuts patch releases only, so this run takes no bump choice.
+          BUMP: patch
         run: |
           set -euo pipefail
           newest=$(git tag --sort=-v:refname --list 'v[0-9]*' | head -n1)
