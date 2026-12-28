@@ -1,7 +1,7 @@
 # Chat
 
 **Status:** Shipped.
-**Last updated:** 2026-12-26
+**Last updated:** 2026-12-27
 
 The chat page is a thin proxy over the Hermes assistant. Host-agent keeps no
 agent loop, no chat tools, no separate MCP client, and no chat store. Hermes owns
@@ -29,6 +29,17 @@ Hermes version. The page polls `starting` and `error` until the state changes.
 When the state is `ready` and the conversation is empty, the page shows an empty
 state with suggestions for the next prompt. The classic and next views share one
 controller, so a session switch keeps the same transcript state in both views.
+
+The next-look page fills the viewport with one slim conversation header. The
+header carries the sessions toggle, the current title, the New chat button, and
+the Connect an agent menu. The sessions column starts closed, and the browser
+remembers its open state in `localStorage`. The column offers chat search, and
+each row shows rename and delete controls on hover or keyboard focus. Below the
+900px breakpoint the column overlays the card with a scrim. Escape closes it
+and returns focus to the toggle.
+
+The transcript follows the bottom of the conversation while the reader stays
+near it. A Jump to latest button appears when the reader scrolls away.
 
 ## Routes
 
@@ -94,14 +105,17 @@ substituted.
 
 ## Tool cards
 
-Each tool call renders a card with the provider icon and display name, the tool
-name, and the tier badge for `bloud-mcp` tools. A running card shows a pulse. A
-completed card shows the result state. A failed card shows `failed`.
+Consecutive tool calls fold into one tool group. The group heading names the
+count and the sum of the tool durations. Each tool call is a compact card with
+the provider icon and display name, the tool name, the tier badge for `bloud-mcp`
+tools, and its state icon. A running card shows a pulse. A completed card shows a
+check mark. A failed card shows `failed`.
 
-A `bloud-mcp` card adds the effect sentence from the `pkg/mcp` tool table, with
-the target substituted. `bloud_app_exec` also shows the command in a monospace
-block. A wrapper tool card shows the app identity and the preview that Hermes
-sent. A native Hermes tool shows a plain label.
+A card opens to show its effect sentence from the `pkg/mcp` tool table, with the
+target substituted, its command or input, and links to the target app and logs
+when the app is installed. A wrapper tool card shows the app identity and the
+preview that Hermes sent. A native Hermes tool shows a plain label. The reasoning
+summary shows a short preview of its text and a duration when one is present.
 
 Hermes redacts secrets before egress. The proxy passes its previews and
 descriptions through. The proxy does not add argument values from its own store.
@@ -130,11 +144,12 @@ After an answer, the card collapses to one line: "Approved once", "Approved for
 this chat", or "Denied". That line stays in the stored transcript. Cards are keyed
 by `request_id`, so a run can show several requests in order.
 
-The operator turns MCP writes on with the checkbox under "Connect an agent" on
-the chat page. When `mcp_write_enabled` is off, the proxy answers `deny` for a `bloud-mcp`
-`change` or `destructive` tool. The card says agent changes are off and points
-to the checkbox under "Connect an agent". The tool never runs. The setting is
-the capability; the card is the consent.
+The operator turns MCP writes on with the checkbox under "Connect an agent" in
+the chat header menu. The same menu shows the endpoint address and the agent
+bearer controls. When `mcp_write_enabled` is off, the proxy answers `deny` for a
+`bloud-mcp` `change` or `destructive` tool. The card says agent changes are off
+and points to the checkbox under "Connect an agent". The tool never runs. The
+setting is the capability; the card is the consent.
 
 The approval route accepts only a choice that the matching `approval.request`
 offered, and it never adds `always`. Hermes enforces the ask rule, so a mode
