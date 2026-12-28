@@ -4,7 +4,7 @@
 
 The catalog ID is `immich-mcp`, named after the upstream project it runs:
 [`drolosoft/immich-photo-manager`](https://github.com/drolosoft/immich-photo-manager),
-image `ghcr.io/drolosoft/immich-photo-manager:2.0.14`, pinned by tag and by
+image `ghcr.io/drolosoft/immich-photo-manager:2.0.16`, pinned by tag and by
 index digest.
 
 It exposes the Immich photo library to an MCP harness as a tool namespace:
@@ -17,7 +17,7 @@ The app is two containers:
 
 | Node | Image | Publishes | Owns |
 |---|---|---|---|
-| `apps-immich-mcp` | `ghcr.io/drolosoft/immich-photo-manager:2.0.14` | nothing | the MCP server |
+| `apps-immich-mcp` | `ghcr.io/drolosoft/immich-photo-manager:2.0.16` | nothing | the MCP server |
 | `apps-immich-mcp-gate` | `docker.io/library/nginx:1.31-alpine` | 8626 | the bearer check, and the only door |
 
 Each node has its own configurator, the way the `ha-mcp` and `hindsight` gates

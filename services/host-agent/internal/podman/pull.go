@@ -294,7 +294,8 @@ func pullErrorMessage(event jsonmessage.JSONMessage) string {
 	if event.Error != nil && event.Error.Message != "" {
 		return event.Error.Message
 	}
-	return event.ErrorMessage
+	// An older podman can send a pull error only in the deprecated field.
+	return event.ErrorMessage //nolint:staticcheck // SA1019: podman may send only this field
 }
 
 // runExecPull pulls an image via the podman CLI (no progress reporting).

@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	nettypes "github.com/containers/common/libnetwork/types"
 	"github.com/containers/podman/v5/pkg/specgen"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	nettypes "go.podman.io/common/libnetwork/types"
 )
 
 // versionedPrefix matches the API version the bindings put in front of every

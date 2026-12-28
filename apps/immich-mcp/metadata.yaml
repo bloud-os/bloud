@@ -63,7 +63,7 @@ containers:
     # (amd64 and arm64). Upstream live-tests every release against real Immich
     # 2.7.5 and 3.1.0 over all 94 tools, so a bump is a review of the tool
     # surface rather than a dependency refresh.
-    image: ghcr.io/drolosoft/immich-photo-manager:2.0.14@sha256:7486f483c9d47563aa4167d00dfaf901c71aa85cb214239da98764154b0264e1
+    image: ghcr.io/drolosoft/immich-photo-manager:2.0.16@sha256:9a915654335c35641577d2866828110249a2d40619003e1f92cf394515e73d30
     network: apps-net
     restartPolicy: always
     environment:

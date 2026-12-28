@@ -409,7 +409,16 @@ func vaultwardenExchange(t *testing.T, b *ssoBrowser, code, verifier string) vau
 		"deviceIdentifier": {"11111111-2222-3333-4444-555555555555"},
 		"deviceName":       {"bloud-e2e"},
 	}
-	resp, body := b.post(vaultwardenPublicURL()+"/identity/connect/token", "application/x-www-form-urlencoded", form.Encode())
+	// Vaultwarden 1.38.0 refuses the exchange when the client does not state
+	// its version: the server reads the header to pick the encryption format.
+	// Real clients send it; the simulated one must too.
+	req, err := http.NewRequest(http.MethodPost, vaultwardenPublicURL()+"/identity/connect/token", strings.NewReader(form.Encode()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	req.Header.Set("Bitwarden-Client-Version", "2026.11.5")
+	resp, body := b.do(req)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("POST /identity/connect/token = %d %s", resp.StatusCode, body)
 	}

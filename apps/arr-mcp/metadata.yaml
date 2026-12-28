@@ -94,7 +94,7 @@ containers:
     # digest carries the evidence. Multi-arch (amd64 and arm64). Upstream ships
     # several releases a day, so a bump is a review of the tool surface rather
     # than a dependency refresh.
-    image: ghcr.io/bardesss/arr-mcp:2.8.1@sha256:a19226acca5718df6a82f26834aeb02e4e7f404f9d9cafa880407a2e4172ad6a
+    image: ghcr.io/bardesss/arr-mcp:2.11.4@sha256:bcc1de83c55f932e6da94637e0f25505d570d3159f786a1110daf480be2946cc
     network: apps-net
     restartPolicy: always
     environment:
