@@ -6,7 +6,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import type { RouteId } from '$app/types';
+	import type { Pathname } from '$app/types';
 	import Icon from '$lib/components/Icon.svelte';
 	import NextShell from '$lib/components/NextShell.svelte';
 	import LoadingShell from '$lib/components/LoadingShell.svelte';
@@ -92,7 +92,7 @@
 		});
 		if (!result.flag) return;
 		uiMode.choose(result.flag);
-		const target = resolve(result.url as RouteId);
+		const target = resolve(result.url as Pathname);
 		void goto(target, {
 			replaceState: true,
 			noScroll: true,

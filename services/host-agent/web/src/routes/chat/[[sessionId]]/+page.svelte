@@ -4,7 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import type { RouteId } from '$app/types';
+	import type { Pathname } from '$app/types';
 	import ChatComposer from '$lib/components/ChatComposer.svelte';
 	import ChatSessions from '$lib/components/ChatSessions.svelte';
 	import ChatTranscript from '$lib/components/ChatTranscript.svelte';
@@ -14,19 +14,11 @@
 	import { createChatController } from '$lib/components/chatController.svelte';
 	import { screenUiMode } from '$lib/uiMode';
 	import { uiMode } from '$lib/uiMode.svelte';
-	import { CHAT_SESSION_PARAM, readChatQuery, readChatSession } from '$lib/utils/chatQuery';
+	import { readChatQuery } from '$lib/utils/chatQuery';
 
 	const chat = createChatController();
 	const mode = $derived(screenUiMode('chat', uiMode.current));
-	const routeSessionId = $derived(readChatSession(page.url.search));
-
-	function sessionUrl(id: string): string {
-		const params = new URLSearchParams(page.url.search);
-		if (id) params.set(CHAT_SESSION_PARAM, id);
-		else params.delete(CHAT_SESSION_PARAM);
-		const search = params.toString();
-		return `/chat${search ? `?${search}` : ''}${page.url.hash}`;
-	}
+	const routeSessionId = $derived(page.params.sessionId ?? '');
 
 	// The top search hands a question in through `?q=`. Send it once, after the
 	// endpoint read answers, and drop the parameter so a reload cannot send it.
@@ -46,7 +38,7 @@
 		autoSent = false;
 		pendingPrompt = query.prompt;
 		const cleaned = `/chat${query.clearedSearch ?? ''}${url.hash}`;
-		void goto(resolve(cleaned as RouteId), {
+		void goto(resolve(cleaned as Pathname), {
 			replaceState: true,
 			noScroll: true,
 			keepFocus: true,
@@ -73,12 +65,17 @@
 		if (id === routeSessionId) return;
 		// The query handoff owns its own navigation and clears q there.
 		if (new URLSearchParams(page.url.search).has('q')) return;
-		void goto(resolve(sessionUrl(id) as RouteId), {
+		const options = {
 			replaceState: true,
 			noScroll: true,
 			keepFocus: true,
 			state: page.state
-		});
+		};
+		if (id) {
+			void goto(resolve('/chat/[[sessionId]]', { sessionId: encodeURIComponent(id) }), options);
+		} else {
+			void goto(resolve('/chat'), options);
+		}
 	});
 
 	$effect(() => {

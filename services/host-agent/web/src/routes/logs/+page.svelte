@@ -3,7 +3,7 @@
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import type { RouteId } from '$app/types';
+	import type { Pathname } from '$app/types';
 	import Button from '$lib/components/Button.svelte';
 	import Icon from '$lib/components/Icon.svelte';
 	import {
@@ -67,7 +67,7 @@
 	function chooseApp(value: string) {
 		const target =
 			value === ALL_APPS ? '/logs' : `/logs?app=${encodeURIComponent(value)}`;
-		void goto(resolve(target as RouteId), {
+		void goto(resolve(target as Pathname), {
 			replaceState: true,
 			noScroll: true,
 			keepFocus: true,

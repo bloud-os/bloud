@@ -289,12 +289,12 @@ export default async function ({ api, page, check, note, shot, session, harness,
     await search.press('Enter');
     await check.must('the search opens Chat and sends the question', async () => {
       await page.waitForURL(
-        (url) =>
-          url.pathname === '/chat' && url.searchParams.has('session') && !url.searchParams.has('q'),
+        (url) => url.pathname.startsWith('/chat/') && !url.searchParams.has('q'),
         { timeout: 20_000 }
       );
-      check.ok(
-        new URL(page.url()).searchParams.get('session'),
+      check.match(
+        new URL(page.url()).pathname,
+        /^\/chat\/[^/]+$/,
         'the search session has its own address'
       );
       await harness.waitFor(
@@ -340,7 +340,7 @@ export default async function ({ api, page, check, note, shot, session, harness,
     await check.poll('the direct address sends once', async () => turnRequests.length === beforeDirect + 1, 10_000);
     await check.poll(
       'the direct session has its own address',
-      async () => Boolean(new URL(page.url()).searchParams.get('session')),
+      async () => /^\/chat\/[^/]+$/.test(new URL(page.url()).pathname),
       10_000
     );
 

@@ -3,7 +3,7 @@
 	import type { Snippet } from 'svelte';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import type { RouteId } from '$app/types';
+	import type { Pathname } from '$app/types';
 	import Icon from './Icon.svelte';
 	import NextAppSheet from '$lib/next/NextAppSheet.svelte';
 	import { appSheet } from '$lib/next/appSheet.svelte';
@@ -31,7 +31,7 @@
 	const admin = select(isAdmin);
 
 	interface NavItem {
-		href: RouteId;
+		href: Pathname;
 		label: string;
 		icon: string;
 		adminOnly: boolean;
@@ -49,7 +49,7 @@
 	// Advanced, Terminal, and Logs sit under Settings in the reference navigation.
 	const SETTINGS_SECTION = new Set(['/advanced', '/terminal', '/logs']);
 
-	function isActive(href: RouteId): boolean {
+	function isActive(href: Pathname): boolean {
 		if (href === '/settings') {
 			return (
 				currentPath === '/settings' ||

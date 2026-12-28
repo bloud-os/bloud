@@ -13,7 +13,7 @@
 	import { replaceState } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
-	import type { RouteId } from '$app/types';
+	import type { Pathname } from '$app/types';
 	import type { ITheme, Terminal } from '@xterm/xterm';
 	import type { FitAddon } from '@xterm/addon-fit';
 	import '@xterm/xterm/css/xterm.css';
@@ -206,7 +206,7 @@
 	function switchApp(appId: string): void {
 		if (!appId || appId === selected) return;
 		const target = `/terminal${terminalAppQuery(appId)}`;
-		replaceState(resolve(target as RouteId), page.state);
+		replaceState(resolve(target as Pathname), page.state);
 	}
 
 	function startNewSession(): void {

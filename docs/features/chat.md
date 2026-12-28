@@ -63,9 +63,9 @@ The proxy takes one turn at a time per session. A second `POST /api/chat/turns`
 for a session with an active run answers 409. The page has no regenerate control,
 because Hermes has no regenerate call.
 
-Each session has its own address, `/chat?session=<session_id>`. The address
-opens that session, and a new session writes its id to the address after the
-first turn. `/chat` starts an empty conversation. The page saves the active
+Each session has its own address, `/chat/<session_id>`. The address opens that
+session, and a new session writes its id to the address after the first turn.
+`/chat` starts an empty conversation. The page saves the active
 run id in `sessionStorage` for each session. After a reload it calls
 `GET /api/chat/runs/{run_id}`. A run in `waiting_for_approval` returns its
 approval card again. A run in `running` reattaches to the event stream with

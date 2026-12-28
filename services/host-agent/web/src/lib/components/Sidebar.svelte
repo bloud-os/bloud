@@ -9,7 +9,7 @@
 	import { uiMode } from '$lib/uiMode.svelte';
 	import { uiModeToggleLabel } from '$lib/uiMode';
 	import { resolve } from '$app/paths';
-	import type { RouteId } from '$app/types';
+	import type { Pathname } from '$app/types';
 
 	interface Props {
 		/** Desktop rail collapsed to icons. Ignored below the drawer breakpoint. */
@@ -56,7 +56,7 @@
 	const installed = select(gridApps);
 
 	interface NavItem {
-		href: RouteId;
+		href: Pathname;
 		label: string;
 		icon: string;
 		adminOnly: boolean;

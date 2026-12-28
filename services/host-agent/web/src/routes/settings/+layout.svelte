@@ -4,7 +4,7 @@
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { resolve } from '$app/paths';
-	import type { RouteId } from '$app/types';
+	import type { Pathname } from '$app/types';
 	import Icon from '$lib/components/Icon.svelte';
 	import { isAdmin, select } from '$lib/store';
 	import { screenUiMode } from '$lib/uiMode';
@@ -30,7 +30,7 @@
 	});
 
 	interface Tab {
-		href: RouteId;
+		href: Pathname;
 		label: string;
 	}
 
