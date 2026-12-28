@@ -64,7 +64,7 @@ func (c *Client) ExecStream(ctx context.Context, container string, cmd []string,
 	if err != nil {
 		return nil, err
 	}
-	createConfig := &handlers.ExecCreateConfig{ExecConfig: dockerContainer.ExecOptions{
+	createConfig := &handlers.ExecCreateConfig{ExecOptions: dockerContainer.ExecOptions{
 		Cmd:          cmd,
 		AttachStdin:  true,
 		AttachStdout: true,

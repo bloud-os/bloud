@@ -6,8 +6,8 @@ import (
 	"context"
 	"fmt"
 
-	nettypes "github.com/containers/common/libnetwork/types"
 	"github.com/containers/podman/v5/pkg/bindings/network"
+	nettypes "go.podman.io/common/libnetwork/types"
 )
 
 // EnsureNetwork creates a network if it does not already exist. DNSEnabled

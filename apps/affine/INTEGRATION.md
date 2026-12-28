@@ -8,7 +8,7 @@ containers, wires its built-in OIDC client to the Bloud identity provider
 (Authentik), and bootstraps the first-run owner account, so users reach a
 sign-in button, not a setup wizard.
 
-- Image: `ghcr.io/toeverything/affine:0.27.4` (pinned)
+- Image: `ghcr.io/toeverything/affine:0.27.5` (pinned)
 - SSO strategy: `native-oidc` (callback `/oauth/callback`)
 - Public URL: `http://affine.localhost:8080` (app subdomain on the Bloud base
   domain; `affine.<host>:3010` direct for debugging)

@@ -7,7 +7,7 @@ environments: templates define a workspace, and Coder builds and serves it on
 demand. Bloud installs the control plane as two containers and makes the Bloud
 identity provider its sign-in.
 
-- Image: `ghcr.io/coder/coder:v2.39.6` (pinned).
+- Image: `ghcr.io/coder/coder:v2.39.9` (pinned).
 - SSO strategy: `native-oidc` (callback `/api/v2/users/oidc/callback`).
 - Public URL: `http://coder.localhost:8080`. Debug port: `localhost:7080`.
 - Database: its own `postgres:18` sidecar on the `coder-internal` network.

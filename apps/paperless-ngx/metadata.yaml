@@ -104,7 +104,7 @@ containers:
       retries: 30
 
   - name: apps-paperless-ngx
-    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.0
+    image: ghcr.io/paperless-ngx/paperless-ngx:3.6.3
     networks:
       - paperless-internal
       - apps-net

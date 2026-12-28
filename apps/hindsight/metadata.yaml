@@ -5,7 +5,7 @@ description: Agent memory server that lets an AI agent retain facts, recall them
 category: infrastructure
 port: 9999
 # Measured by summing the amd64 manifest layer sizes of the three images after
-# pulling: Hindsight 488 MB, pgvector/pgvector:0.8.7-pg16 159 MB, nginx:1.29-alpine
+# pulling: Hindsight 488 MB, pgvector/pgvector:0.8.7-pg16 159 MB, nginx:1.31-alpine
 # 55 MB. A registry publishes no uncompressed layer sizes, so this is a sum of
 # compressed bytes, the same basis every other app's estimate uses.
 #
@@ -394,7 +394,7 @@ containers:
   # not own. What the gate does own is the locked shape: while either credential
   # is missing it serves neither surface. See gate.go.
   - name: apps-hindsight-gate
-    image: docker.io/library/nginx:1.29-alpine
+    image: docker.io/library/nginx:1.31-alpine
     network: apps-net
     # The server's credentials are what the route is built from, and the server
     # node's PreStart is what mints them, so the gate is ordered after it.

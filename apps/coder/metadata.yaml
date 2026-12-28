@@ -56,7 +56,7 @@ containers:
       retries: 10
 
   - name: apps-coder
-    image: ghcr.io/coder/coder:v2.39.6
+    image: ghcr.io/coder/coder:v2.39.9
     networks:
       - coder-internal
       - apps-net
