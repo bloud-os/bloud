@@ -120,7 +120,7 @@ containers:
   # it is idempotent and keeps the ordering guarantee (migrations complete
   # before the server accepts traffic) in a single node.
   - name: apps-affine
-    image: ghcr.io/toeverything/affine:0.27.5
+    image: ghcr.io/toeverything/affine:0.27.4
     networks:
       - affine-internal
       - apps-net

@@ -904,9 +904,8 @@ address.
 
 ## Verified Facts (AFFiNE 0.27.4)
 
-Measured against `ghcr.io/toeverything/affine:0.27.4`, not read from documentation.
-The pin moved to 0.27.5 after this measurement, a patch release. The measurement
-covers 0.27.4 only. These are the facts the design rests on. The built-in MCP
+Measured against `ghcr.io/toeverything/affine:0.27.4`, the pinned image, not read
+from documentation. These are the facts the design rests on. The built-in MCP
 endpoint is listed because its shape is why the wrapper exists, not because Bloud
 uses it.
 
