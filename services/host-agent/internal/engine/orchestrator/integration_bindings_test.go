@@ -727,6 +727,8 @@ func TestBuildIntegrations_ZeroContainerProviderUsesFrontDoor(t *testing.T) {
 	out := orch.buildIntegrations("hermes", consumer)
 	require.Len(t, out.MCPServers, 1)
 	binding := out.MCPServers[0]
+	assert.True(t, binding.Installed, "the front door replaces the address, not the identity: an installed provider stays installed")
+	assert.Equal(t, "bloud-mcp", binding.App, "the binding names the app that serves it")
 	assert.Equal(t, "http://localhost:8080", binding.LocalURL, "host-networked consumers dial the front door")
 	assert.Equal(t, "http://host.docker.internal:8080", binding.BaseURL, "bridge consumers dial the host gateway on the same port")
 	assert.Equal(t, "bloud", binding.ServerName)
