@@ -1,5 +1,23 @@
 # Changelog
 
+## [v0.2.16] - 2026-12-29
+
+### Added
+
+- The Arr MCP server gains playback details and a read-only Tracearr adapter. (#335)
+- Each chat conversation now has its own address, so you can reload, bookmark, or share it. (#331)
+
+### Changed
+
+- Vaultwarden 1.38.0 refuses sign-ins from clients that do not state their version. (#335)
+- The Home Assistant, Paperless-ngx, Forgejo, Radicale, Tuwunel, Coder, Prowlarr, Lidarr, Sonarr, and qBittorrent images move to their newest stable releases. (#335)
+
+### Fixed
+
+- The Bloud MCP tools now appear in Hermes chat, so the agent can list and change the instance again. (#336)
+- Vaultwarden moves to 1.38.0, which carries two upstream security fixes. (#335)
+- Cinny moves to v5.0.3, which carries a crypto library security upgrade. (#335)
+
 ## [v0.2.15] - 2026-12-27
 
 ### Added
