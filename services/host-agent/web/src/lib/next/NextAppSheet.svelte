@@ -32,7 +32,7 @@
 		useCatalog
 	} from '$lib/store';
 	import { getAppUrl } from '$lib/utils/appUrl';
-	import { formatAppName, formatSizeMB } from '$lib/utils/format';
+	import { formatTitle, formatSizeMB } from '$lib/utils/format';
 
 	const catalog = useCatalog();
 	const catalogData = select(catalogView);
@@ -67,9 +67,9 @@
 	const lifecycle = $derived(sheetLifecycle(installed?.status));
 	const derivedApp = $derived(!!(app?.agentRuntime || app?.agentToolsFor?.length));
 	const displayName = $derived(
-		app?.displayName || installed?.display_name || (appId ? formatAppName(appId) : '')
+		app?.displayName || installed?.display_name || (appId ? formatTitle(appId) : '')
 	);
-	const categoryLabel = $derived(app?.category ? formatAppName(app.category) : '');
+	const categoryLabel = $derived(app?.category ? formatTitle(app.category) : '');
 	const sizeLabel = $derived(formatSizeMB(app?.estimatedSizeMB));
 	const appUrl = $derived(browser && appId ? getAppUrl(appId) : '');
 	const address = $derived(displayAppAddress(appUrl));

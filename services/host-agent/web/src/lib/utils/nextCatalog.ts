@@ -7,7 +7,7 @@ import type { CatalogApp } from '$lib/types';
 import type { AppProgress } from '$lib/store';
 import { filterCatalogApps } from './catalogBrowse';
 import { catalogCardLabel, catalogCardState } from './catalogCard';
-import { formatAppName } from './format';
+import { formatTitle } from './format';
 
 export interface NextCatalogFilter {
 	query: string;
@@ -100,7 +100,7 @@ function availableView(app: CatalogApp, accessibleLabel: string): NextCatalogCar
 /** The badge, action, and accessible name one catalog card shows. */
 export function nextCatalogCardView(app: CatalogApp, status?: string | null): NextCatalogCardView {
 	const cardState = catalogCardState(status);
-	const displayName = app.displayName || formatAppName(app.catalogId);
+	const displayName = app.displayName || formatTitle(app.catalogId);
 	const accessibleLabel = catalogCardLabel(displayName, cardState);
 
 	switch (cardState) {

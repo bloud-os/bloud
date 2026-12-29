@@ -8,7 +8,7 @@
  */
 
 import type { AppStatus, CatalogApp } from '$lib/types';
-import { formatAppName } from '$lib/utils/format';
+import { formatTitle } from '$lib/utils/format';
 
 export interface SearchInstalledApp {
 	catalog_id: string;
@@ -69,7 +69,7 @@ function displayNameOf(
 ): string {
 	if (installed?.display_name) return installed.display_name;
 	if (catalog?.displayName) return catalog.displayName;
-	return formatAppName(id);
+	return formatTitle(id);
 }
 
 function toSearchApp(

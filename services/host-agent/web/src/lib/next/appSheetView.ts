@@ -9,7 +9,7 @@
  */
 
 import type { CatalogApp, CatalogAppWithRelations } from '$lib/types';
-import { formatAppName } from '$lib/utils/format';
+import { formatTitle } from '$lib/utils/format';
 
 const SYSTEM_APP_IDS: ReadonlySet<string> = new Set(['traefik', 'authentik']);
 
@@ -43,7 +43,7 @@ function toChips(
 		const app = byId[id];
 		if (app && isSystemPlumbing(app)) continue;
 		seen.add(id);
-		chips.push({ id, displayName: app?.displayName || formatAppName(id) });
+		chips.push({ id, displayName: app?.displayName || formatTitle(id) });
 	}
 	return chips;
 }
@@ -230,7 +230,7 @@ function signInItem(app: CatalogApp): SetupItem {
 export function setupItems(app: CatalogApp, address: string): SetupItem[] {
 	const items: SetupItem[] = [{ icon: 'globe', title: 'HTTPS address', detail: address }];
 	if (isMcpHelper(app)) {
-		const name = app.displayName || formatAppName(app.catalogId);
+		const name = app.displayName || formatTitle(app.catalogId);
 		items.push({
 			icon: 'plug',
 			title: 'Agent connection',

@@ -6,8 +6,8 @@
  * rollover, out-of-range percentages) are unit-testable.
  */
 
-/** Capitalize the first letter of a catalog id for display. */
-export function formatAppName(name: string): string {
+/** Capitalize the first letter of a name for display. */
+export function formatTitle(name: string): string {
 	return name.charAt(0).toUpperCase() + name.slice(1);
 }
 

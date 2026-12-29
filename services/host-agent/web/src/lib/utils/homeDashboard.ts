@@ -8,7 +8,7 @@
 
 import type { StorageStats } from '$lib/clients/generated/types';
 import type { App } from '$lib/types';
-import { formatBytes } from './format';
+import { formatBytes, formatTitle } from './format';
 
 export type Tone = 'ok' | 'warn' | 'neutral';
 
@@ -96,7 +96,7 @@ export function greetingForHour(hour: number): string {
 export function greetingLine(now: Date, username: string): string {
 	const salutation = greetingForHour(now.getHours());
 	const name = username.trim();
-	return name ? `${salutation}, ${name}` : salutation;
+	return name ? `${salutation}, ${formatTitle(name)}` : salutation;
 }
 
 /** Host uptime in seconds, as the Server card prints it. */

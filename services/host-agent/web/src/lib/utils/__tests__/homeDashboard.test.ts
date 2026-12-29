@@ -70,6 +70,7 @@ describe('header and Server card views', () => {
 		expect(greetingForHour(14)).toBe('Good afternoon');
 		expect(greetingForHour(20)).toBe('Good evening');
 		expect(greetingLine(new Date(2026, 0, 1, 9), 'Daniel')).toBe('Good morning, Daniel');
+		expect(greetingLine(new Date(2026, 0, 1, 9), 'admin')).toBe('Good morning, Admin');
 		expect(greetingLine(new Date(2026, 0, 1, 21), '  ')).toBe('Good evening');
 	});
 });

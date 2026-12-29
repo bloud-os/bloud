@@ -10,7 +10,7 @@
 	import type { BriefSection } from '$lib/utils/installBrief';
 	import { getAppUrl } from '$lib/utils/appUrl';
 	import { catalogCardState } from '$lib/utils/catalogCard';
-	import { formatAppName } from '$lib/utils/format';
+	import { formatTitle } from '$lib/utils/format';
 	import { isAdmin, select } from '$lib/store';
 
 	const admin = select(isAdmin);
@@ -99,7 +99,7 @@
 	<div class="detail-app-header">
 		<AppIcon appName={app.catalogId} displayName={app.displayName} size="lg" />
 		<div class="detail-app-info">
-			<h2 id="app-detail-title">{app.displayName || formatAppName(app.catalogId)}</h2>
+			<h2 id="app-detail-title">{app.displayName || formatTitle(app.catalogId)}</h2>
 			{#if app.category}
 				<span class="detail-app-category">{app.category}</span>
 			{/if}
