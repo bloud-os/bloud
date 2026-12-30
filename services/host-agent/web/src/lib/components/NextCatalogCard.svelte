@@ -4,7 +4,7 @@
 	import type { AppProgress } from '$lib/store';
 	import type { CatalogApp } from '$lib/types';
 	import { getAppUrl } from '$lib/utils/appUrl';
-	import { formatAppName, formatSizeMB } from '$lib/utils/format';
+	import { formatTitle, formatSizeMB } from '$lib/utils/format';
 	import { nextCatalogCardView, nextCatalogProgressLabel } from '$lib/utils/nextCatalog';
 	import Button from './Button.svelte';
 	import Icon from './Icon.svelte';
@@ -19,7 +19,7 @@
 	let { app, status = null, progress = null, onopen }: Props = $props();
 
 	let view = $derived(nextCatalogCardView(app, status));
-	let displayName = $derived(app.displayName || formatAppName(app.catalogId));
+	let displayName = $derived(app.displayName || formatTitle(app.catalogId));
 	let sizeLabel = $derived(formatSizeMB(app.estimatedSizeMB));
 	let openUrl = $derived(browser ? getAppUrl(app.catalogId) : '');
 	let progressLabel = $derived(nextCatalogProgressLabel(progress));

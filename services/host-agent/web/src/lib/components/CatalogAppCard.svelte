@@ -5,7 +5,7 @@
 	import Icon from './Icon.svelte';
 	import type { CatalogApp } from '$lib/types';
 	import { getAppUrl } from '$lib/utils/appUrl';
-	import { formatAppName, formatSizeMB } from '$lib/utils/format';
+	import { formatTitle, formatSizeMB } from '$lib/utils/format';
 	import { catalogCardLabel, catalogCardState } from '$lib/utils/catalogCard';
 
 	interface Props {
@@ -25,7 +25,7 @@
 	// spells out the same sentence the API returned.
 	let blocked = $derived(!installed && !installing && (app.installBlockers?.length ?? 0) > 0);
 
-	let displayName = $derived(app.displayName || formatAppName(app.catalogId));
+	let displayName = $derived(app.displayName || formatTitle(app.catalogId));
 	let sizeLabel = $derived(formatSizeMB(app.estimatedSizeMB));
 	let cardLabel = $derived(catalogCardLabel(displayName, state));
 	let hasMeta = $derived(Boolean(app.category) || Boolean(sizeLabel));
