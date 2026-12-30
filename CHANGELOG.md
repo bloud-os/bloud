@@ -1,5 +1,20 @@
 # Changelog
 
+## [v0.2.17] - 2026-12-30
+
+### Changed
+
+- The home page greeting now capitalizes your account name. (#337)
+
+### Removed
+
+- The home page no longer shows the health pill or the copyable address pill under the greeting. (#337)
+
+### Fixed
+
+- An app that failed to start now recovers on its own when an update changes how its container is configured, instead of staying stuck until someone retries it by hand. (#340)
+- Hermes now reaches the Bloud MCP endpoint directly on the Bloud machine, instead of dialing the public address through the deployment proxy. (#341)
+
 ## [v0.2.16] - 2026-12-29
 
 ### Added
