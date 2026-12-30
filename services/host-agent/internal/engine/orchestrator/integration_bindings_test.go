@@ -702,10 +702,13 @@ func TestBuildIntegrations_MatrixBotNotPublishedYet(t *testing.T) {
 	assert.Empty(t, out.MatrixBots[0].AllowedUsers, "empty means not ready, and the consumer must refuse to wire on it")
 }
 
-// A zero-container MCP provider serves on the instance front door, so it has
-// no container name or port. Hermes reaches the front-door origin, and a
-// bridge consumer gets the host-gateway address at the same port.
-func TestBuildIntegrations_ZeroContainerProviderUsesFrontDoor(t *testing.T) {
+// A zero-container MCP provider is host-agent itself, and every consumer of
+// its binding is on this machine, so the address is the host-agent listener
+// and never the public origin. Under a public origin that leaves the machine
+// and returns through the deployment's proxy, which rewrites the request
+// headers. A host-networked consumer dials the loopback, and a bridge
+// consumer gets the host-gateway address at the same port.
+func TestBuildIntegrations_ZeroContainerProviderDialsHostAgentDirectly(t *testing.T) {
 	simple := &catalog.App{
 		CatalogID: "bloud-mcp",
 		Provides: catalog.Provides{
@@ -721,16 +724,16 @@ func TestBuildIntegrations_ZeroContainerProviderUsesFrontDoor(t *testing.T) {
 
 	consumer := consumerApp("hermes", "mcp", catalog.Integration{Requires: requires("httpToken")}, "bloud-mcp")
 	orch, secrets := bindingsOrchestratorWithHosts(t, appStore,
-		publicResolver(t, "http://localhost:8080"), consumer, simple)
+		publicResolver(t, "https://bloud.example.com"), consumer, simple)
 	secrets.publish("bloud-mcp", "httpToken", "bloud-bearer")
 
 	out := orch.buildIntegrations("hermes", consumer)
 	require.Len(t, out.MCPServers, 1)
 	binding := out.MCPServers[0]
-	assert.True(t, binding.Installed, "the front door replaces the address, not the identity: an installed provider stays installed")
+	assert.True(t, binding.Installed, "an installed provider stays installed")
 	assert.Equal(t, "bloud-mcp", binding.App, "the binding names the app that serves it")
-	assert.Equal(t, "http://localhost:8080", binding.LocalURL, "host-networked consumers dial the front door")
-	assert.Equal(t, "http://host.docker.internal:8080", binding.BaseURL, "bridge consumers dial the host gateway on the same port")
+	assert.Equal(t, "http://localhost:3000", binding.LocalURL, "host-networked consumers dial the host-agent listener, not the public origin")
+	assert.Equal(t, "http://host.docker.internal:3000", binding.BaseURL, "bridge consumers dial the host gateway at the same port")
 	assert.Equal(t, "bloud", binding.ServerName)
 	assert.Equal(t, "/mcp", binding.Path)
 	assert.Equal(t, "bloud-bearer", binding.Token.String())
