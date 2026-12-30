@@ -7,17 +7,15 @@
 	import NextHomeLauncher from './NextHomeLauncher.svelte';
 	import NextHomeServerCard from './NextHomeServerCard.svelte';
 	import NextSearch from '$lib/next/NextSearch.svelte';
-	import StatusDot from '$lib/next/StatusDot.svelte';
 	import {
 		gridApps,
 		healthView,
 		select,
 		startWidgetPoll,
 		storageView,
-		systemStatsView,
-		usePublicUrl
+		systemStatsView
 	} from '$lib/store';
-	import { attentionApps, greetingLine, healthChip } from '$lib/utils/homeDashboard';
+	import { attentionApps, greetingLine } from '$lib/utils/homeDashboard';
 
 	const apps = select(gridApps);
 	const stats = select(systemStatsView);
@@ -25,29 +23,15 @@
 	const health = select(healthView);
 	const liveActivity = select((s) => s.progress.activity);
 	const user = select((s) => s.session.user);
-	const publicUrl = usePublicUrl();
 
-	let address = $derived(publicUrl.confirmed ?? '');
 	let attention = $derived(attentionApps(apps.current));
 	let greeting = $derived(greetingLine(new Date(), user.current?.username ?? ''));
-	let chip = $derived(healthChip(attention.length));
 	let statusValue = $derived(stats.current.value);
 	let storageValue = $derived(storage.current.value);
 	let healthReading = $derived({
 		phase: health.current.phase,
 		status: health.current.value?.status
 	});
-	let copied = $state(false);
-
-	async function copyAddress() {
-		if (!address) return;
-		try {
-			await navigator.clipboard.writeText(address);
-			copied = true;
-		} catch {
-			// Clipboard unavailable; the address stays on screen to copy by hand.
-		}
-	}
 
 	onMount(() => {
 		const stops = [
@@ -68,29 +52,6 @@
 		<div>
 			<div class="eyebrow">Your home server</div>
 			<h1>{greeting}</h1>
-			<div class="home-meta">
-				<span class="pill {chip.tone}">
-					<StatusDot tone={chip.tone} size={7} />
-					{chip.label}
-				</span>
-				{#if address}
-					<span class="addr-pill">
-						{address}
-						<button
-							class="copy"
-							type="button"
-							aria-label={copied ? 'Copied' : 'Copy address'}
-							title={copied ? 'Copied' : 'Copy address'}
-							onclick={() => void copyAddress()}
-						>
-							<Icon name={copied ? 'check-circle' : 'copy'} size={16} />
-						</button>
-					</span>
-				{/if}
-			</div>
-			{#if copied}
-				<span class="visually-hidden" role="status">Public address copied to the clipboard.</span>
-			{/if}
 		</div>
 		<a class="btn btn-primary" href={resolve('/catalog')}>
 			<Icon name="plus" size={17} />
@@ -201,80 +162,6 @@
 		font-weight: 500;
 		line-height: 1.1;
 		letter-spacing: -0.02em;
-	}
-
-	.home-meta {
-		display: flex;
-		align-items: center;
-		gap: 8px;
-		flex-wrap: wrap;
-		margin-top: 9px;
-	}
-
-	.pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 6px;
-		height: 30px;
-		padding: 0 11px;
-		border-radius: 999px;
-		font-size: 12.5px;
-		font-weight: 600;
-		white-space: nowrap;
-	}
-
-	.pill.ok {
-		background: var(--color-success-bg);
-		color: var(--color-success);
-	}
-
-	.pill.warn {
-		background: var(--color-warning-bg);
-		color: var(--color-warning);
-	}
-
-	.pill.neutral {
-		background: var(--color-bg-subtle);
-		color: var(--color-text-secondary);
-	}
-
-	.addr-pill {
-		display: inline-flex;
-		align-items: center;
-		gap: 2px;
-		height: 40px;
-		padding: 0 3px 0 13px;
-		background: var(--color-bg-elevated);
-		border: 1px solid var(--color-border);
-		border-radius: 999px;
-		font-size: 13px;
-		font-weight: 500;
-		color: var(--color-text);
-		letter-spacing: -0.005em;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
-
-	.addr-pill .copy {
-		display: grid;
-		place-items: center;
-		width: 34px;
-		height: 34px;
-		min-width: 0;
-		min-height: 0;
-		padding: 0;
-		border: 0;
-		border-radius: 50%;
-		background: transparent;
-		color: var(--color-text-secondary);
-		flex: none;
-		cursor: pointer;
-	}
-
-	.addr-pill .copy:hover {
-		background: var(--color-bg-subtle);
-		color: var(--color-text);
 	}
 
 	.btn {
@@ -455,16 +342,6 @@
 
 		.banner-link {
 			margin-left: 0;
-		}
-
-		.addr-pill {
-			height: 44px;
-			padding: 0 0 0 14px;
-		}
-
-		.addr-pill .copy {
-			width: 44px;
-			height: 44px;
 		}
 
 		.btn-sm {

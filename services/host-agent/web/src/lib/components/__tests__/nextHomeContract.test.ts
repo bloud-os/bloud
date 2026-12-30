@@ -30,15 +30,12 @@ describe('next-look Home route', () => {
 });
 
 describe('next-look Home header', () => {
-	it('greets the signed-in user, shows the address, and links to the catalog', () => {
+	it('greets the signed-in user and links to the catalog', () => {
 		expect(SCREEN).toContain('greetingLine(new Date(), user.current?.username ?? \'\')');
-		expect(SCREEN).toContain('const publicUrl = usePublicUrl()');
 		expect(SCREEN).toContain('href={resolve(\'/catalog\')}');
-		expect(SCREEN).toContain('Copy address');
 	});
 
-	it('shows the health chip and one attention banner per app', () => {
-		expect(SCREEN).toContain('healthChip(attention.length)');
+	it('shows one attention banner per app', () => {
 		expect(SCREEN).toContain('{#each attention as app (app.catalog_id)}');
 		expect(SCREEN).toContain('needs a hand');
 		expect(SCREEN).toContain('Take a look');
