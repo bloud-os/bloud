@@ -162,7 +162,7 @@ jobs:
             printf 'gh pr create --base main --head release/%s --title "release: %s" --body-file /tmp/body.md\n' "$VERSION" "$VERSION"
             printf '```\n\n'
             printf 'Merging it publishes the release. Its own `## Changelog` section is `n/a`: a release pull request changes what a release says, not what the product does.\n\n'
-            printf '---\n\n'
+            printf '%s\n\n' '---'
             cat dist/NOTES.md
           } >> "$GITHUB_STEP_SUMMARY"
           echo "release/$VERSION is pushed. Open the pull request from the job summary."
