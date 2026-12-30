@@ -236,7 +236,7 @@ main{max-width:1120px;margin:0 auto;padding:22px 24px 64px}
 .home-card h3{font-family:'Newsreader',Georgia,serif;font-weight:500;font-size:20px;letter-spacing:-.012em}
 .ac-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:10px}
 .ac-head .sub{font-size:12px;color:var(--muted)}
-.stat-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.stat-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .stat{background:var(--fill);border-radius:12px;padding:9px 10px}
 .stat b{display:block;font-size:15px;font-weight:600;letter-spacing:-.01em;line-height:1.25;font-variant-numeric:tabular-nums}
 .stat span{display:block;font-size:11.5px;color:var(--ink-2);margin-top:1px}
@@ -244,7 +244,12 @@ main{max-width:1120px;margin:0 auto;padding:22px 24px 64px}
 .storage-meta{display:flex;justify-content:space-between;gap:8px;font-size:12px;color:var(--ink-2);margin-bottom:6px}
 .bar{height:7px;border-radius:99px;background:var(--fill-2);overflow:hidden}
 .bar > i{display:block;height:100%;border-radius:99px;background:var(--ink);width:29%}
-.server-foot{font-size:11.5px;color:var(--muted);margin-top:10px;display:flex;align-items:center;gap:6px}
+.mini-graphs{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:8px}
+.mini-graph{background:var(--fill);border-radius:12px;padding:9px 10px 8px;min-width:0}
+.mini-graph-head{display:flex;justify-content:space-between;align-items:baseline;gap:8px;font-size:11.5px;color:var(--ink-2);margin-bottom:6px}
+.mini-graph-head b{font-size:12px;font-weight:600;color:var(--ink);font-variant-numeric:tabular-nums;white-space:nowrap}
+.mini-graph svg{display:block;width:100%;height:34px;color:var(--accent-solid)}
+.mini-note{font-size:11.5px;color:var(--muted);margin-top:8px;display:flex;align-items:center;gap:6px}
 .act-list{display:flex;flex-direction:column}
 .act-item{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--fill)}
 .act-item:first-child{border-top:0;padding-top:2px}
@@ -820,7 +825,6 @@ main:has(#view-logs.active){padding-bottom:16px}
   .raw-log{padding:6px 0}
 }
 @media (max-width:520px){
-  .stat-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
   .stat{padding:8px}
   .stat b{font-size:13.5px}
   .stat span{font-size:11px}
@@ -946,13 +950,28 @@ main:has(#view-logs.active){padding-bottom:16px}
           <div class="stat-grid">
             <div class="stat"><b id="srvInstalled">9</b><span>Apps installed</span></div>
             <div class="stat"><b>3d 4h</b><span>Uptime</span></div>
-            <div class="stat"><b>2 min ago</b><span>Last check</span></div>
           </div>
           <div class="storage">
             <div class="storage-meta"><span>Storage for apps</span><span>18.6 GB of 64 GB</span></div>
             <div class="bar"><i></i></div>
           </div>
-          <div class="server-foot"><span class="dot ok"></span>Bloud checks the stack every minute.</div>
+          <div class="mini-graphs">
+            <div class="mini-graph">
+              <div class="mini-graph-head"><span>CPU</span><b id="cpuNow">…</b></div>
+              <svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+                <path id="cpuFill" fill="currentColor" fill-opacity=".14"/>
+                <path id="cpuLine" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+              </svg>
+            </div>
+            <div class="mini-graph">
+              <div class="mini-graph-head"><span>Download</span><b id="netNow">…</b></div>
+              <svg viewBox="0 0 100 30" preserveAspectRatio="none" aria-hidden="true">
+                <path id="netFill" fill="currentColor" fill-opacity=".14"/>
+                <path id="netLine" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
+              </svg>
+            </div>
+          </div>
+          <div class="mini-note"><span class="dot ok"></span>Last minute. Bloud checks the stack every minute.</div>
         </section>
 
         <section class="soft-card home-card" style="grid-area:activity">
@@ -3148,6 +3167,72 @@ function syncSearchPlaceholder(){
   searchInput.placeholder = window.innerWidth <= 900 ? 'Search or ask Bloud…' : 'Search apps, or ask Bloud anything…';
 }
 window.addEventListener('resize', syncSearchPlaceholder);
+
+/* server card sparklines: one point per 2s, so the window is one minute.
+   Between ticks the path slides left by a constant amount. The path holds one
+   extra point past the right edge, and the tick swaps the data at the exact
+   moment the translate reaches a full step, so the seam is invisible.
+   With prefers-reduced-motion the slide stops and the tick slows to 5s. */
+const NS=30,T_RED=5000;
+const REDUCE=window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+const T=REDUCE?T_RED:2000;
+let seed=42;const rand=()=>((seed=(seed*16807)%2147483647)/2147483647);
+const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+function walk(v,lo,hi,drift,spike){
+  let n=v+(rand()*2-1)*drift;
+  if(rand()<spike)n+=(rand()*2-1)*hi*.4;
+  return clamp(n,lo,hi);
+}
+function makeSeries(v0,lo,hi,drift,spike,floor){
+  const a=[];let v=v0;
+  for(let i=0;i<NS+4;i++){v=walk(v,lo,hi,drift,spike);a.push(v);}
+  return {data:a,lo:lo,hi:hi,drift:drift,spike:spike,floor:floor};
+}
+const cpu=makeSeries(18,3,70,7,.1,25),net=makeSeries(24,1,95,14,.12,20);
+const cpuEl=document.getElementById('cpuNow'),netEl=document.getElementById('netNow');
+function draw(s,lineId,fillId){
+  const step=100/(NS+1),h=30,pad=2,d=[];
+  /* the y-scale floats with the data, with a floor, so a quiet server shows
+     real shape instead of a flat line glued to the bottom */
+  let mx=0;for(const v of s.data)if(v>mx)mx=v;
+  const scale=Math.max(s.floor,mx*1.15);
+  /* point i sits at x=(i-1)*step, so the line covers one step of slack
+     past each edge of the window for the whole slide */
+  s.data.forEach((v,i)=>{d.push((i?'L':'M')+((i-1)*step).toFixed(2)+' '+(h-pad-(h-2*pad)*Math.min(v,scale)/scale).toFixed(2));});
+  const line=d.join('');
+  const lastX=((s.data.length-2)*step).toFixed(2);
+  document.getElementById(lineId).setAttribute('d',line);
+  document.getElementById(fillId).setAttribute('d',line+'L'+lastX+' '+(h-pad)+'L'+(-step).toFixed(2)+' '+(h-pad)+'Z');
+  return step;
+}
+/* the number shows a smoothed value and refreshes every 4s, slower than the
+   graph, so it stays readable */
+function labels(){
+  const avg=a=>a.slice(-3).reduce((x,y)=>x+y,0)/3;
+  cpuEl.textContent=Math.round(avg(cpu.data))+'%';
+  netEl.textContent=(avg(net.data)/10).toFixed(1)+' MB/s';
+}
+let cpuStep=draw(cpu,'cpuLine','cpuFill'),netStep=draw(net,'netLine','netFill');
+labels();
+let start=performance.now(),tick=0;
+function frame(now){
+  if(now-start>=T){
+    cpu.data.shift();net.data.shift();
+    cpu.data.push(walk(cpu.data[cpu.data.length-1],cpu.lo,cpu.hi,cpu.drift,cpu.spike));
+    net.data.push(walk(net.data[net.data.length-1],net.lo,net.hi,net.drift,net.spike));
+    cpuStep=draw(cpu,'cpuLine','cpuFill');netStep=draw(net,'netLine','netFill');
+    if(++tick%2)labels();
+    start=now;
+  }
+  const t=REDUCE?0:Math.min((now-start)/T,1);
+  const cx=(-cpuStep*t).toFixed(3)+'px',nx=(-netStep*t).toFixed(3)+'px';
+  document.getElementById('cpuLine').style.transform='translateX('+cx+')';
+  document.getElementById('cpuFill').style.transform='translateX('+cx+')';
+  document.getElementById('netLine').style.transform='translateX('+nx+')';
+  document.getElementById('netFill').style.transform='translateX('+nx+')';
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
 
 /* boot */
 renderHome();
