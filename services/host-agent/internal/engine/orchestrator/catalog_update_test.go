@@ -68,6 +68,94 @@ func TestReconcileCatalogUpdates_ResetsOnlyChangedNode(t *testing.T) {
 	assert.Equal(t, graph.StatusInitializing, nodeB.ActualStatus, "changed node must reset")
 }
 
+// A spec change resets a node that parked in ERROR. The failure can be a
+// missing env fix in the catalog: a retry re-runs PreStart against the old
+// container and fails the same way, so the revision diff is the only reset
+// that can apply it. The reset re-drives the full lifecycle, which recreates
+// the container from the new spec.
+func TestReconcileCatalogUpdates_ResetsErroredNodeOnSpecChange(t *testing.T) {
+	apps := NewFakeAppStore()
+	apps.AddApp(&store.InstalledApp{CatalogID: "demo", DisplayName: "Demo", Status: "error"})
+	cat := NewFakeCatalogCache()
+	def := catalog.ContainerDef{Name: "apps-demo", Image: "alpine:3.21"}
+	cat.AddApp(&catalog.App{CatalogID: "demo", Containers: []catalog.ContainerDef{def}})
+
+	g := graph.New(graph.NewMapRepository())
+	seedRunningNode(t, g, "apps-demo", graph.StatusError)
+
+	rt := new(MockContainerRuntime)
+	orch := NewOrchestrator(g, new(MockConfiguratorRegistry), cat, t.TempDir(), newTestLogger(),
+		OrchestratorConfig{Runtime: RuntimeConfig{Containers: rt}, Stores: StoresConfig{AppStore: apps}})
+
+	// The running container carries a stale revision, so the diff is nonzero.
+	rt.On("ListContainers", mock.Anything).Return([]containerruntime.ContainerInfo{
+		{Name: "apps-demo", Labels: map[string]string{containerruntime.AppLabel: "demo", containerruntime.SpecRevisionLabel: "old-revision"}},
+	}, nil)
+
+	orch.reconcileCatalogUpdates(context.Background(), toAppMap(apps))
+
+	node, err := g.GetNode("apps-demo")
+	require.NoError(t, err)
+	assert.Equal(t, graph.StatusInitializing, node.ActualStatus, "a spec change must pull the node out of ERROR")
+}
+
+// A matched revision never resets an ERROR node either: without a diff there
+// is nothing the recreate could apply, and the operator's retry stays the
+// operator's own decision.
+func TestReconcileCatalogUpdates_MatchedRevisionLeavesErroredNode(t *testing.T) {
+	apps := NewFakeAppStore()
+	apps.AddApp(&store.InstalledApp{CatalogID: "demo", DisplayName: "Demo", Status: "error"})
+	cat := NewFakeCatalogCache()
+	def := catalog.ContainerDef{Name: "apps-demo", Image: "alpine:3.20"}
+	cat.AddApp(&catalog.App{CatalogID: "demo", Containers: []catalog.ContainerDef{def}})
+
+	g := graph.New(graph.NewMapRepository())
+	seedRunningNode(t, g, "apps-demo", graph.StatusError)
+
+	rt := new(MockContainerRuntime)
+	orch := NewOrchestrator(g, new(MockConfiguratorRegistry), cat, t.TempDir(), newTestLogger(),
+		OrchestratorConfig{Runtime: RuntimeConfig{Containers: rt}, Stores: StoresConfig{AppStore: apps}})
+
+	rev := specRevisionFor(t, orch, def, "demo")
+	rt.On("ListContainers", mock.Anything).Return([]containerruntime.ContainerInfo{
+		{Name: "apps-demo", Labels: map[string]string{containerruntime.AppLabel: "demo", containerruntime.SpecRevisionLabel: rev}},
+	}, nil)
+
+	orch.reconcileCatalogUpdates(context.Background(), toAppMap(apps))
+
+	node, err := g.GetNode("apps-demo")
+	require.NoError(t, err)
+	assert.Equal(t, graph.StatusError, node.ActualStatus, "no diff means no reset")
+}
+
+// A node mid-drive (not RUNNING, not ERROR) is left to the in-flight drive:
+// the reset must not fight a pass that is already driving the node.
+func TestReconcileCatalogUpdates_LeavesInProgressNodeAlone(t *testing.T) {
+	apps := NewFakeAppStore()
+	apps.AddApp(&store.InstalledApp{CatalogID: "demo", DisplayName: "Demo", Status: "installing"})
+	cat := NewFakeCatalogCache()
+	def := catalog.ContainerDef{Name: "apps-demo", Image: "alpine:3.21"}
+	cat.AddApp(&catalog.App{CatalogID: "demo", Containers: []catalog.ContainerDef{def}})
+
+	g := graph.New(graph.NewMapRepository())
+	seedRunningNode(t, g, "apps-demo", graph.StatusStarting)
+
+	rt := new(MockContainerRuntime)
+	orch := NewOrchestrator(g, new(MockConfiguratorRegistry), cat, t.TempDir(), newTestLogger(),
+		OrchestratorConfig{Runtime: RuntimeConfig{Containers: rt}, Stores: StoresConfig{AppStore: apps}})
+
+	// The running container carries a stale revision, so the diff is nonzero.
+	rt.On("ListContainers", mock.Anything).Return([]containerruntime.ContainerInfo{
+		{Name: "apps-demo", Labels: map[string]string{containerruntime.AppLabel: "demo", containerruntime.SpecRevisionLabel: "stale"}},
+	}, nil)
+
+	orch.reconcileCatalogUpdates(context.Background(), toAppMap(apps))
+
+	node, err := g.GetNode("apps-demo")
+	require.NoError(t, err)
+	assert.Equal(t, graph.StatusStarting, node.ActualStatus, "the in-flight drive owns this node")
+}
+
 // A matched revision never resets, across repeated passes: the flap-loop guard.
 func TestReconcileCatalogUpdates_NoDiffIsStable(t *testing.T) {
 	apps := NewFakeAppStore()

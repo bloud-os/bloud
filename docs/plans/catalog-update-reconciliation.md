@@ -100,6 +100,17 @@ normal full lifecycle re-runs `PreStart` (config file rewrite, `RestartNeeded`)
 then `Ensure` (which recreates on the revision change). Unchanged siblings are
 never touched.
 
+**Revised 2026-12-29:** the reset also applies to a node in terminal ERROR. The
+original design left ERROR nodes to `resetErroredNodes` and `retryErroredNodes`,
+but a retry re-runs PreStart against the old container, so a fix that lives in
+the container spec (a new env var, say) can never land: the recreate that would
+apply it is gated on a PreStart write the old container blocks. This was
+observed on production as the Hermes update deadlock (see
+[`apps/hermes/INTEGRATION.md`](../../apps/hermes/INTEGRATION.md) and item 64 in
+the [tech-debt ledger](../operations/tech-debt.md)). A catalog change is
+authored intent, so it resets ERROR the way an install intent does; every other
+non-RUNNING status is still left to the in-flight drive.
+
 This needs only a surface change to the runtime, not new logic: expose the
 revision computation and the label. `podman.Container` gains a `Labels` field
 (the list API already returns it), `container.Runtime` gains
@@ -362,9 +373,11 @@ This composes with, and does not replace, the two existing reset paths:
   change and a catalog change both landing in one pass simply both reset
   nodes; idempotency absorbs the overlap.
 - `resetErroredNodes` / `retryErroredNodes` (install retry, self-heal) reset
-  ERROR nodes. The spec-revision and strategy diffs never touch ERROR nodes;
-  they only decide *whether* a full re-drive is wanted, and node status owns
-  the retry.
+  ERROR nodes. The strategy diff never touches ERROR nodes. The spec-revision
+  diff resets ERROR too, as revised 2026-12-29: a fix that lives in the
+  container spec can only land through a recreate, and a retry re-runs the
+  same failing PreStart. They decide *whether* a full re-drive is wanted, and
+  node status owns the rest of the retry.
 
 ## Phases
 

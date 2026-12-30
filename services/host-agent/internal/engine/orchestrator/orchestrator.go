@@ -96,9 +96,9 @@ type OrchestratorConfig struct {
 // Error handling:
 //   - Individual app errors set the node to ERROR and are not propagated.
 //   - ERROR is terminal: a node in ERROR is skipped on all subsequent passes
-//     until its status is explicitly reset. Two things reset it: an install
-//     intent (the user's retry) and the periodic self-healing pass, when the
-//     recorded failure is marked retryable. See retryErroredNodes.
+//     until its status is explicitly reset. Three things reset it: an install
+//     intent, the self-healing retry of a retryable failure, and a catalog
+//     spec-revision change. See retryErroredNodes and resetSpecChangedNode.
 //   - A node whose dependency is in ERROR is also skipped (blocked).
 //
 // Staleness: a node that is already RUNNING is not assumed to still match the

@@ -17,6 +17,12 @@ import (
 // nodes whose rendered spec no longer matches the running container, and resets
 // the primary node when an app's SSO strategy changed. The diff is against the
 // live container set and the stored sso_strategy, never a persisted snapshot.
+//
+// A spec-revision reset also pulls a node out of the terminal ERROR state:
+// a catalog change is authored intent, and ERROR is skipped on every later
+// pass, so without this the recreate that would apply the fix never runs. The
+// full reasoning, and the incident it came from, is in
+// apps/hermes/INTEGRATION.md ("The update deadlock") and ledger item 64.
 func (o *Orchestrator) reconcileCatalogUpdates(ctx context.Context, appMap map[string]*store.InstalledApp) {
 	if o.config.Runtime.Containers == nil || o.catalog == nil {
 		return
@@ -67,7 +73,7 @@ func (o *Orchestrator) reconcileAppCatalogUpdate(ctx context.Context, appID stri
 		o.pruneContainer(ctx, appID, name)
 	}
 
-	// Case A: reset RUNNING nodes whose rendered spec changed.
+	// Case A: reset nodes whose rendered spec changed.
 	for _, def := range defs {
 		o.resetSpecChangedNode(appID, def, byName)
 	}
@@ -115,14 +121,24 @@ func (o *Orchestrator) pruneContainer(ctx context.Context, appID, name string) {
 	delete(o.containerOwner, name)
 }
 
-// resetSpecChangedNode resets a RUNNING container node whose rendered spec no
-// longer matches the revision the running container was created from. The reset
-// re-runs the full lifecycle (PreStart, Ensure, PostStart), which is what
-// applies the new spec. A missing container, or a node not at RUNNING, is left
-// to SyncContainerState's drift repair or the in-flight drive.
+// resetSpecChangedNode resets a container node whose rendered spec no longer
+// matches the revision the container was created from. The reset re-runs the
+// full lifecycle (PreStart, Ensure, PostStart), which is what applies the new
+// spec.
+//
+// ERROR counts as a reset target, not a skip: a fix that lives in the
+// container spec can only land through a recreate, and a retry re-runs the
+// same failing PreStart. The reasoning is in apps/hermes/INTEGRATION.md
+// ("The update deadlock"). Every other status is left alone: a node below
+// RUNNING is handled by the in-flight drive or by SyncContainerState's drift
+// repair, and the reset must not fight a pass that is already driving the
+// node. A missing container has nothing to compare against.
 func (o *Orchestrator) resetSpecChangedNode(appID string, def catalog.ContainerDef, byName map[string]containerruntime.ContainerInfo) {
 	node, err := o.graph.GetNode(def.Name)
-	if err != nil || node == nil || node.ActualStatus != graph.StatusRunning {
+	if err != nil || node == nil {
+		return
+	}
+	if node.ActualStatus != graph.StatusRunning && node.ActualStatus != graph.StatusError {
 		return
 	}
 
@@ -149,7 +165,7 @@ func (o *Orchestrator) resetSpecChangedNode(appID string, def catalog.ContainerD
 	}
 
 	o.logger.Info("catalog update: spec changed, re-driving lifecycle",
-		"app", appID, "container", def.Name)
+		"app", appID, "container", def.Name, "from", node.ActualStatus)
 	_ = o.graph.SetActualStatus(def.Name, graph.StatusInitializing, "")
 }
 
