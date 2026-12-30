@@ -365,6 +365,68 @@ the uid in the log is what names which app reclaimed it.
 compares only `.Perm()`, so it returns early on a directory already at `0777` and never
 adds the sticky bit the inbox needs.
 
+### The update deadlock, and the reset that closes it (2026-12-29)
+
+The fix above is delivered as two env vars, and env vars only take effect at
+container creation. An update therefore has to recreate the running container,
+and that recreate is gated on PreStart succeeding. The failure mode it produced
+on production on 2026-12-29:
+
+```
+old container running (created before the fix, no env)
+  → update lands the fixed metadata.yaml on disk
+  → resync PreStart tries to write config.yaml
+  → EACCES: the directory is 0700, owned by the mapped subuid
+  → the node parks in terminal ERROR, and ERROR is skipped on every pass
+  → the recreate that would inject the env never happens → deadlock
+```
+
+The orchestrator already diffs each running container's
+`io.bloud.spec-revision` against the catalog and re-drives a node whose spec
+changed (`catalog_update.go`, Case A). The gap was its status gate: it reset
+only RUNNING nodes, so a node that had already parked in ERROR never saw the
+fix. `resetSpecChangedNode` now resets an ERROR node too. A catalog change is
+authored intent, and it is the only reset that can apply a fix that lives in
+the container spec: an operator retry re-runs PreStart against the old
+container and fails the same way. Every other status is left to the in-flight
+drive, and a matched revision still never resets. Recorded as ledger item 64
+(closed) in [`docs/operations/tech-debt.md`](../../docs/operations/tech-debt.md).
+
+Two things stayed open from the incident:
+
+- **The catalog cache is loaded at process start and refreshed only by
+  `POST /api/apps/refresh-catalog` or a restart.** On the box the binary was
+  replaced ten seconds before the updated `metadata.yaml` landed, so the running
+  host-agent never loaded the fix even with the reset in place. An update that
+  changes a `metadata.yaml` needs a catalog refresh to be complete. Ledger
+  item 65.
+- **An app should not need a manual chmod to survive its own update.** The
+  unblock recipe below stays in this file because a box that is already stuck
+  still needs it, but on current main the orchestrator applies the fix by
+  itself once the catalog is loaded.
+
+#### The unblock recipe for a box that is already stuck
+
+For an app in this class (the container tightens a shared directory and the
+host cannot fix it) on a build without the ERROR reset:
+
+1. **Chmod from inside the container**, where the mapped uid owns the directory:
+   `podman exec <container> chmod 0777 <mount>`. Do not chmod from the host:
+   it is `EPERM` against a subuid-owned directory, and even as root it does not
+   survive the next container start.
+2. **Reset the node's ERROR state** with a retry from the dashboard, or let the
+   self-heal retry a retryable failure.
+3. **Let the orchestrator recreate the container.** The next pass writes the
+   config, reports the change, and recreates from the catalog, which is what
+   makes the fix permanent.
+4. **Verify** the running container carries the env:
+   `podman inspect <container> --format '{{range .Config.Env}}{{println .}}{{end}}' | grep HERMES`
+   and the directory mode after the recreate reads `drwxrwxrwx`.
+
+The full incident record, including the measurements behind the dead ends and
+the host-specific commands, is kept out of the repository; the transferable
+parts are the layers above and this recipe.
+
 ## The SSO contract (`sso: strategy: native-oidc`, `clientType: public`)
 
 Hermes enforces its **own** auth gate on any non-loopback bind, and the gate

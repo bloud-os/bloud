@@ -113,11 +113,11 @@ func (o *Orchestrator) signalConverged() {
 // and no retry ever came.
 //
 // ERROR stays terminal for every other trigger. collectWorkForLevel skips
-// ERROR nodes, and the only resets are the ones an operator asks for: an
-// install intent (resetErroredNodes) and this pass. That keeps the
-// documented rule intact for normal convergence while making the system
-// recover on its own once the underlying cause is gone, which is the case
-// that has no other answer: nothing else is going to notice.
+// ERROR nodes, and the resets are an install intent (resetErroredNodes), this
+// pass, and a catalog spec-revision change (resetSpecChangedNode, which
+// resets ERROR too: a spec fix can only land through a recreate). The rule
+// stays intact for normal convergence, and the system recovers on its own once
+// the underlying cause is gone, which is the case with no other answer.
 //
 // Nodes owned by an app that is being uninstalled are skipped: re-driving one
 // would fight the removal that is already queued in the same pass.
