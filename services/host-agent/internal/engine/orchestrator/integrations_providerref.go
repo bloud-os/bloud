@@ -79,6 +79,13 @@ func (o *Orchestrator) providerRef(appID string, provider *catalog.App, installe
 	}
 	if len(provider.Containers) == 0 {
 		if front, ok := o.frontDoorProviderRef(); ok {
+			// The front door replaces the address, not the identity: the
+			// consumer still needs to know which app serves the binding and
+			// whether it is installed, or the entry reads as unusable and is
+			// never wired.
+			front.App = appID
+			front.Installed = installed
+			front.Node = node
 			return front
 		}
 		port := o.config.Runtime.AgentPort
