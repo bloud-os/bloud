@@ -342,11 +342,10 @@ unknown screen name fails the run rather than being dropped.
 `demo` produces the video at the top of the README. It starts signed in, in dark
 mode, with no user apps, on the home screen. It configures the local model
 endpoint before recording, then opens Chat to show the assistant install. It asks
-the assistant to install Home Assistant through the Bloud MCP tools, makes an
-automation with the Home Assistant MCP tools, then signs in to Home Assistant and
-shows the automation. It draws a cursor and a caption over the page, speeds up
-the install waits, and clears inference, removes the app with its data, and
-disables agent changes at the end.
+the assistant to install Home Assistant, makes an automation in Home Assistant,
+then signs in to Home Assistant and shows the automation. It draws a cursor and a
+caption over the page, speeds up the install waits, and clears inference, removes
+the app with its data, and disables agent changes at the end.
 
 ```bash
 npm run demo                              # writes docs/assets/bloud-demo.{mp4,gif}
