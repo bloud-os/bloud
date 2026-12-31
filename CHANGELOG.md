@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.2.19] - 2026-12-31
+
+### Added
+
+- The Bloopfeed app now gives the assistant a podcast tool namespace when both apps are installed. (#353)
+
+### Fixed
+
+- The Bloopfeed image now runs on both Intel and ARM machines. (#353)
+- The Integrations section of an app now names the end app instead of an automatic helper app. (#352)
+
 ## [v0.2.18] - 2026-12-31
 
 ### Added
