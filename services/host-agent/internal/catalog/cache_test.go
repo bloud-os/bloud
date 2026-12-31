@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -62,4 +63,51 @@ func TestMemoryCache_ConcurrentRefreshAndReads(t *testing.T) {
 	apps, err := c.GetAll()
 	require.NoError(t, err)
 	require.Len(t, apps, 2)
+}
+
+// TestMemoryCache_RefreshIfStaleReloadsNewerMetadata pins the stale-catalog
+// repair (ledger item 65): the catalog loads once at process start, so an
+// update that lands a changed metadata.yaml on disk after start is invisible
+// to the running agent unless the pass notices the file is newer. Metadata
+// equal to or older than the loaded catalog must not trigger a reload.
+func TestMemoryCache_RefreshIfStaleReloadsNewerMetadata(t *testing.T) {
+	root := t.TempDir()
+	writeCacheApp(t, root, "alpha")
+	loader := NewLoader(root)
+	c := NewMemoryCache()
+	require.NoError(t, c.Refresh(loader))
+
+	refreshed, err := c.RefreshIfStale(loader)
+	require.NoError(t, err)
+	require.False(t, refreshed, "a freshly loaded catalog is not stale")
+
+	// An update rewrites alpha's metadata and adds beta after the load.
+	future := time.Now().Add(2 * time.Second)
+	alphaMeta := filepath.Join(root, "alpha", "metadata.yaml")
+	updated := "name: alpha\ndisplayName: Alpha Updated\ndescription: changed\ncategory: media\nport: 8081\n"
+	require.NoError(t, os.WriteFile(alphaMeta, []byte(updated), 0o644))
+	require.NoError(t, os.Chtimes(alphaMeta, future, future))
+	writeCacheApp(t, root, "beta")
+	betaMeta := filepath.Join(root, "beta", "metadata.yaml")
+	require.NoError(t, os.Chtimes(betaMeta, future, future))
+
+	refreshed, err = c.RefreshIfStale(loader)
+	require.NoError(t, err)
+	require.True(t, refreshed, "metadata newer than the loaded catalog must reload it")
+
+	alpha, err := c.Get("alpha")
+	require.NoError(t, err)
+	require.Equal(t, "Alpha Updated", alpha.DisplayName)
+	_, err = c.Get("beta")
+	require.NoError(t, err, "the added app must be in the refreshed cache")
+
+	// A cache loaded while disk is unchanged sees it as current.
+	past := time.Now().Add(-time.Hour)
+	require.NoError(t, os.Chtimes(alphaMeta, past, past))
+	require.NoError(t, os.Chtimes(betaMeta, past, past))
+	fresh := NewMemoryCache()
+	require.NoError(t, fresh.Refresh(loader))
+	refreshed, err = fresh.RefreshIfStale(loader)
+	require.NoError(t, err)
+	require.False(t, refreshed)
 }

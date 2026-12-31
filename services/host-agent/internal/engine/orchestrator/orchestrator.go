@@ -79,6 +79,12 @@ type OrchestratorConfig struct {
 	Hosts   HostsConfig
 	// CatalogGraph is the install/remove planner. Nil disables planning.
 	CatalogGraph catalog.AppGraphInterface
+	// RefreshCatalogIfStale reloads the catalog cache when the metadata files
+	// on disk are newer than the loaded catalog, and reports whether it
+	// reloaded. Every convergence pass asks, so an update that changes a
+	// metadata.yaml reaches the running agent without a restart. Nil disables
+	// the check (a hand-built orchestrator keeps the load-once behaviour).
+	RefreshCatalogIfStale func() (bool, error)
 }
 
 // Orchestrator drives app nodes through their lifecycle phases in dependency
@@ -394,6 +400,12 @@ func (o *Orchestrator) converge(ctx context.Context, intents []Intent) {
 	start := time.Now()
 	pendingClearData := make(map[string]bool)
 
+	// The catalog moves on disk as well as in memory: an update replaces a
+	// metadata.yaml while the process runs, and nothing else tells the engine.
+	// Refresh before the planner sync so this pass plans against what is on
+	// disk, then let the sync hand the refreshed definitions to the graph.
+	o.refreshCatalogIfStale()
+
 	// The planner graph is a view of the catalog, and the catalog moves
 	// without telling the engine: a refresh-catalog adds apps the startup
 	// build never saw. Sync the definitions from the cache before the drain
@@ -410,6 +422,25 @@ func (o *Orchestrator) converge(ctx context.Context, intents []Intent) {
 	now := time.Now()
 	o.lastConverged.Store(&now)
 	o.recordActivity("converge_complete", fmt.Sprintf("%s, %s", intentCount(len(intents)), time.Since(start).Round(time.Millisecond)))
+}
+
+// refreshCatalogIfStale reloads the catalog cache from disk when the loaded
+// catalog is older than a metadata.yaml on disk. A load failure leaves the
+// old cache in place and is logged: the pass keeps working on what it has,
+// and the next pass tries again.
+func (o *Orchestrator) refreshCatalogIfStale() {
+	if o.config.RefreshCatalogIfStale == nil {
+		return
+	}
+	refreshed, err := o.config.RefreshCatalogIfStale()
+	if err != nil {
+		o.logger.Warn("catalog refresh: failed to reload an updated catalog", "error", err)
+		return
+	}
+	if refreshed {
+		o.logger.Info("catalog refreshed: a metadata file on disk is newer than the loaded catalog")
+		o.recordActivity("catalog_refresh", "metadata on disk changed")
+	}
 }
 
 // syncCatalogGraph refreshes the planner graph's app definitions from the

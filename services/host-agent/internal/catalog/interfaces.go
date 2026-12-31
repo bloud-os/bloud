@@ -24,6 +24,19 @@ type CacheInterface interface {
 // Compile-time assertion that MemoryCache implements CacheInterface
 var _ CacheInterface = (*MemoryCache)(nil)
 
+// StaleRefresher is the optional cache capability the orchestrator asks on
+// every convergence pass: reload the catalog when the metadata files on disk
+// are newer than the loaded one. A cache that does not implement it keeps the
+// load-once behaviour and is refreshed only through the API.
+type StaleRefresher interface {
+	// RefreshIfStale reloads the catalog when disk is newer than the loaded
+	// catalog and reports whether it reloaded.
+	RefreshIfStale(loader *Loader) (bool, error)
+}
+
+// Compile-time assertion that MemoryCache implements StaleRefresher
+var _ StaleRefresher = (*MemoryCache)(nil)
+
 // AppGraphInterface defines the interface for app dependency graph operations.
 // This interface enables mocking for testing.
 type AppGraphInterface interface {

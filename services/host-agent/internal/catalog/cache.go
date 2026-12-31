@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"sort"
 	"sync"
+	"time"
 )
 
 // MemoryCache holds the app catalog in memory.
@@ -17,6 +18,10 @@ import (
 type MemoryCache struct {
 	mu   sync.RWMutex
 	apps map[string]*App
+	// loadedAt is when the current map started loading from disk. A metadata
+	// file modified after it is newer than the catalog this cache holds, and
+	// RefreshIfStale reloads on the next convergence pass.
+	loadedAt time.Time
 }
 
 // NewMemoryCache creates a new in-memory catalog cache
@@ -29,6 +34,10 @@ func NewMemoryCache() *MemoryCache {
 // operation: readers never observe a half-filled cache, and the disk load
 // does not block them.
 func (c *MemoryCache) Refresh(loader *Loader) error {
+	// Read the clock before the load: a file written while LoadAll runs is
+	// then newer than loadedAt, so the next pass refreshes again. The other
+	// order can miss an update that lands mid-load.
+	started := time.Now()
 	apps, err := loader.LoadAll()
 	if err != nil {
 		return fmt.Errorf("failed to load apps: %w", err)
@@ -36,8 +45,33 @@ func (c *MemoryCache) Refresh(loader *Loader) error {
 
 	c.mu.Lock()
 	c.apps = apps
+	c.loadedAt = started
 	c.mu.Unlock()
 	return nil
+}
+
+// RefreshIfStale reloads the catalog when a metadata.yaml on disk is newer
+// than the loaded catalog, and reports whether it reloaded. The catalog
+// otherwise loads once at process start and changes on disk are invisible to
+// the running process until a restart or an explicit refresh-catalog; an
+// update that changes an app's metadata.yaml must reach the running agent, so
+// every convergence pass asks this question. A load failure leaves the old
+// cache in place and is returned for the caller to log. See ledger item 65.
+func (c *MemoryCache) RefreshIfStale(loader *Loader) (bool, error) {
+	newest, err := loader.NewestModTime()
+	if err != nil {
+		return false, err
+	}
+	c.mu.RLock()
+	loaded := c.loadedAt
+	c.mu.RUnlock()
+	if loaded.IsZero() || !newest.After(loaded) {
+		return false, nil
+	}
+	if err := c.Refresh(loader); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // GetAll returns all apps from the cache, sorted by name

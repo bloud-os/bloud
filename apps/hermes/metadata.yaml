@@ -313,23 +313,17 @@ containers:
       # The bundled agent-browser skill takes its screenshots through its own
       # variable. It points at the same shared directory for the same reason.
       AGENT_BROWSER_SCREENSHOT_DIR: /opt/data/cache/browser-harness
-      # The data-directory permission contract. Hermes secures $HERMES_HOME to
-      # 0700 for a bare-metal install, and the host agent cannot undo that from
-      # outside: the directory belongs to the container's uid mapped into the
-      # rootless podman subuid range, so chmod against it is EPERM. Both vars
-      # are upstream's own opt-outs; see INTEGRATION.md.
-      #
       # Hermes' container probe reads /.dockerenv and the cgroup markers
       # "docker", "lxc", "kubepods". Podman matches none of them, so under
       # podman Hermes treats the install as bare-metal. This says otherwise.
+      #
+      # There is no HERMES_HOME_MODE here on purpose. The host agent neither
+      # reads nor writes $HERMES_HOME itself: it goes through the running
+      # container, which owns the directory (see INTEGRATION.md). Hermes'
+      # credential writes re-tighten the directory to 0700 on every boot with
+      # secure_parent_dir, which ignores the mode hatch, so a world-writable
+      # declaration would only be true for the first seconds of each boot.
       HERMES_CONTAINER: "1"
-      # The mode Hermes re-applies to $HERMES_HOME on every start. 0777
-      # because the host agent is neither owner nor group member of the
-      # container's mapped subuid, so only the world-write bit lets it create
-      # the temp file that managedfile.Write renames into place. Applied on
-      # every boot, which is what makes it hold: a one-shot chmod from the
-      # host is re-tightened by the next container start.
-      HERMES_HOME_MODE: "0777"
     volumes:
       - source: "{{appDataDir}}/data"
         destination: /opt/data

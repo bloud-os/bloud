@@ -181,7 +181,7 @@ func (c *Configurator) RevokeSessions(ctx context.Context, _ *configurator.AppSt
 // which maps to container uid 0, so a uid-1024 runtime cannot write a 0755
 // directory. The world-write bit is the one mode the host agent can set that
 // lets the container's mapped subuid write, which is the same contract Hermes
-// uses for its home directory (HERMES_HOME_MODE: 0777).
+// uses for its home directory.
 //
 // It cannot just chmod the directory on every pass, because the directory does
 // not stay the agent's. The image's init performs a uid/gid handoff and chowns
