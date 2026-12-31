@@ -5,6 +5,7 @@ package hermes
 import (
 	"context"
 	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,6 +13,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -610,10 +612,14 @@ func TestPreStartNoAPIKeyWritesNoCredential(t *testing.T) {
 // TestMetadata_DeclaresTheDataDirPermissionContract: Hermes secures
 // $HERMES_HOME to 0700 for a bare-metal install, and the host agent cannot
 // undo that from outside, because the directory belongs to the container's uid
-// mapped into the rootless podman subuid range (chmod is EPERM). These two
-// env vars are the only thing between a second reconciliation pass and a node
-// that keeps falling into ERROR, so they are asserted here rather than trusted
-// to a comment beside them.
+// mapped into the rootless podman subuid range (chmod is EPERM). Hermes' own
+// container probe matches docker/lxc/kubepods but not podman, so
+// HERMES_CONTAINER=1 says what the probe cannot detect. HERMES_HOME_MODE is
+// deliberately absent: Hermes re-tightens the directory to 0700 on every boot
+// (secure_parent_dir on the credential writes ignores the hatch), so a mode
+// declaration would be true only for the first seconds of a boot. The
+// configurator does not depend on the mode: it reads and writes through the
+// container.
 func TestMetadata_DeclaresTheDataDirPermissionContract(t *testing.T) {
 	raw, err := os.ReadFile("metadata.yaml")
 	if err != nil {
@@ -635,8 +641,8 @@ func TestMetadata_DeclaresTheDataDirPermissionContract(t *testing.T) {
 	if got := env["HERMES_CONTAINER"]; got != "1" {
 		t.Errorf("HERMES_CONTAINER = %q, want \"1\": Hermes' container probe matches docker/lxc/kubepods but not podman, so without it Hermes hardens $HERMES_HOME as if it were bare metal", got)
 	}
-	if got := env["HERMES_HOME_MODE"]; got != "0777" {
-		t.Errorf("HERMES_HOME_MODE = %q, want \"0777\": the host agent is neither owner nor group member of the container's mapped subuid, so only the world-write bit lets managedfile.Write create the temp file it renames into place", got)
+	if _, ok := env["HERMES_HOME_MODE"]; ok {
+		t.Error("HERMES_HOME_MODE must not be declared: Hermes' credential writes re-tighten the directory to 0700 after every boot regardless of it, and Bloud reads and writes through the container instead")
 	}
 }
 
@@ -701,8 +707,8 @@ func TestMetadata_ScopeSetAndLifetimeMatchTheConfigurator(t *testing.T) {
 func TestPermissionHint_NamesTheContractOnEPERM(t *testing.T) {
 	perm := &fs.PathError{Op: "open", Path: "/opt/data/config.yaml", Err: fs.ErrPermission}
 	hint := permissionHint(fmt.Errorf("writing %s: %w", "/opt/data/config.yaml", perm))
-	if !strings.Contains(hint, "HERMES_HOME_MODE") || !strings.Contains(hint, "HERMES_CONTAINER") {
-		t.Errorf("hint = %q, want it to name the env contract where the fix lives", hint)
+	if !strings.Contains(hint, "running container") {
+		t.Errorf("hint = %q, want it to name the container as the way in", hint)
 	}
 	if got := permissionHint(errors.New("boom")); got != "" {
 		t.Errorf("a non-permission error must carry no hint, got %q", got)
@@ -746,8 +752,8 @@ func TestPreStart_UnwritableDataDirReportsTheContract(t *testing.T) {
 
 	if _, err := c.PreStart(context.Background(), state); err == nil {
 		t.Fatal("expected the write to fail against a non-writable data directory")
-	} else if !strings.Contains(err.Error(), "HERMES_HOME_MODE") {
-		t.Errorf("error = %v, want it to name the fix", err)
+	} else if !strings.Contains(err.Error(), "running container") {
+		t.Errorf("error = %v, want it to name the container as the way in", err)
 	}
 }
 
@@ -1198,6 +1204,496 @@ func TestPreStart_WritesWhenTheConfigIsMissingEvenIfContainerStopped(t *testing.
 	if len(fx.calls) != 0 {
 		t.Errorf("expected no container read for a missing file, got %q", fx.calls)
 	}
+}
+
+// containerFsExec is a Deps.Exec test double that emulates the Hermes
+// container's filesystem rooted at root (which stands in for containerHome)
+// and runs the shell scripts the configurator sends against it for real, so a
+// test exercises the actual script bytes rather than a canned reply.
+//
+// It is deliberately not the host data directory: the cases it serves have a
+// host path the agent cannot write, while the container can still write its
+// own copy. Mapping the container onto a separate temp directory keeps the
+// host path refused for the whole test.
+type containerFsExec struct {
+	root  string // host directory standing in for containerHome (/opt/data)
+	calls []string
+	err   error // when set, every exec fails with this error
+}
+
+func (x *containerFsExec) fn(ctx context.Context, container string, _ map[string]string, cmd []string) ([]byte, error) {
+	x.calls = append(x.calls, container+" \x00 "+strings.Join(cmd, " "))
+	if x.err != nil {
+		return nil, x.err
+	}
+	// Only the path parameter is translated: the argv shape is either
+	// ["base64", path] or ["sh", "-c", script, "sh", path, ...]. Payload
+	// chunks stay untouched.
+	translated := append([]string{}, cmd...)
+	switch {
+	case translated[0] == "base64" && len(translated) >= 2:
+		translated[1] = x.toRoot(translated[1])
+	case translated[0] == "sh" && len(translated) >= 5:
+		translated[4] = x.toRoot(translated[4])
+	}
+	out, err := exec.CommandContext(ctx, translated[0], translated[1:]...).CombinedOutput()
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w: %s", strings.Join(cmd, " "), err, strings.TrimSpace(string(out)))
+	}
+	return out, nil
+}
+
+func (x *containerFsExec) toRoot(path string) string {
+	if path == containerHome {
+		return x.root
+	}
+	if strings.HasPrefix(path, containerHome+"/") {
+		return filepath.Join(x.root, strings.TrimPrefix(path, containerHome+"/"))
+	}
+	return path
+}
+
+// writeContainerFile seeds a file in the fake container filesystem at a path
+// relative to containerHome.
+func writeContainerFile(t *testing.T, root, rel, content string) {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// readOnlyByHost makes the data directory refuse a new file from the host
+// while leaving existing files readable: the shape a container-owned 0700
+// directory leaves the agent in (the read has its own fallback; the write is
+// what this pins).
+func readOnlyByHost(t *testing.T, dataDir string) {
+	t.Helper()
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: directory modes do not deny the write")
+	}
+	if err := os.Chmod(dataDir, 0o555); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dataDir, 0o755) })
+	probe := filepath.Join(dataDir, ".write-probe")
+	if err := os.WriteFile(probe, []byte("x"), 0o644); !errors.Is(err, fs.ErrPermission) {
+		_ = os.Remove(probe)
+		t.Fatalf("setup: expected the host write to be refused, got %v", err)
+	}
+}
+
+// TestPreStart_WritesConfigThroughTheContainerWhenTheHostCannotWrite is the
+// production failure: the data directory is container-owned and 0700, so the
+// host cannot create the temp file managedfile.Write renames into place. The
+// write has to go through the running container, which owns the directory.
+func TestPreStart_WritesConfigThroughTheContainerWhenTheHostCannotWrite(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	operatorCfg := "model:\n  provider: openrouter\n"
+	cfgPath := filepath.Join(dataDir, configFileName)
+	if err := os.WriteFile(cfgPath, []byte(operatorCfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	readOnlyByHost(t, dataDir)
+
+	containerRoot := t.TempDir()
+	writeContainerFile(t, containerRoot, configFileName, operatorCfg)
+	fx := &containerFsExec{root: containerRoot}
+
+	c := NewConfigurator(0, configurator.Deps{
+		Logger: quietLogger(),
+		Address: configurator.AddressDeps{
+			PrimaryBaseURL: func() string { return "http://localhost:8080" },
+		},
+		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+	})
+	state := &configurator.AppState{DataPath: dir, SSOEnabled: true, OIDC: &configurator.OIDCOutput{
+		ClientID:  "hermes-client",
+		IssuerURL: "http://sso.localhost:8080/application/o/hermes/",
+	}}
+
+	changed, err := c.PreStart(context.Background(), state)
+	if err != nil {
+		t.Fatalf("PreStart: %v", err)
+	}
+	if !changed.RestartNeeded {
+		t.Fatal("expected RestartNeeded: the SSO block was missing")
+	}
+
+	if len(fx.calls) != 1 || !strings.Contains(fx.calls[0], "sh -c") || !strings.Contains(fx.calls[0], containerHome+"/"+configFileName) {
+		t.Fatalf("exec calls = %q, want one container write naming the in-container path", fx.calls)
+	}
+	raw, err := os.ReadFile(filepath.Join(containerRoot, configFileName))
+	if err != nil {
+		t.Fatalf("reading the container copy: %v", err)
+	}
+	var doc map[string]any
+	if err := yaml.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("container copy is not valid yaml: %v", err)
+	}
+	if nested(t, doc, "dashboard", "oauth", "self_hosted")["client_id"] != "hermes-client" {
+		t.Error("SSO keys were not merged into the container copy")
+	}
+	if fmt.Sprint(nested(t, doc, "model")["provider"]) != "openrouter" {
+		t.Errorf("operator model lost: %v", doc["model"])
+	}
+	if info, err := os.Stat(filepath.Join(containerRoot, configFileName)); err != nil || info.Mode().Perm() != 0o644 {
+		t.Errorf("container config mode = %v (err %v), want 0644", info.Mode().Perm(), err)
+	}
+}
+
+// TestPreStart_NoChurnThroughContainerWrite: when the container's copy already
+// carries the merged config, a pass behind a refused host directory reads the
+// copy through the container and reports no change. Without the compare the
+// fallback would rewrite and restart the app every cycle.
+func TestPreStart_NoChurnThroughContainerWrite(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cfgPath := filepath.Join(dataDir, configFileName)
+	if err := os.WriteFile(cfgPath, []byte("model:\n  provider: openrouter\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	state := &configurator.AppState{DataPath: dir, SSOEnabled: true, OIDC: &configurator.OIDCOutput{
+		ClientID:  "hermes-client",
+		IssuerURL: "http://sso.localhost:8080/application/o/hermes/",
+	}}
+
+	// Produce the merged document on a writable host directory first.
+	writer := NewConfigurator(0, configurator.Deps{
+		Logger: quietLogger(),
+		Address: configurator.AddressDeps{
+			PrimaryBaseURL: func() string { return "http://localhost:8080" },
+		},
+	})
+	if _, err := writer.PreStart(context.Background(), state); err != nil {
+		t.Fatalf("seed PreStart: %v", err)
+	}
+	merged, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	containerRoot := t.TempDir()
+	writeContainerFile(t, containerRoot, configFileName, string(merged))
+	readOnlyByHost(t, dataDir)
+	unreadableByHost(t, cfgPath)
+	fx := &containerFsExec{root: containerRoot}
+
+	c := NewConfigurator(0, configurator.Deps{
+		Logger: quietLogger(),
+		Address: configurator.AddressDeps{
+			PrimaryBaseURL: func() string { return "http://localhost:8080" },
+		},
+		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+	})
+	changed, err := c.PreStart(context.Background(), state)
+	if err != nil {
+		t.Fatalf("PreStart: %v", err)
+	}
+	if changed.RestartNeeded {
+		t.Fatal("expected no restart when the container's copy already carries the SSO block")
+	}
+	if len(fx.calls) != 1 {
+		t.Errorf("exec calls = %q, want one read and no write", fx.calls)
+	}
+}
+
+// TestPreStart_SkipsWriteWhenContainerStopsBeforeTheWrite: the container can
+// stop between the read and the write. That is the cold-start state again, so
+// the pass keeps the file on disk and lets the next pass write it.
+func TestPreStart_SkipsWriteWhenContainerStopsBeforeTheWrite(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	operatorCfg := "model:\n  provider: openrouter\n"
+	cfgPath := filepath.Join(dataDir, configFileName)
+	if err := os.WriteFile(cfgPath, []byte(operatorCfg), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	readOnlyByHost(t, dataDir)
+
+	fx := &containerFsExec{root: t.TempDir(), err: errors.New("can only create exec sessions on running containers")}
+	c := NewConfigurator(0, configurator.Deps{
+		Logger: quietLogger(),
+		Address: configurator.AddressDeps{
+			PrimaryBaseURL: func() string { return "http://localhost:8080" },
+		},
+		Runtime: configurator.RuntimeDeps{
+			Exec:             fx.fn,
+			ContainerRunning: runningProbe{running: false}.fn,
+		},
+	})
+	state := &configurator.AppState{DataPath: dir, SSOEnabled: true, OIDC: &configurator.OIDCOutput{
+		ClientID:  "hermes-client",
+		IssuerURL: "http://sso.localhost:8080/application/o/hermes/",
+	}}
+
+	res, err := c.PreStart(context.Background(), state)
+	if err != nil {
+		t.Fatalf("PreStart: %v", err)
+	}
+	if res.RestartNeeded {
+		t.Fatal("expected no restart when nothing could be written")
+	}
+}
+
+// TestPreStart_WritesMemoryConfigThroughTheContainer: the memory provider's
+// config lives in the same container-owned directory as config.yaml, so it
+// needs the same read and write fallback. The operator's own keys are kept.
+func TestPreStart_WritesMemoryConfigThroughTheContainer(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(dataDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: directory modes do not deny the read")
+	}
+	if err := os.Chmod(dataDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dataDir, 0o755) })
+
+	containerRoot := t.TempDir()
+	writeContainerFile(t, containerRoot, configFileName, "")
+	writeContainerFile(t, containerRoot, "hindsight/config.json", `{"bank_id":"operator-bank"}`)
+	fx := &containerFsExec{root: containerRoot}
+
+	c := NewConfigurator(0, configurator.Deps{
+		Logger: quietLogger(),
+		Address: configurator.AddressDeps{
+			PrimaryBaseURL: func() string { return "http://localhost:8080" },
+		},
+		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+	})
+
+	res, err := c.PreStart(context.Background(), memoryState(dir, hindsightBinding()))
+	if err != nil {
+		t.Fatalf("PreStart: %v", err)
+	}
+	if !res.RestartNeeded {
+		t.Fatal("expected RestartNeeded: the memory config had to be written")
+	}
+
+	raw, err := os.ReadFile(filepath.Join(containerRoot, "hindsight", "config.json"))
+	if err != nil {
+		t.Fatalf("reading the container's memory config: %v", err)
+	}
+	var doc map[string]any
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatalf("container memory config is not valid json: %v", err)
+	}
+	if doc["api_key"] != "memory-bearer" {
+		t.Errorf("api_key = %v, want the binding's bearer", doc["api_key"])
+	}
+	if doc["bank_id"] != "operator-bank" {
+		t.Errorf("bank_id = %v, want the operator's choice kept", doc["bank_id"])
+	}
+}
+
+// TestReadPluginRecordThroughContainer: a plugin directory the container owns
+// is unreadable from the host, so the install check asks the container for the
+// record instead of reading every plugin as "not ours" and reinstalling it on
+// every pass.
+func TestReadPluginRecordThroughContainer(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	if err := os.MkdirAll(filepath.Join(dataDir, pluginsSubdir, "hindsight"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: directory modes do not deny the read")
+	}
+	if err := os.Chmod(dataDir, 0o000); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dataDir, 0o755) })
+
+	commit := "d952b6e655fccab4581ee0722b51c5f103873d12"
+	containerRoot := t.TempDir()
+	writeContainerFile(t, containerRoot, "plugins/hindsight/"+memoryPluginRecord,
+		fmt.Sprintf(`{"sha":%q}`, commit))
+	fx := &containerFsExec{root: containerRoot}
+	c := NewConfigurator(0, configurator.Deps{Logger: quietLogger(), Runtime: configurator.RuntimeDeps{Exec: fx.fn}})
+
+	got, err := c.readPluginRecord(context.Background(),
+		filepath.Join(dataDir, pluginsSubdir, "hindsight"), containerHome+"/"+pluginsSubdir+"/hindsight")
+	if err != nil {
+		t.Fatalf("readPluginRecord: %v", err)
+	}
+	if got != commit {
+		t.Errorf("record = %q, want %q from the container", got, commit)
+	}
+}
+
+// TestWriteFile_NonPermissionHostErrorDoesNotExec: a host failure that is not
+// a permission fault (for example a path whose parent is a file) is a real
+// error, not a cue to retry inside the container.
+func TestWriteFile_NonPermissionHostErrorDoesNotExec(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fx := &recordingExec{}
+	c := NewConfigurator(0, configurator.Deps{
+		Logger:  quietLogger(),
+		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+	})
+	_, err := c.writeFile(context.Background(), filepath.Join(blocker, configFileName),
+		containerHome+"/"+configFileName, []byte("x"))
+	if err == nil {
+		t.Fatal("expected the host error to be returned")
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("setup: expected a non-permission error, got %v", err)
+	}
+	if len(fx.calls) != 0 {
+		t.Errorf("expected no container exec for a non-permission error, got %q", fx.calls)
+	}
+}
+
+// TestWriteFile_RunningContainerExecFailureIsHard: when the host is refused
+// and the container exec fails while the container is running, the pass must
+// report the failure instead of treating it as a stopped container.
+func TestWriteFile_RunningContainerExecFailureIsHard(t *testing.T) {
+	dataDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dataDir, configFileName), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	readOnlyByHost(t, dataDir)
+
+	fx := &recordingExec{err: errors.New("exec boom")}
+	c := NewConfigurator(0, configurator.Deps{
+		Logger: quietLogger(),
+		Runtime: configurator.RuntimeDeps{
+			Exec:             fx.fn,
+			ContainerRunning: runningProbe{running: true}.fn,
+		},
+	})
+	_, err := c.writeFile(context.Background(), filepath.Join(dataDir, configFileName),
+		containerHome+"/"+configFileName, []byte("new"))
+	if err == nil || !strings.Contains(err.Error(), "writing it inside") {
+		t.Fatalf("err = %v, want the container write failure", err)
+	}
+	if len(fx.calls) != 1 {
+		t.Errorf("exec calls = %q, want one container write", fx.calls)
+	}
+}
+
+// TestReadOptionalFile_NonPermissionHostError: like writeFile, a host error
+// that is not a permission fault is returned without consulting the container.
+func TestReadOptionalFile_NonPermissionHostError(t *testing.T) {
+	fx := &recordingExec{out: "ABSENT"}
+	c := NewConfigurator(0, configurator.Deps{
+		Logger:  quietLogger(),
+		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+	})
+	_, err := c.readOptionalFile(context.Background(), t.TempDir(), containerHome+"/optional.json", "optional.json")
+	if err == nil {
+		t.Fatal("expected the host error to be returned")
+	}
+	if len(fx.calls) != 0 {
+		t.Errorf("expected no container exec for a non-permission error, got %q", fx.calls)
+	}
+}
+
+// TestReadOptionalFile_ContainerFallbackBranches pins the answers a container
+// can give for an optional file the host cannot read: absent, present, corrupt,
+// unexpected, and an exec failure on a stopped or running container.
+func TestReadOptionalFile_ContainerFallbackBranches(t *testing.T) {
+	dir := t.TempDir()
+	hostPath := filepath.Join(dir, "optional.json")
+	if err := os.WriteFile(hostPath, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unreadableByHost(t, hostPath)
+	containerPath := containerHome + "/optional.json"
+
+	t.Run("no runtime", func(t *testing.T) {
+		c := NewConfigurator(0, configurator.Deps{Logger: quietLogger()})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err == nil || !strings.Contains(err.Error(), "through the running container") {
+			t.Fatalf("err = %v, want the unavailable-container explanation", err)
+		}
+	})
+
+	t.Run("absent", func(t *testing.T) {
+		fx := &recordingExec{out: "ABSENT"}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger:  quietLogger(),
+			Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+		})
+		raw, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err != nil || raw != nil {
+			t.Fatalf("raw = %q, err = %v, want nil, nil for an absent file", raw, err)
+		}
+	})
+
+	t.Run("corrupt base64", func(t *testing.T) {
+		fx := &recordingExec{out: "PRESENT\nnot-base64!!\n"}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger:  quietLogger(),
+			Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+		})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err == nil || !strings.Contains(err.Error(), "decoding") {
+			t.Fatalf("err = %v, want a decode error", err)
+		}
+	})
+
+	t.Run("unexpected answer", func(t *testing.T) {
+		fx := &recordingExec{out: "WHAT"}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger:  quietLogger(),
+			Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+		})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err == nil || !strings.Contains(err.Error(), "unexpected answer") {
+			t.Fatalf("err = %v, want an unexpected-answer error", err)
+		}
+	})
+
+	t.Run("stopped container", func(t *testing.T) {
+		fx := &recordingExec{err: errors.New("not running")}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger: quietLogger(),
+			Runtime: configurator.RuntimeDeps{
+				Exec:             fx.fn,
+				ContainerRunning: runningProbe{running: false}.fn,
+			},
+		})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if !errors.Is(err, errContainerNotRunning) {
+			t.Fatalf("err = %v, want errContainerNotRunning", err)
+		}
+	})
+
+	t.Run("running container", func(t *testing.T) {
+		fx := &recordingExec{err: errors.New("exec boom")}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger: quietLogger(),
+			Runtime: configurator.RuntimeDeps{
+				Exec:             fx.fn,
+				ContainerRunning: runningProbe{running: true}.fn,
+			},
+		})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err == nil || !strings.Contains(err.Error(), "reading it inside") {
+			t.Fatalf("err = %v, want the container read failure", err)
+		}
+	})
 }
 
 var _ configurator.NodeLifecycle = (*Configurator)(nil)

@@ -89,7 +89,7 @@ verifies `HERMES_WEBUI_STATE_DIR` is writable by touching a test file there.
 The bind-mounted `<appDataDir>/data` directory starts out owned by whoever runs
 the host agent, which maps to container uid 0, so a uid-1024 runtime cannot
 write a 0755 directory. `PreStart` widens it to `0777`, the same world-write
-contract Hermes uses for its home directory (`HERMES_HOME_MODE: 0777`).
+contract Hermes uses for its home directory.
 
 That is the first-boot story. It is not the story every later pass sees. The
 image's init performs a uid/gid handoff and chowns its own state directory, so

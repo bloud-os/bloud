@@ -163,134 +163,131 @@ What this does **not** fix, in case a later reader is chasing one of them:
 
 ## The data-directory ownership contract (issue #136)
 
-The host agent reads and rewrites `config.yaml` on **every** reconciliation
-pass, and it shares that file with an app that reclaims it on every boot.
-There are two separate ownership problems here, and the first one hides the
-second: fixing the directory is necessary and not sufficient.
+The host agent adds Bloud's managed keys to `config.yaml` on reconciliation
+passes, and the app reclaims both the file and its directory on every boot.
+The directory belongs to the container's uid mapped into the rootless podman
+subuid range, so the host agent is neither owner nor group member. POSIX
+permits `chmod` only by the owner, so nothing on the host side can repair a
+mode or an owner the container sets. There are two layers to this problem:
+the directory and the file.
 
-### Layer 1: the directory (`HERMES_CONTAINER`, `HERMES_HOME_MODE`)
-
-`managedfile.Write` creates its temp file *inside* the target directory, so
-it needs write access to `/opt/data`. The host agent does not have that by
-default: the directory ends up owned by the container's uid mapped into the
-rootless podman subuid range, and `chmod` against a subordinate uid is
-`EPERM`, so nothing on the host side can repair it.
+### Layer 1: the directory (`HERMES_CONTAINER`, and no `HERMES_HOME_MODE`)
 
 Hermes secures `$HERMES_HOME` itself, and its container probe misses podman:
 
 ```python
-# hermes_cli/config.py
-
-
 def _is_container():
     if os.environ.get("HERMES_CONTAINER") or os.environ.get("HERMES_SKIP_CHMOD") or os.path.exists("/.dockerenv"):
         return True
     # ... else: the cgroup markers "docker", "lxc", "kubepods"
 ```
 
-Podman appears in none of those, so under podman Hermes treats the install as
-a bare-metal one and applies the 0700 hardening to a bind mount whose host
-owner is not the container's uid. The first write ever succeeds because Bloud
-creates `config.yaml` before the container starts; every pass after that fails
-with `permission denied` and the node parks in `error`.
+Podman appears in none of those markers, so without the declaration Hermes
+hardens the bind-mounted directory as if the install were bare metal.
+`HERMES_CONTAINER=1` in `metadata.yaml` states what the probe cannot detect.
 
-The fix is the app's own opt-outs, both declared in `metadata.yaml`:
+The image has two directory-permission policies, and they disagree:
 
-| Var | What it does |
-|---|---|
-| `HERMES_CONTAINER=1` | States what the probe cannot detect: podman is not in its marker list. Without it Hermes hardens `$HERMES_HOME` as if it were a bare-metal install. |
-| `HERMES_HOME_MODE=0777` | The mode Hermes re-applies to `$HERMES_HOME` on **every** start. 0777 because the host agent is neither owner nor group member of the container's mapped subuid, so only the world-write bit lets the temp-file-plus-rename land. |
+- `hermes_constants.apply_secure_dir_policy` (the home initialisation path)
+  honours an explicit `HERMES_HOME_MODE`.
+- `hermes_constants.secure_parent_dir` chmods the parent directory to `0700`
+  unconditionally. Every credential write reaches it through
+  `_save_private_json` (`hermes_cli/auth.py`), and the gateway rewrites
+  `auth.json` on every start.
 
-Measured on the real image under rootless podman with host uid 1000:
+Measured on v0.23.6 under rootless podman with host uid 1000: with
+`HERMES_HOME_MODE=0777` the directory starts at `0777`, and it flips to `0700`
+in the same second as the `auth.json` write, about 20 seconds into the boot.
+A mode declaration is therefore true only for the first seconds of a boot, so
+`metadata.yaml` does not declare `HERMES_HOME_MODE` at all. What the container
+owns, the container writes. The host agent does not depend on the directory
+mode: it reads and writes through the running container.
 
-| Env | `$HERMES_HOME` after boot | after `podman restart` | host agent |
-|---|---|---|---|
-| neither | `0700`, owner `109999` | `0700` | read and write both `EACCES` |
-| `HERMES_CONTAINER=1` | `0755` | `0755` | reads, cannot write |
-| `HERMES_HOME_MODE=0777` | `0777` | `0777` | reads and writes |
-
-The mode has to come from *inside* the container. A one-shot `chmod 0777` from
-the host unblocks the next pass and Hermes re-tightens the directory on the
-following container start, which is what makes a host-side repair a non-fix.
+| Env | `$HERMES_HOME` after boot | host agent |
+|---|---|---|
+| neither | `0700`, owner `109999` | read and write both `EACCES` |
+| `HERMES_CONTAINER=1` | `0755` until the credential write, then `0700` | reads, then cannot write |
+| `HERMES_CONTAINER=1`, `HERMES_HOME_MODE=0777` | `0777` until the credential write, then `0700` | reads and writes until the credential write, then `EACCES` |
 
 This is the class the LSIO apps in this catalog were solved with
 (`apps/radarr`, `apps/sonarr`, `apps/qbittorrent`: config, media and
 download dirs opened to `0777` because the container writes them as a host
 subuid). The difference is that those apps never tighten the directory, so
-`managedfile.EnsureWritable` from the host suffices. Hermes tightens it, so
-the mode has to be declared to the app.
+`managedfile.EnsureWritable` from the host suffices. Hermes tightens it after
+every boot, so the mode is not a contract this app can hold.
 
 ### Layer 2: the file (`stage2-hook.sh` chmods it to 0640)
 
-With the directory shared the write path works and the read still does not.
 The image's own init, `/opt/hermes/docker/stage2-hook.sh`, runs on every
 container start:
 
 ```sh
-# --- config.yaml permissions ---
-# Ensure config.yaml is readable by the hermes runtime user even if it
-# was edited on the host after initial ownership setup.
 if [ -f "$HERMES_HOME/config.yaml" ]; then
     chown hermes:hermes "$HERMES_HOME/config.yaml" 2>/dev/null || true
     chmod 640 "$HERMES_HOME/config.yaml" 2>/dev/null || true
 fi
 ```
 
-The stated intent is exactly Bloud's situation: the file was edited on the
-host. The mode chosen to serve that intent is the problem. Under rootless
-podman `hermes:hermes` is host `109999:109999`, and `0640` grants nothing
-to a host agent at uid/gid 1000. The file Bloud wrote becomes unreadable by
-the thing that wrote it.
-
-Measured with the real install ordering (host uid 1000, directory already
-`0777`):
+Under rootless podman `hermes:hermes` is host `109999:109999`, and `0640`
+grants nothing to a host agent at uid/gid 1000. The file Bloud wrote becomes
+unreadable by the thing that wrote it.
 
 | step | result |
 |---|---|
-| Bloud pre-writes `config.yaml` `0644` owner `daniel` | ok |
 | container boots | `0640`, owner `109999:109999` |
 | host agent reads it | `EACCES` |
-| host agent writes it (temp + rename in the `0777` dir) | ok |
+| host agent writes it through the container | ok |
 
-So the agent can always write and can never read: the reverse of layer 1,
-landing on the same failure.
-
-It is the shell hook that sets the mode, not Hermes' Python. `save_config` →
-`atomic_yaml_write` → `_mode_for_write` *preserves* the existing mode, so a
-Python save could not turn a `0644` file into `0640`. Confirmed with a
+It is the shell hook that sets the mode, not Hermes' Python. `save_config`
+→ `atomic_yaml_write` → `_mode_for_write` *preserves* the existing mode, so a
+Python save cannot turn a `0644` file into `0640`. Confirmed with a
 `sitecustomize.py` audit hook wrapping `os.chmod` and `os.fchmod`: at the
 first Python process of the boot the file is already `0640 uid=10000`,
 before any `save_config` runs.
 
-### The fix: write through `managedfile`, read through the container
+### The fix: read and write through the container
 
-The directory contract makes the write path work. The read goes through the
-container, which reads its own file without complaint:
+The host agent tries the direct host path first, so a first install, where
+the directory is still host-owned, stays a plain file write. When the host
+is refused, the access goes through the running container, which owns the
+directory and the file:
 
-```go
-raw, err := os.ReadFile(cfgPath)                       // the normal path
-if errors.Is(err, fs.ErrPermission) && c.exec != nil { // the fallback
-    out, err := c.exec(ctx, nodeName, nil,
-        []string{"base64", containerHome + "/" + configFileName})
-    // base64-decode `out` and merge over it
-}
-```
+- `readFileThroughContainer` reads `config.yaml`, the memory provider's
+  config and a plugin's install record. It runs `base64 <in-container path>`
+  and decodes the answer. The bytes come back base64-encoded on purpose:
+  `Deps.Exec` is a combined stdout+stderr channel, so a podman warning would
+  otherwise land inside the YAML. Encoded, contamination fails the decode
+  instead of being merged and written back over the operator's real config.
+- An optional file (a plugin record that may not exist) uses a small shell
+  script that prints `PRESENT` or `ABSENT`, because the host cannot even stat
+  the directory to tell `ENOENT` from `EACCES`.
+- `writeFile` runs the same atomic temp-file-plus-rename inside the
+  container: a `sh -c` script decodes the base64 payload from argv chunks
+  (Linux caps one argv string at 128 KiB), writes a temp file in the target
+  directory, sets the mode, chowns to `hermes` best-effort, and renames it
+  into place.
+- Change detection is unchanged: the merge is compared with the document
+  read through the container before any write, so a steady state writes
+  nothing and reports no restart.
+- The memory provider's config and the plugin install check use the same
+  read and write helpers. A plugin directory the container owns is not
+  readable from the host, and the install check would otherwise read every
+  plugin as "not ours" and reinstall it on every pass.
 
 `Deps.Exec` is already in the configurator contract (`pkg/configurator`),
 wired to `podman.Client.ExecWithEnv`, so this adds no new host capability.
-The bytes come back base64-encoded on purpose: `Exec` is a combined
-stdout+stderr channel, so a podman warning would otherwise land inside the
-YAML. Encoded, contamination fails the decode instead of being merged and
-written back over the operator's real config.
 
 The container is reachable because the app runs with `restartPolicy: always`,
-so podman brings it up at boot ahead of the host agent's first pass. Where
-there is nothing to read through (no runtime wired, or the container is down)
-the pass fails and says so.
+so podman brings it up at boot ahead of the host agent's first pass. When the
+container is stopped, the pass keeps the file on disk and says so: the cold
+start after a reboot is not a permissions fault, and the next pass with the
+container up writes the merge. Where there is nothing to read through (no
+runtime wired and an unreadable host file) the pass fails and names the cause.
 
-Verified against a live install: `config.yaml` sits at `0640 109999:109999`,
-the host read returns `EACCES`, and the node reconciles to `running` with the
-SSO and inference blocks merged and the operator's own keys intact.
+Verified on the native dev stack with the data directory at `0700` owned by
+`109999:109999`: the pass writes `config.yaml` through the container, the
+recreate applies the new config, and the node reconciles to `running` with
+the SSO and inference blocks merged and the operator's own keys intact.
 
 ### Directions that do not work
 
@@ -367,10 +364,10 @@ adds the sticky bit the inbox needs.
 
 ### The update deadlock, and the reset that closes it (2026-12-29)
 
-The fix above is delivered as two env vars, and env vars only take effect at
-container creation. An update therefore has to recreate the running container,
-and that recreate is gated on PreStart succeeding. The failure mode it produced
-on production on 2026-12-29:
+An update that changes the container specification only takes effect at
+container creation, so it has to recreate the running container. That
+recreate is gated on PreStart succeeding. The failure mode it produced on
+production on 2026-12-29:
 
 ```
 old container running (created before the fix, no env)
@@ -381,29 +378,31 @@ old container running (created before the fix, no env)
   → the recreate that would inject the env never happens → deadlock
 ```
 
-The orchestrator already diffs each running container's
-`io.bloud.spec-revision` against the catalog and re-drives a node whose spec
-changed (`catalog_update.go`, Case A). The gap was its status gate: it reset
-only RUNNING nodes, so a node that had already parked in ERROR never saw the
-fix. `resetSpecChangedNode` now resets an ERROR node too. A catalog change is
+The orchestrator diffs each running container's `io.bloud.spec-revision`
+against the catalog and re-drives a node whose spec changed
+(`catalog_update.go`, Case A). The gap was its status gate: it reset only
+RUNNING nodes, so a node that had already parked in ERROR never saw the fix.
+`resetSpecChangedNode` now resets an ERROR node too. A catalog change is
 authored intent, and it is the only reset that can apply a fix that lives in
 the container spec: an operator retry re-runs PreStart against the old
 container and fails the same way. Every other status is left to the in-flight
 drive, and a matched revision still never resets. Recorded as ledger item 64
 (closed) in [`docs/operations/tech-debt.md`](../../docs/operations/tech-debt.md).
 
-Two things stayed open from the incident:
+Two things stayed open from the incident, and both are closed:
 
-- **The catalog cache is loaded at process start and refreshed only by
+- **The catalog cache was loaded at process start and refreshed only by
   `POST /api/apps/refresh-catalog` or a restart.** On the box the binary was
-  replaced ten seconds before the updated `metadata.yaml` landed, so the running
-  host-agent never loaded the fix even with the reset in place. An update that
-  changes a `metadata.yaml` needs a catalog refresh to be complete. Ledger
-  item 65.
+  replaced ten seconds before the updated `metadata.yaml` landed, so the
+  running host-agent never loaded the fix even with the reset in place.
+  `MemoryCache.RefreshIfStale` compares the newest metadata modification
+  time on disk with the load time, and every convergence pass asks it, so an
+  update reaches the running agent on the next pass. Ledger item 65.
 - **An app should not need a manual chmod to survive its own update.** The
-  unblock recipe below stays in this file because a box that is already stuck
-  still needs it, but on current main the orchestrator applies the fix by
-  itself once the catalog is loaded.
+  configurator writes through the container, so PreStart succeeds against the
+  old container and the orchestrator recreates with the new spec. The unblock
+  recipe below stays in this file for a box that already failed on a build
+  without these fixes.
 
 #### The unblock recipe for a box that is already stuck
 
@@ -416,12 +415,11 @@ host cannot fix it) on a build without the ERROR reset:
    survive the next container start.
 2. **Reset the node's ERROR state** with a retry from the dashboard, or let the
    self-heal retry a retryable failure.
-3. **Let the orchestrator recreate the container.** The next pass writes the
-   config, reports the change, and recreates from the catalog, which is what
-   makes the fix permanent.
-4. **Verify** the running container carries the env:
-   `podman inspect <container> --format '{{range .Config.Env}}{{println .}}{{end}}' | grep HERMES`
-   and the directory mode after the recreate reads `drwxrwxrwx`.
+3. **Let the orchestrator drive the node again.** The pass writes the config
+   and reports the change, and the recreate starts the container on the
+   config on disk.
+4. **Verify** the directory mode and the node status:
+   `sudo stat -c '%A' <data dir>` and the node in the dashboard.
 
 The full incident record, including the measurements behind the dead ends and
 the host-specific commands, is kept out of the repository; the transferable

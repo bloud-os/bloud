@@ -516,20 +516,28 @@ the host, and a directory the container has chowned is not yours to `chmod`
 directory, so the **directory** has to be writable by the host agent, not just
 the file.
 
-Three ways catalog apps handle it, in order of preference:
+Four ways catalog apps handle it, in order of preference:
 
-1. **Ask the app to set the mode itself.** If the image has a container or
+1. **Write through the running container** when the app owns and tightens its
+   directory. The container is the owner, so it is the one process that can
+   always write. `apps/hermes` does this: `PreStart` tries `managedfile.Write`
+   on the host first, and when that returns `EACCES` it runs the same atomic
+   temp-file-plus-rename inside the container (`Deps.Exec`, `base64` payload in
+   argv chunks). This is the only variant that survives an app which re-tightens
+   the directory on every boot, because it does not depend on the mode.
+2. **Ask the app to set the mode itself.** If the image has a container or
    umask knob, declare it in `metadata.yaml` and let the container apply it on
-   every boot. `apps/hermes` does this with `HERMES_CONTAINER=1` plus
-   `HERMES_HOME_MODE=0777`, because Hermes tightens `$HERMES_HOME` to `0700`
-   and its container probe does not recognize podman. This is the only variant
-   that survives an app which re-tightens on every start.
-2. **Open the directory from the host** with
+   every boot. This works only while the app does not re-tighten the mode
+   afterwards: Hermes' `HERMES_HOME_MODE` hatch is honoured by its home
+   initialisation but ignored by its credential writes, so Hermes does not rely
+   on it. `HERMES_CONTAINER=1` remains, because its container probe matches
+   docker/lxc/kubepods but not podman.
+3. **Open the directory from the host** with
    `managedfile.EnsureWritable(dir, 0o777)`, which leaves a directory the
    container already took over alone instead of failing on `EPERM`. That is
    what the LSIO apps do (`apps/radarr`, `apps/sonarr`, `apps/qbittorrent`),
    and it works as long as the app does not narrow the mode afterwards.
-3. **Pick a file mode the app's uid can read.** `managedfile.ModeSharedConfig`
+4. **Pick a file mode the app's uid can read.** `managedfile.ModeSharedConfig`
    (0644) rather than `ModeHostOnly` (0600) whenever the container reads the
    file as a different uid; see the mode doc in `pkg/managedfile`.
 
@@ -539,14 +547,14 @@ API, and where plain `keep-id` collides with an app that remaps its own user it
 breaks that app's boot outright. The measurements are in
 [`apps/hermes/INTEGRATION.md`](../../apps/hermes/INTEGRATION.md).
 
-**Writing is only half of it.** The three patterns above make the directory
-accept a new file. They say nothing about reading the file back, and an app
-that chowns a config file to itself at `0640` on every boot leaves the host
-agent unable to read the file it wrote: the owner is a subordinate uid and
-the group is the matching subgid, so neither the owner bit nor the group bit
-helps. `apps/hermes` covers that with a read fallback through the container
-(`Deps.Exec`, running `base64` on the in-container path) while the write
-stays on the shared `managedfile` path. Two rules make that safe:
+**Reading is the other half.** The patterns above say nothing about reading the
+file back, and an app that chowns a config file to itself at `0640` on every
+boot leaves the host agent unable to read the file it wrote: the owner is a
+subordinate uid and the group is the matching subgid, so neither the owner bit
+nor the group bit helps. `apps/hermes` covers both directions through the
+container (`Deps.Exec`, running `base64` on the in-container path for a read
+and the atomic write script for a write) while the host path stays the first
+try. Four rules make that safe:
 
 - Encode the payload (`base64`) rather than catting it. `Deps.Exec` is a
   combined stdout+stderr channel, so a runtime warning would otherwise land
@@ -555,10 +563,15 @@ stays on the shared `managedfile` path. Two rules make that safe:
 - Address the file by its **in-container** path, not the host path. The host
   path does not exist inside the container, so a drift there silently reads
   nothing. Keep the two paths as named constants and assert the argv.
+- Split a large write payload into argv chunks. Linux caps one argv string at
+  128 KiB, and a config file can grow.
+- Keep the host path first and treat a stopped container as a skippable pass:
+  the cold start after a reboot keeps the file on disk, and the next pass with
+  the container up applies the change. Where there is nothing to read or write
+  through and the host is refused, fail the pass and name the cause.
 
 This needs the container to be running, so it only works for an app with a
 restart policy that brings it up ahead of the first reconciliation pass.
-Where there is nothing to read through, fail the pass and name the cause.
 
 ### Integrating with another app
 

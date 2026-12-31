@@ -135,7 +135,7 @@ func Build(in Input) (*Output, error) {
 		return nil, err
 	}
 
-	config := buildOrchestratorConfig(in, runtime, loadCatalogGraph(in, logger), traefikConfigPath)
+	config := buildOrchestratorConfig(in, runtime, loadCatalogGraph(in, logger), traefikConfigPath, catalogRefreshFunc(in))
 
 	orch := orchestrator.NewOrchestrator(
 		graph.New(graph.NewMapRepository()),
@@ -189,6 +189,7 @@ func buildOrchestratorConfig(
 	runtime containerruntime.Runtime,
 	catalogGraph *catalog.AppGraph,
 	traefikConfigPath string,
+	refreshCatalogIfStale func() (bool, error),
 ) orchestrator.OrchestratorConfig {
 	tuning := in.Tuning
 	tuning.SelfHealInterval = resolveSelfHealInterval(tuning.SelfHealInterval)
@@ -203,13 +204,27 @@ func buildOrchestratorConfig(
 	stores.Revisions = store.NewRevisionStore(in.DB)
 
 	return orchestrator.OrchestratorConfig{
-		Tuning:       tuning,
-		Runtime:      runtimeCfg,
-		Stores:       stores,
-		SSO:          in.SSO,
-		Hosts:        in.Hosts,
-		CatalogGraph: catalogGraph,
+		Tuning:                tuning,
+		Runtime:               runtimeCfg,
+		Stores:                stores,
+		SSO:                   in.SSO,
+		Hosts:                 in.Hosts,
+		CatalogGraph:          catalogGraph,
+		RefreshCatalogIfStale: refreshCatalogIfStale,
 	}
+}
+
+// catalogRefreshFunc wires the staleness check the convergence pass asks:
+// reload the cache when a metadata.yaml on disk is newer than the loaded
+// catalog. A cache that does not implement catalog.StaleRefresher returns nil,
+// which leaves the load-once behaviour.
+func catalogRefreshFunc(in Input) func() (bool, error) {
+	refresher, ok := in.CatalogCache.(catalog.StaleRefresher)
+	if !ok {
+		return nil
+	}
+	loader := catalog.NewLoader(in.AppsDir)
+	return func() (bool, error) { return refresher.RefreshIfStale(loader) }
 }
 
 // resolveSelfHealInterval turns the configured reconcile interval into the

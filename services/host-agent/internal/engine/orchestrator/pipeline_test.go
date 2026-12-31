@@ -230,3 +230,25 @@ func TestConverge_NilAppStore_StubBehavior(t *testing.T) {
 	// Should not panic.
 	orch.converge(context.Background(), []Intent{NewInstallAppIntent("jellyfin")})
 }
+
+// TestConverge_RefreshesAStaleCatalog: the catalog loads once at process
+// start, so an update that replaces a metadata.yaml on disk reaches the
+// running agent only if a convergence pass notices the file is newer. The
+// refresh must run before the planner graph is synced from the cache, so this
+// pass plans against what is on disk.
+func TestConverge_RefreshesAStaleCatalog(t *testing.T) {
+	h := newConvergeHarness(t)
+	h.addCatalogApp("jellyfin", "Jellyfin", 8096)
+
+	refreshes := 0
+	h.orch.config.RefreshCatalogIfStale = func() (bool, error) {
+		refreshes++
+		return true, nil
+	}
+
+	h.orch.converge(context.Background(), nil)
+
+	if refreshes != 1 {
+		t.Fatalf("catalog refresh calls = %d, want exactly 1 per convergence pass", refreshes)
+	}
+}

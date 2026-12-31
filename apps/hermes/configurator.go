@@ -18,7 +18,6 @@ import (
 
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/pkg/configurator"
-	"github.com/bloud-os/bloud/pkg/managedfile"
 )
 
 const (
@@ -123,50 +122,19 @@ func NewConfigurator(port int, deps configurator.Deps) *Configurator {
 // readConfig reads Hermes' config file, falling back to the container when
 // the host-side read is refused.
 //
-// Hermes' own container init (/opt/hermes/docker/stage2-hook.sh) chowns
-// config.yaml to the runtime user and chmods it 0640 on every start, so that
-// a file edited on the host stays readable by Hermes. Under rootless podman
-// that runtime user is a host uid inside the subuid range (109999 for a
-// uid-1000 agent) and the group is the matching subgid, so the mode leaves the
-// host agent, which wrote the file, unable to read it back. The directory
-// stays shared via HERMES_HOME_MODE, so the write path is fine; only the read
-// needs the container, which reads its own file without complaint.
+// Hermes owns its data directory: its init chowns config.yaml to its runtime
+// user at 0640, and its own code re-tightens the directory to 0700 on every
+// boot regardless of HERMES_HOME_MODE (see INTEGRATION.md). Under rootless
+// podman the owner is a host uid inside the subuid range (109999 for a
+// uid-1000 agent), so the host agent, which wrote the file, cannot read it
+// back. The container reads its own file without complaint.
 //
 // The bytes come back base64-encoded on purpose. Deps.Exec is a combined
 // stdout+stderr channel, so a podman warning would otherwise land inside the
 // YAML. Encoded, contamination fails the decode instead of silently writing a
 // corrupted config back over the real one.
 func (c *Configurator) readConfig(ctx context.Context, cfgPath string) ([]byte, error) {
-	raw, err := os.ReadFile(cfgPath)
-	if err == nil {
-		return raw, nil
-	}
-	if !errors.Is(err, fs.ErrPermission) {
-		return nil, err
-	}
-	if c.exec == nil {
-		return nil, fmt.Errorf("%w%s", err, containerReadUnavailable)
-	}
-
-	out, execErr := c.exec(ctx, nodeName, nil, []string{"base64", containerHome + "/" + configFileName})
-	if execErr != nil {
-		// The container read is only possible while the container is running.
-		// A stopped container is the cold-start state after a reboot, not a
-		// permissions fault, so report it as a skippable condition: the file
-		// keeps the config it already had and PreStart does not fail the node.
-		if c.containerNotRunning(ctx) {
-			return nil, fmt.Errorf("%w: %s%s", errContainerNotRunning, configFileName, containerReadUnavailable)
-		}
-		return nil, fmt.Errorf("%w%s (reading it inside %s failed too: %v)",
-			err, containerReadUnavailable, nodeName, execErr)
-	}
-	decoded, decErr := base64.StdEncoding.DecodeString(strings.TrimSpace(string(out)))
-	if decErr != nil {
-		return nil, fmt.Errorf("decoding %s read from %s: %w", configFileName, nodeName, decErr)
-	}
-	c.logger.Info("read Hermes config through the container: the host agent cannot read a file the container owns",
-		"path", cfgPath)
-	return decoded, nil
+	return c.readFileThroughContainer(ctx, cfgPath, containerHome+"/"+configFileName, configFileName)
 }
 
 // errContainerNotRunning reports that config.yaml is readable only through the
@@ -190,14 +158,6 @@ func (c *Configurator) containerNotRunning(ctx context.Context) bool {
 	}
 	return !running
 }
-
-// containerReadUnavailable is appended when a host read is refused and there
-// is no container to read through. It names the mechanism, because "permission
-// denied" on a file the agent itself wrote reads like a Bloud bug rather than
-// the consequence of the app reclaiming its config file at boot.
-const containerReadUnavailable = " (Hermes' container init chowns config.yaml to its own runtime user at 0640 on " +
-	"every start, which under rootless podman is a host uid in the subuid range the agent is not; the file can only " +
-	"be read through the running container - see apps/hermes/INTEGRATION.md)"
 
 // PreStart merges Bloud's SSO keys into Hermes' config.yaml so the
 // dashboard boots with the self-hosted OIDC provider configured. Returns
@@ -255,7 +215,15 @@ func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppStat
 		return configurator.NoRestart(), err
 	}
 
-	written, err := c.writeManagedConfig(cfgPath, doc, base, state)
+	written, err := c.writeManagedConfig(ctx, cfgPath, doc, base, state)
+	if errors.Is(err, errContainerNotRunning) {
+		// The container stopped between the read and the write, so the write
+		// cannot go through it either. Leave the file alone for this pass; the
+		// next pass writes it with the container up.
+		c.logger.Warn("skipping Hermes config write: the container is stopped and the host cannot write its data directory; "+
+			"keeping the config already on disk", "path", cfgPath)
+		return configurator.NoRestart(), nil
+	}
 	if err != nil {
 		return configurator.NoRestart(), err
 	}
@@ -290,6 +258,7 @@ func (w managedConfigWrite) any() bool { return w.config || w.memory }
 // and a bearer, both of which can move while config.yaml is already right, and it
 // compares its own bytes.
 func (c *Configurator) writeManagedConfig(
+	ctx context.Context,
 	cfgPath string,
 	doc map[string]any,
 	base []byte,
@@ -302,14 +271,14 @@ func (c *Configurator) writeManagedConfig(
 		return written, fmt.Errorf("serializing %s: %w", cfgPath, err)
 	}
 	if !bytes.Equal(base, want) {
-		written.config, err = managedfile.Write(cfgPath, want, managedfile.ModeSharedConfig)
+		written.config, err = c.writeFile(ctx, cfgPath, containerHome+"/"+configFileName, want)
 		if err != nil {
-			return written, fmt.Errorf("writing %s: %w%s", cfgPath, err, permissionHint(err))
+			return written, fmt.Errorf("writing %s: %w", cfgPath, err)
 		}
 	}
 
 	if binding, ok := memoryBinding(state); ok {
-		written.memory, err = c.writeMemoryConfig(state, binding)
+		written.memory, err = c.writeMemoryConfig(ctx, state, binding)
 		if err != nil {
 			return written, fmt.Errorf("writing the memory provider config: %w", err)
 		}
@@ -643,17 +612,17 @@ func (c *Configurator) readEnvValue(ctx context.Context, want string) (string, b
 // which side has to change: the directory belongs to the container's uid
 // mapped into the rootless podman subuid range, so neither the read nor the
 // temp-file write in that directory can succeed once Hermes secures it. The
-// fix is the app's own mode contract (HERMES_CONTAINER / HERMES_HOME_MODE in
-// metadata.yaml), not a host-side chmod, which is EPERM against a
-// subordinate uid. Kept a hard error on purpose: a degraded "running with
-// last-known config" would hide an SSO integration that is not being
-// updated, which is worse than a node that says it failed.
+// fix is the container-mediated fallback (see readFileThroughContainer and
+// writeFile), not a host-side chmod, which is EPERM against a subordinate uid.
+// Kept a hard error on purpose: a degraded "running with last-known config"
+// would hide an SSO integration that is not being updated, which is worse than
+// a node that says it failed.
 func permissionHint(err error) string {
 	if !errors.Is(err, fs.ErrPermission) {
 		return ""
 	}
 	return " (the Hermes data directory is not writable by the host agent; " +
-		"set HERMES_CONTAINER=1 and HERMES_HOME_MODE=0777 in metadata.yaml - see apps/hermes/INTEGRATION.md)"
+		"the write needs the running container - see apps/hermes/INTEGRATION.md)"
 }
 
 // parseConfig decodes a Hermes config.yaml into a generic map. A missing or

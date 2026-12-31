@@ -5,14 +5,15 @@ package hermes
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/pkg/configurator"
-	"github.com/bloud-os/bloud/pkg/managedfile"
 )
 
 // Long-term memory is the one integration where the harness, not the model, is
@@ -207,7 +208,7 @@ func memoryAPIOrigin(b bindings.MemoryBinding) string {
 // server Bloud runs, and a rotated bearer or a moved address has to land. The
 // shaping keys are adopt-once, because they are the operator's: an operator who
 // pointed the agent at another bank keeps it.
-func (c *Configurator) writeMemoryConfig(state *configurator.AppState, b bindings.MemoryBinding) (bool, error) {
+func (c *Configurator) writeMemoryConfig(ctx context.Context, state *configurator.AppState, b bindings.MemoryBinding) (bool, error) {
 	if state == nil || state.DataPath == "" {
 		return false, nil
 	}
@@ -216,17 +217,17 @@ func (c *Configurator) writeMemoryConfig(state *configurator.AppState, b binding
 		return false, err
 	}
 	path := filepath.Join(state.DataPath, "data", filepath.FromSlash(rel))
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		return false, fmt.Errorf("creating the memory plugin config directory: %w", err)
-	}
+	containerPath := containerHome + "/" + rel
 
 	doc := map[string]any{}
-	if raw, readErr := os.ReadFile(path); readErr == nil {
+	raw, readErr := c.readOptionalFile(ctx, path, containerPath, rel)
+	if readErr != nil {
+		return false, fmt.Errorf("reading %s: %w", path, readErr)
+	}
+	if raw != nil {
 		// A corrupt file is the operator's or a previous version's; starting from
 		// what parses keeps the keys Bloud does not own instead of discarding them.
 		_ = json.Unmarshal(raw, &doc)
-	} else if !os.IsNotExist(readErr) {
-		return false, fmt.Errorf("reading %s: %w", path, readErr)
 	}
 
 	doc["mode"] = "local_external"
@@ -244,7 +245,7 @@ func (c *Configurator) writeMemoryConfig(state *configurator.AppState, b binding
 		return false, fmt.Errorf("serializing %s: %w", path, err)
 	}
 	want = append(want, '\n')
-	return managedfile.Write(path, want, managedfile.ModeSharedConfig)
+	return c.writeFile(ctx, path, containerPath, want)
 }
 
 // pluginConfigRelPath resolves the provider-declared config location.
@@ -292,7 +293,8 @@ func (c *Configurator) ensureMemoryPlugin(
 	name := memoryPluginName(b)
 	commit := strings.TrimSpace(b.PluginCommit)
 	pluginDir := filepath.Join(state.DataPath, "data", pluginsSubdir, name)
-	record, err := readPluginRecord(pluginDir)
+	containerDir := containerHome + "/" + pluginsSubdir + "/" + name
+	record, err := c.readPluginRecord(ctx, pluginDir, containerDir)
 	if err != nil {
 		return false, err
 	}
@@ -301,7 +303,7 @@ func (c *Configurator) ensureMemoryPlugin(
 	}
 
 	args := []string{"hermes", "plugins", "install", name, "--ref", commit, "--enable"}
-	if pluginDirExists(pluginDir) {
+	if c.pluginDirExists(ctx, pluginDir, containerDir) {
 		// The plugin is there at another commit, or there with no record of where
 		// it came from. `install` refuses an existing plugin, so the only way to
 		// make the installed plugin the declared one is the reinstall form. An
@@ -318,7 +320,7 @@ func (c *Configurator) ensureMemoryPlugin(
 	// Confirm against the record rather than the exit status: the command reports
 	// success for a plugin that installed and failed to enable, and the only
 	// trustworthy answer is the commit written on disk.
-	installed, err := readPluginRecord(pluginDir)
+	installed, err := c.readPluginRecord(ctx, pluginDir, containerDir)
 	if err != nil {
 		return false, err
 	}
@@ -330,10 +332,26 @@ func (c *Configurator) ensureMemoryPlugin(
 
 // pluginDirExists reports whether a plugin directory is there, whatever commit it
 // holds. It is the question that decides between an install and a reinstall.
-func pluginDirExists(dir string) bool {
+// When the host cannot traverse a directory the container owns, the question is
+// asked inside the container.
+func (c *Configurator) pluginDirExists(ctx context.Context, dir, containerDir string) bool {
 	_, err := os.Stat(dir)
-	return err == nil
+	if err == nil {
+		return true
+	}
+	if !errors.Is(err, fs.ErrPermission) || c.exec == nil {
+		return false
+	}
+	out, execErr := c.exec(ctx, nodeName, nil, []string{"sh", "-c", containerDirScript, "sh", containerDir})
+	if execErr != nil {
+		return false
+	}
+	return strings.TrimSpace(string(out)) == "DIR"
 }
+
+// containerDirScript answers whether $1 is a directory without relying on the
+// exec channel's exit status, which Deps.Exec folds into its error.
+const containerDirScript = `if [ -d "$1" ]; then printf 'DIR'; else printf 'NODIR'; fi`
 
 // installedCommitLabel names what the record said for the log line. An empty record
 // on an existing directory is a plugin from outside the catalog, and saying so is
@@ -347,17 +365,17 @@ func installedCommitLabel(record string) string {
 
 // readPluginRecord returns the commit an installed plugin came from, or the empty
 // string when no plugin is installed. A record that is present but unreadable reads
-// as "not the pinned commit", which is what makes it get rewritten.
-func readPluginRecord(pluginDir string) (string, error) {
-	raw, err := os.ReadFile(filepath.Join(pluginDir, memoryPluginRecord))
-	if os.IsNotExist(err) {
-		return "", nil
-	}
+// as "not the pinned commit", which is what makes it get rewritten. When the host
+// cannot reach the record because the container owns the plugin directory, the
+// record is read through the container.
+func (c *Configurator) readPluginRecord(ctx context.Context, pluginDir, containerDir string) (string, error) {
+	raw, err := c.readOptionalFile(ctx, filepath.Join(pluginDir, memoryPluginRecord),
+		containerDir+"/"+memoryPluginRecord, memoryPluginRecord)
 	if err != nil {
-		if os.IsPermission(err) {
-			return "", nil
-		}
 		return "", fmt.Errorf("reading the installed plugin record: %w", err)
+	}
+	if raw == nil {
+		return "", nil
 	}
 	var record struct {
 		SHA string `json:"sha"`

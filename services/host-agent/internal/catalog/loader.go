@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -26,6 +27,38 @@ func NewLoader(appsDir string) *Loader {
 	return &Loader{
 		appsDir: appsDir,
 	}
+}
+
+// NewestModTime returns the newest modification time among the apps directory,
+// the app directories, and every metadata.yaml under it. It is the freshness
+// signal a cache compares against its load time to notice that an update
+// changed the catalog on disk. An app directory without a metadata.yaml still
+// counts: creating or removing one changes the catalog even when no metadata
+// file remains to be stat'ed.
+func (l *Loader) NewestModTime() (time.Time, error) {
+	info, err := os.Stat(l.appsDir)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("failed to stat apps directory: %w", err)
+	}
+	newest := info.ModTime()
+
+	entries, err := os.ReadDir(l.appsDir)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("failed to read apps directory: %w", err)
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		if info, err := entry.Info(); err == nil && info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+		metadataPath := filepath.Join(l.appsDir, entry.Name(), "metadata.yaml")
+		if info, err := os.Stat(metadataPath); err == nil && info.ModTime().After(newest) {
+			newest = info.ModTime()
+		}
+	}
+	return newest, nil
 }
 
 // LoadAll loads all app definitions from the apps directory
