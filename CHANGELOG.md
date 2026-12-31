@@ -1,5 +1,25 @@
 # Changelog
 
+## [v0.2.18] - 2026-12-31
+
+### Added
+
+- Bloopfeed app that removes ads from podcasts and serves ad-free RSS feeds with Bloud single sign-on. (#349)
+
+### Changed
+
+- The demo video uses plain prompts that do not name an MCP server or tool. (#350)
+- The demo video starts on the home screen, opens Chat, and shows its captions above the prompt field. (#348)
+- The demo video now starts in dark mode after the model setup, installs Home Assistant from chat, and shows an automation built there. (#347)
+
+### Fixed
+
+- In Chat, a plain request such as "Install Home Assistant" now finds the Bloud app tools and asks for approval before it changes the instance. (#350)
+- New Home Assistant installs include the default automation, script, and scene configuration, so automations load and appear in Home Assistant. (#347)
+- A Hermes update no longer leaves the app stuck after a restart. Bloud now updates Hermes through the running app when the host cannot write its data directory. (#344)
+- An update that changes the app catalog now takes effect on the next pass, without restarting Bloud. (#344)
+- Tapping a text field on a phone no longer zooms the whole page in. (#346)
+
 ## [v0.2.17] - 2026-12-30
 
 ### Changed
