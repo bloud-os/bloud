@@ -67,6 +67,7 @@ var conformanceTable = []appSpec{
 	{Dir: "affine-mcp", Node: "apps-affine-mcp", PostStartException: "PostStart polls the live /readyz endpoint on every pass, because the configured AFFiNE binding can stop working without a config change"},
 	{Dir: "arr-mcp", Node: "apps-arr-mcp", PostStartException: "PostStart proves the MCP handshake and get_stack_health on every pass, because a wired service credential can stop working without a config change"},
 	{Dir: "cinny", Node: "apps-cinny"},
+	{Dir: "bloopfeed", Node: "apps-bloopfeed", WithSSO: true},
 	{Dir: "coder", Node: "apps-coder", WithSSO: true},
 	{Dir: "dav-mcp", Node: "apps-dav-mcp", PostStartException: "PostStart probes the live MCP handshake on every pass, because the wired CalDAV credential can stop working without a config change"},
 	{Dir: "forgejo", Node: "apps-forgejo", WithSSO: true, PostStartException: "PostStart re-applies the Bloud OIDC sign-in source on every pass, because Forgejo cannot read the source back to diff it"},

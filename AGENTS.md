@@ -228,6 +228,7 @@ Every other row is a debug port, and the table is generated from `apps/*/metadat
 | 8123 | Home Assistant | debugging |
 | 8222 | Vaultwarden | debugging |
 | 8282 | Cinny | debugging |
+| 8484 | Bloopfeed | debugging |
 | 8626 | Immich MCP | debugging |
 | 8686 | Lidarr | debugging |
 | 8787 | Hermes Web UI | debugging |

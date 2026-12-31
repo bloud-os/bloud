@@ -95,6 +95,10 @@ flowchart TD
         c_arr_mcp["arr-mcp"]
     end
 
+    subgraph app_bloopfeed["Bloopfeed"]
+        c_bloopfeed["bloopfeed"]
+    end
+
     subgraph app_cinny["Cinny"]
         c_cinny["cinny"]
     end
@@ -263,6 +267,9 @@ flowchart TD
     app_arr_mcp -->|pvr| app_radarr
     app_arr_mcp -->|requestManager| app_seerr
     app_arr_mcp -->|pvr| app_sonarr
+    app_bloopfeed -->|native-oidc| app_authentik
+    app_bloopfeed -->|inference| ai_model
+    app_bloopfeed -->|transcription| ai_model
     app_cinny -->|matrixHomeserver| app_tuwunel
     app_coder -->|native-oidc| app_authentik
     app_dav_mcp -->|appApi| app_radicale
@@ -318,6 +325,7 @@ flowchart TD
     app_traefik -->|proxy| app_affine_mcp
     app_traefik -->|proxy| app_arr_mcp
     app_traefik -->|proxy| app_authentik
+    app_traefik -->|proxy| app_bloopfeed
     app_traefik -->|proxy| app_cinny
     app_traefik -->|proxy| app_coder
     app_traefik -->|proxy| app_dav_mcp
@@ -362,6 +370,7 @@ removal.
 - **AFFiNE**: AI-native knowledge base that unifies docs, databases, and whiteboards
 - **AFFiNE MCP**: Full read-write MCP tool server for AFFiNE, for agents that author documents, databases, and canvases
 - **Arr MCP**: MCP tool server over the request and arr stack, so an agent can answer what was requested and what is stuck
+- **Bloopfeed**: Removes ads from podcasts and serves the ad-free versions as RSS feeds
 - **Cinny**: Matrix web client, so a person can read the chats from a browser
 - **Coder**: Self-hosted platform that gives every developer a cloud development environment
 - **DAV MCP**: MCP tool server for the calendars and contacts Bloud already serves, so agents read and write events, to-dos, and address books
@@ -411,7 +420,7 @@ It's built for things you have the right to use.
 |---|---|
 | **LDAP** | Jellyfin, Radicale, Seerr |
 | **Forward auth** | Lidarr, Navidrome, Prowlarr, qBittorrent, Radarr, Sonarr |
-| **Native OIDC** | AFFiNE, Cinny, Coder, Forgejo, Hermes, Hermes Web UI, Home Assistant, Immich, Matrix (Tuwunel), Paperless-ngx, Penpot, Vaultwarden |
+| **Native OIDC** | AFFiNE, Bloopfeed, Cinny, Coder, Forgejo, Hermes, Hermes Web UI, Home Assistant, Immich, Matrix (Tuwunel), Paperless-ngx, Penpot, Vaultwarden |
 | **App-local accounts** | AFFiNE MCP, Arr MCP, DAV MCP, Hindsight, Home Assistant MCP, Immich MCP, Navidrome MCP, Podly, Terminus |
 <!-- END GENERATED LOGIN TABLE -->
 
