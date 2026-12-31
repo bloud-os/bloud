@@ -18,7 +18,6 @@ import (
 
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/pkg/configurator"
-	"github.com/bloud-os/bloud/pkg/managedfile"
 )
 
 const (
@@ -272,7 +271,7 @@ func (c *Configurator) writeManagedConfig(
 		return written, fmt.Errorf("serializing %s: %w", cfgPath, err)
 	}
 	if !bytes.Equal(base, want) {
-		written.config, err = c.writeFile(ctx, cfgPath, containerHome+"/"+configFileName, want, managedfile.ModeSharedConfig)
+		written.config, err = c.writeFile(ctx, cfgPath, containerHome+"/"+configFileName, want)
 		if err != nil {
 			return written, fmt.Errorf("writing %s: %w", cfgPath, err)
 		}

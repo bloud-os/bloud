@@ -14,7 +14,6 @@ import (
 
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/pkg/configurator"
-	"github.com/bloud-os/bloud/pkg/managedfile"
 )
 
 // Long-term memory is the one integration where the harness, not the model, is
@@ -246,7 +245,7 @@ func (c *Configurator) writeMemoryConfig(ctx context.Context, state *configurato
 		return false, fmt.Errorf("serializing %s: %w", path, err)
 	}
 	want = append(want, '\n')
-	return c.writeFile(ctx, path, containerPath, want, managedfile.ModeSharedConfig)
+	return c.writeFile(ctx, path, containerPath, want)
 }
 
 // pluginConfigRelPath resolves the provider-declared config location.

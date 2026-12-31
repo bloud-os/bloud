@@ -24,7 +24,6 @@ import (
 	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/pkg/configurator"
-	"github.com/bloud-os/bloud/pkg/managedfile"
 )
 
 func quietLogger() *slog.Logger {
@@ -1553,7 +1552,7 @@ func TestWriteFile_NonPermissionHostErrorDoesNotExec(t *testing.T) {
 		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
 	})
 	_, err := c.writeFile(context.Background(), filepath.Join(blocker, configFileName),
-		containerHome+"/"+configFileName, []byte("x"), managedfile.ModeSharedConfig)
+		containerHome+"/"+configFileName, []byte("x"))
 	if err == nil {
 		t.Fatal("expected the host error to be returned")
 	}
@@ -1584,7 +1583,7 @@ func TestWriteFile_RunningContainerExecFailureIsHard(t *testing.T) {
 		},
 	})
 	_, err := c.writeFile(context.Background(), filepath.Join(dataDir, configFileName),
-		containerHome+"/"+configFileName, []byte("new"), managedfile.ModeSharedConfig)
+		containerHome+"/"+configFileName, []byte("new"))
 	if err == nil || !strings.Contains(err.Error(), "writing it inside") {
 		t.Fatalf("err = %v, want the container write failure", err)
 	}

@@ -62,8 +62,8 @@ func (c *Configurator) readFileThroughContainer(ctx context.Context, hostPath, c
 // fallback runs the same atomic write inside the container as its hermes user.
 // The host path is tried first: on first install the directory is host-owned,
 // before the container has ever run.
-func (c *Configurator) writeFile(ctx context.Context, hostPath, containerPath string, content []byte, mode os.FileMode) (bool, error) {
-	changed, err := managedfile.Write(hostPath, content, mode)
+func (c *Configurator) writeFile(ctx context.Context, hostPath, containerPath string, content []byte) (bool, error) {
+	changed, err := managedfile.Write(hostPath, content, managedfile.ModeSharedConfig)
 	if err == nil {
 		return changed, nil
 	}
@@ -74,7 +74,7 @@ func (c *Configurator) writeFile(ctx context.Context, hostPath, containerPath st
 		return false, fmt.Errorf("%w%s", err, containerWriteUnavailable)
 	}
 
-	args := []string{"sh", "-c", containerWriteScript, "sh", containerPath, fmt.Sprintf("%04o", mode.Perm())}
+	args := []string{"sh", "-c", containerWriteScript, "sh", containerPath, fmt.Sprintf("%04o", managedfile.ModeSharedConfig.Perm())}
 	args = append(args, base64Chunks(content)...)
 	if _, execErr := c.exec(ctx, nodeName, nil, args); execErr != nil {
 		if c.containerNotRunning(ctx) {
