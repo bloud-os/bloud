@@ -14,3 +14,16 @@ export function timeZoneSummary(browserZone: string, savedZone: string | null): 
 	if (browserZone) return `Browser: ${browserZone}`;
 	return savedZone || 'Instance time zone';
 }
+
+export function accountsSummary(users: { is_admin: boolean }[]): string {
+	if (users.length === 0) return 'Accounts and roles';
+	const admins = users.filter((user) => user.is_admin).length;
+	const accounts = `${users.length} account${users.length === 1 ? '' : 's'}`;
+	if (admins === 0) return accounts;
+	return `${accounts} · ${admins === 1 ? 'admin' : `${admins} admins`}`;
+}
+
+export function aiEndpointsSummary(endpoints: unknown[]): string {
+	if (endpoints.length === 0) return 'Not configured';
+	return `${endpoints.length} endpoint${endpoints.length === 1 ? '' : 's'} configured`;
+}
