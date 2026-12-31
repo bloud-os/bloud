@@ -199,6 +199,60 @@ func TestPreStartPreservesUserConfigAndUpdatesOnDrift(t *testing.T) {
 	assert.Equal(t, 1, strings.Count(string(yaml), managedEnd))
 }
 
+func TestPreStartWritesDefaultConfigAndAuxFiles(t *testing.T) {
+	zipBody, sha := newZip(t, map[string]string{"manifest.json": `{"domain":"auth_oidc","version":"1.4.0"}`})
+	c := newTestConfigurator(t, zipBody, sha)
+	data := t.TempDir()
+	state := &configurator.AppState{DataPath: data, SSOEnabled: true, OIDC: testOIDC()}
+
+	changed, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	assert.True(t, changed.RestartNeeded)
+
+	cfgDir := filepath.Join(data, "config")
+	yaml, err := os.ReadFile(filepath.Join(cfgDir, "configuration.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(yaml), "default_config:")
+	assert.Contains(t, string(yaml), "automation: !include automations.yaml")
+	assert.Contains(t, string(yaml), "script: !include scripts.yaml")
+	assert.Contains(t, string(yaml), "scene: !include scenes.yaml")
+	assert.Contains(t, string(yaml), managedBegin)
+
+	automations, err := os.ReadFile(filepath.Join(cfgDir, "automations.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, "[]\n", string(automations))
+	for _, name := range []string{"scripts.yaml", "scenes.yaml"} {
+		info, err := os.Stat(filepath.Join(cfgDir, name))
+		require.NoError(t, err)
+		assert.Zero(t, info.Size())
+	}
+
+	changed2, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	assert.False(t, changed2.RestartNeeded, "unchanged default config must not churn")
+}
+
+func TestPreStartUpgradesBareManagedConfig(t *testing.T) {
+	zipBody, sha := newZip(t, map[string]string{"manifest.json": `{"domain":"auth_oidc","version":"1.4.0"}`})
+	c := newTestConfigurator(t, zipBody, sha)
+	data := t.TempDir()
+	cfgDir := filepath.Join(data, "config")
+	require.NoError(t, os.MkdirAll(cfgDir, 0755))
+	old := managedBegin + " (Bloud-managed: do not edit)\nauth_oidc:\n  client_id: \"cid123\"\n" + managedEnd + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(cfgDir, "configuration.yaml"), []byte(old), 0o644))
+
+	changed, err := c.PreStart(context.Background(), &configurator.AppState{DataPath: data, SSOEnabled: true, OIDC: testOIDC()})
+	require.NoError(t, err)
+	assert.True(t, changed.RestartNeeded)
+
+	yaml, err := os.ReadFile(filepath.Join(cfgDir, "configuration.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(yaml), "default_config:")
+	assert.Contains(t, string(yaml), "automation: !include automations.yaml")
+	assert.Equal(t, 1, strings.Count(string(yaml), managedBegin))
+	assert.Equal(t, 1, strings.Count(string(yaml), managedEnd))
+}
+
 func TestPreStartRemovesBlockWhenSSODisabled(t *testing.T) {
 	zipBody, sha := newZip(t, map[string]string{"manifest.json": `{"domain":"auth_oidc","version":"1.4.0"}`})
 	c := newTestConfigurator(t, zipBody, sha)

@@ -5,43 +5,47 @@
 //   npm run demo
 //   node harness/bin/browser.mjs run demo --out docs/assets
 //
-// The demo starts with no user apps, installs Home Assistant and signs in
-// through Bloud, installs AFFiNE, then sets an inference endpoint so Bloud
-// derives Hermes and the two MCP servers. It holds on the Hermes MCP page and
-// the developer graph, then clears inference and removes the manual apps with
-// their data.
+// The demo starts signed in, in dark mode, with no user apps. It configures the
+// local model endpoint before recording, installs Home Assistant through the
+// assistant, builds an automation, shows it in Home Assistant, then cleans up.
 
 import { existsSync } from 'node:fs';
 import { createRecorder } from '../demo/recorder.mjs';
 
 export const name = 'demo';
 export const description = 'record the integration demo into an MP4 and a GIF';
-export const options = { target: 'bloud', open: false, signedIn: false, timeoutMs: 30 * 60_000 };
+export const options = { target: 'bloud', open: false, timeoutMs: 30 * 60_000 };
 
+const ENDPOINT_NAME = 'Local AI';
+const MODEL = 'qwen4-35b-a3b';
 const HA_APP = 'homeassistant';
 const HA_NAME = 'Home Assistant';
-const AFFINE_APP = 'affine';
-const AFFINE_NAME = 'AFFiNE';
 const HA_MCP_APP = 'ha-mcp';
-const HA_MCP_NAME = 'Home Assistant MCP';
-const AFFINE_MCP_APP = 'affine-mcp';
-const AFFINE_MCP_NAME = 'AFFiNE MCP';
 const AGENT_APP = 'hermes';
-const AGENT_NAME = 'Hermes';
+const HA_SETUP_PROMPT =
+  'Use the Bloud MCP server to install homeassistant. Call bloud_install_app for homeassistant, ' +
+  'then reply that the install started. Do not wait for the install to finish.';
+const AUTOMATION_PROMPT =
+  "Use the Home Assistant MCP server to create a new automation named 'Good Morning'. " +
+  "It must run every day at sunrise and create a persistent notification that says 'Good morning'. " +
+  'Do not run shell or code.';
 
 /** Derived apps Bloud installs and removes from the inference setting. */
-const DERIVED_APPS = [AGENT_APP, AFFINE_MCP_APP, HA_MCP_APP];
+const DERIVED_APPS = [AGENT_APP, HA_MCP_APP];
 
-/** The manual apps the demo removes with their data at the end. */
-const DEMO_APPS = [AFFINE_APP, HA_APP];
-
-/** Output length of a compressed install wait, in milliseconds. */
-const HA_WAIT_MS = 2_200;
-const AFFINE_WAIT_MS = 1_800;
-const DERIVED_WAIT_MS = 2_600;
+/** Output length of a compressed wait, in milliseconds. */
+const AGENT_WAIT_MS = 2_600;
+const HA_INSTALL_WAIT_MS = 3_600;
+const PROMPT_WAIT_MS = 2_200;
+const AUTOMATION_WAIT_MS = 2_600;
+const SSO_WAIT_MS = 800;
 
 function sleep(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function exactLabel(text) {
+  return new RegExp(`^\\s*${text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\s*$`);
 }
 
 /** Wait until `condition` is true, or fail with a readable message. */
@@ -54,8 +58,31 @@ async function waitUntil(label, condition, timeoutMs) {
   }
 }
 
+async function mcpWritesEnabled(api) {
+  const res = await api.request('GET', '/api/settings/mcp-write-enabled');
+  if (!res.ok) throw new Error(`read MCP write setting: ${res.status} ${res.body}`);
+  return Boolean(JSON.parse(res.body).enabled);
+}
+
+async function setMcpWrites(api, enabled) {
+  const res = await api.request(
+    'PUT',
+    '/api/settings/mcp-write-enabled',
+    JSON.stringify({ enabled }),
+  );
+  if (!res.ok) throw new Error(`write MCP write setting: ${res.status} ${res.body}`);
+}
+
 export default async function ({ check, page, api, note, harness, bloud }) {
   const outDir = process.env.BLOUD_HARNESS_OUT ?? '.bloud/screenshots';
+  const endpointUrl = process.env.BLOUD_DEMO_AI_ENDPOINT ?? '';
+  if (!endpointUrl) {
+    check.fail(
+      'the demo has an AI endpoint',
+      'set BLOUD_DEMO_AI_ENDPOINT to an OpenAI-compatible /v1 address',
+    );
+    return;
+  }
   const installed = (await api.listInstalledApps()).filter((app) => !app.is_system);
   if (installed.length > 0) {
     check.fail(
@@ -66,57 +93,30 @@ export default async function ({ check, page, api, note, harness, bloud }) {
   }
   check.ok(true, 'the instance has no installed apps before the demo');
 
+  const aiBefore = await api.getAISettings();
+  if (aiBefore.endpoints.length > 0 || aiBefore.capabilities.inference?.endpointId) {
+    check.fail(
+      'the demo starts with no AI endpoint',
+      'clear the AI endpoint pool before recording the demo',
+    );
+    return;
+  }
+  check.ok(true, 'the AI endpoint pool is empty before the demo');
+
+  if (await mcpWritesEnabled(api)) {
+    check.fail(
+      'the demo starts with agent changes off',
+      'disable Allow agents to change this instance before recording the demo',
+    );
+    return;
+  }
+  check.ok(true, 'agent changes are off before the demo');
+
+  await page.emulateMedia({ colorScheme: 'dark' });
   const recorder = createRecorder(page);
   let recordedError = null;
-  let demoEndpointId = '';
   let ssoSubmittedAt = null;
-
-  async function openCatalog(caption) {
-    await recorder.caption(caption, 150, page);
-    await recorder.click(bloud.addMenuButton);
-    await recorder.click(bloud.addMenuAppItem);
-    await bloud.catalogTitle.waitFor({ state: 'visible', timeout: 15_000 });
-    await recorder.sync(page);
-  }
-
-  async function searchCatalog(query, name) {
-    await bloud.catalogSearch.click();
-    await bloud.catalogSearch.fill('');
-    await recorder.typeInto(bloud.catalogSearch, query, { delay: 80 });
-    await sleep(350);
-    await recorder.click(bloud.catalogCardAction(name));
-    await bloud.catalogDetailTitle.waitFor({ state: 'visible', timeout: 10_000 });
-    await recorder.sync(page);
-  }
-
-  async function hoverBrief(ms) {
-    if ((await bloud.catalogBrief.count()) > 0) {
-      await recorder.moveTo(bloud.catalogBrief, { fx: 0.5, fy: 0.45 });
-    }
-    await sleep(ms);
-  }
-
-  /** Install the app whose detail is open, then close its timeline. */
-  async function installWithTimeline(name, app, caption, targetMs) {
-    await recorder.click(bloud.installButton);
-    await bloud.catalogGrid.waitFor({ state: 'visible', timeout: 10_000 });
-    await recorder.click(bloud.catalogCloseButton);
-    await bloud.catalogTitle.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
-    const tile = bloud.tile(name);
-    await tile.waitFor({ state: 'visible', timeout: 20_000 });
-    await recorder.sync(page);
-    await recorder.click(tile);
-    await bloud.installTimeline.waitFor({ state: 'visible', timeout: 15_000 });
-    await recorder.sync(page);
-    await recorder.caption(caption, 300, page);
-    const start = Date.now();
-    await api.waitForApp(app, 'running', 12 * 60_000);
-    await bloud.waitForInstallTimelineDone(60_000);
-    recorder.addFastSegment(start, Date.now(), targetMs);
-    await sleep(600);
-    await recorder.click(bloud.installCloseButton);
-    await bloud.installTimeline.waitFor({ state: 'hidden', timeout: 10_000 }).catch(() => {});
-  }
+  let ssoLinkClickedAt = 0;
 
   /** Walk the Home Assistant SSO gate to its dashboard. */
   async function finishSignIn(target, ha) {
@@ -140,10 +140,14 @@ export default async function ({ check, page, api, note, harness, bloud }) {
         await recorder.sync(target);
         if (!captioned) {
           captioned = true;
+          if (ssoLinkClickedAt) {
+            recorder.addFastSegment(ssoLinkClickedAt, Date.now(), 900);
+            ssoLinkClickedAt = 0;
+          }
           await recorder.caption('The same Bloud account signs in here.', 200, target);
         }
         await recorder.typeInto(prompt.usernameField, harness.CREDENTIALS.username, {
-          delay: 60,
+          delay: 55,
           target,
         });
         await recorder.click(prompt.loginButton, { target });
@@ -165,134 +169,223 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     }
   }
 
+  /**
+   * Send one prompt and wait for the run to finish. The first approval card is
+   * handed to `onApproval`; later ones are approved with the same default.
+   */
+  async function runTurn(text, { delay = 32, onApproval, onFirstApproval } = {}) {
+    const composer = page.locator('.composer-box textarea');
+    await composer.waitFor({ state: 'visible', timeout: 60_000 });
+    await recorder.typeInto(composer, text, { delay });
+    await recorder.click(page.locator('.composer-box button.send'));
+    const sentAt = Date.now();
+    let sawRunning = false;
+    let answered = 0;
+    const deadline = Date.now() + 15 * 60_000;
+    for (;;) {
+      if (Date.now() > deadline) throw new Error('the assistant turn did not finish');
+      const stopCount = await page.locator('.composer-box button.send.stop').count();
+      if (stopCount > 0) sawRunning = true;
+      const cards = page.locator('.approval-card');
+      const cardCount = await cards.count();
+      if (cardCount > 0) {
+        sawRunning = true;
+        const card = cards.last();
+        const allow = card.getByRole('button', { name: /^Allow once$/ });
+        if ((await allow.count()) > 0 && !(await allow.isDisabled().catch(() => true))) {
+          if (answered === 0 && onFirstApproval) await onFirstApproval(card, allow, sentAt);
+          else if (onApproval) await onApproval(card, allow);
+          else await allow.click();
+          answered += 1;
+          await sleep(1_200);
+          continue;
+        }
+      }
+      if (sawRunning && stopCount === 0 && cardCount === 0) {
+        await sleep(1_200);
+        const stopAfter = await page.locator('.composer-box button.send.stop').count();
+        const cardsAfter = await page.locator('.approval-card').count();
+        if (stopAfter === 0 && cardsAfter === 0) {
+          return { sentAt, endedAt: Date.now(), approvals: answered };
+        }
+      }
+      await sleep(300);
+    }
+  }
+
   await recorder.start();
   try {
-    // Scene 1: an anonymous visitor reaches the sign-in page.
-    await page.goto('/');
-    const prompt = new harness.LoginPage(page);
-    await prompt.usernameField.waitFor({ state: 'visible', timeout: 60_000 });
-    await recorder.sync(page);
-    recorder.skipBefore(Date.now() - 120);
-    await recorder.caption('One sign-in for your home server.', 450, page);
-    await recorder.typeInto(prompt.usernameField, harness.CREDENTIALS.username, { delay: 110 });
-    await recorder.click(prompt.loginButton);
-    await prompt.passwordField.waitFor({ state: 'visible', timeout: 20_000 });
-    await recorder.sync(page);
-    await recorder.typeInto(prompt.passwordField, harness.CREDENTIALS.password, { delay: 80 });
-    const homeWaitStart = Date.now();
-    await recorder.click(prompt.continueButton);
+    // Configure the local model before the recording starts. The endpoint
+    // address is private, so the video does not show the Settings form.
+    const endpoint = await api.addAIEndpoint({ name: ENDPOINT_NAME, baseUrl: endpointUrl });
+    if (!endpoint.models?.includes(MODEL)) {
+      throw new Error(`the endpoint model list does not include ${MODEL}`);
+    }
+    const derivedStart = Date.now();
+    await api.setAICapability('inference', { endpointId: endpoint.id, model: MODEL });
 
-    // Scene 2: the empty home screen.
-    await page.waitForURL((url) => url.pathname === '/', { timeout: 60_000 });
-    await bloud.emptyState.waitFor({ state: 'visible', timeout: 30_000 });
-    recorder.addFastSegment(homeWaitStart, Date.now(), 700);
+    // Scene 1: the assistant installs from the inference setting.
+    await page.goto('/chat?ui=next', { waitUntil: 'domcontentloaded' });
+    await page.locator('.composer-box textarea, .chat-state').first().waitFor({
+      state: 'visible',
+      timeout: 30_000,
+    });
+    recorder.skipBefore(Date.now() - 150);
     await recorder.sync(page);
-    await recorder.caption('Start with a clean home server.', 800, page);
-
-    // Scene 3: install Home Assistant.
-    await openCatalog('Pick an app in the catalog.');
-    await searchCatalog(HA_NAME, HA_NAME);
-    await recorder.caption('Bloud wires the route and the sign-in.', 300, page);
-    await hoverBrief(400);
-    await installWithTimeline(HA_NAME, HA_APP, 'No keys to copy. No wiring steps.', HA_WAIT_MS);
-
-    // Scene 4: Home Assistant signs in through Bloud.
+    await recorder.caption('Bloud installs the assistant and connects the model.', 200, page);
+    await page.locator('.composer-box textarea').waitFor({ state: 'visible', timeout: 15 * 60_000 });
+    recorder.addFastSegment(derivedStart, Date.now(), AGENT_WAIT_MS);
     await recorder.sync(page);
-    await recorder.caption('Home Assistant opens on its own address.', 200, page);
+    await sleep(500);
+    await recorder.caption('The assistant is ready on the local model.', 700, page);
+
+    await recorder.caption('Allow the assistant to make changes.', 200, page);
+    const agentMenu = page.getByRole('button', { name: 'Connect an agent' });
+    await recorder.click(agentMenu);
+    await page.locator('#agent-popover').waitFor({ state: 'visible', timeout: 10_000 });
+    await recorder.sync(page);
+    const writes = page.locator('.agent-write input[type="checkbox"]');
+    await recorder.moveTo(writes);
+    await sleep(500);
+    await recorder.click(writes);
+    await waitUntil('agent changes to enable', () => mcpWritesEnabled(api), 15_000);
+    await sleep(500);
+    await recorder.click(agentMenu);
+    await page.locator('#agent-popover').waitFor({ state: 'hidden', timeout: 5_000 }).catch(() => {});
+
+    // Scene 3: ask the assistant to install Home Assistant through bloud-mcp.
+    await recorder.sync(page);
+    await recorder.caption('Ask the assistant to install Home Assistant.', 200, page);
+    let installApprovalAt = 0;
+    let installApprovalClickedAt = 0;
+    const installTurn = await runTurn(HA_SETUP_PROMPT, {
+      delay: 15,
+      onFirstApproval: async (card, allow, sentAt) => {
+        installApprovalAt = Date.now();
+        recorder.addFastSegment(sentAt, installApprovalAt, PROMPT_WAIT_MS);
+        await recorder.sync(page);
+        await recorder.caption('Bloud asks before the assistant makes a change.', 400, page);
+        await recorder.moveTo(card, { fx: 0.5, fy: 0.35 });
+        await sleep(1_300);
+        await recorder.click(allow);
+        installApprovalClickedAt = Date.now();
+        await recorder.caption('Home Assistant and its MCP server install.', 200, page);
+      },
+    });
+    await Promise.all([
+      api.waitForApp(HA_APP, 'running', 12 * 60_000),
+      api.waitForApp(HA_MCP_APP, 'running', 12 * 60_000),
+      api.waitForApp(AGENT_APP, 'running', 12 * 60_000),
+    ]);
+    await waitUntil(
+      'the chat to become ready again',
+      async () => {
+        const res = await api.request('GET', '/api/chat/state');
+        return res.ok && JSON.parse(res.body).state === 'ready';
+      },
+      5 * 60_000,
+    );
+    if (installApprovalClickedAt) {
+      recorder.addFastSegment(installApprovalClickedAt, Date.now(), HA_INSTALL_WAIT_MS);
+    }
+    check.ok(
+      (await api.getAppStatus(HA_MCP_APP)) === 'running',
+      'the Home Assistant install brings in the Home Assistant MCP server',
+    );
+    await recorder.sync(page);
+    await recorder.caption('Home Assistant is ready. Its MCP server came with it.', 1_200, page);
+
+    // Scene 4: ask the assistant to build an automation through ha-mcp.
+    const chatReloadAt = Date.now();
+    await page.goto('/chat?ui=next', { waitUntil: 'domcontentloaded' });
+    await page.locator('.composer-box textarea').waitFor({ state: 'visible', timeout: 60_000 });
+    recorder.addFastSegment(chatReloadAt, Date.now(), 400);
+    await recorder.sync(page);
+    await recorder.caption('Now make an automation.', 200, page);
+    await recorder.click(page.locator('.new-chat-btn'));
+    await page.locator('.composer-box textarea').waitFor({ state: 'visible', timeout: 20_000 });
+    await sleep(300);
+    await recorder.sync(page);
+    let automationApprovalAt = 0;
+    let automationApprovalClickedAt = 0;
+    const automationTurn = await runTurn(AUTOMATION_PROMPT, {
+      delay: 13,
+      onFirstApproval: async (card, allow, sentAt) => {
+        automationApprovalAt = Date.now();
+        recorder.addFastSegment(sentAt, automationApprovalAt, PROMPT_WAIT_MS);
+        await recorder.sync(page);
+        await recorder.caption('Approve the automation.', 350, page);
+        await recorder.moveTo(card, { fx: 0.5, fy: 0.35 });
+        await sleep(1_300);
+        await recorder.click(allow);
+        automationApprovalClickedAt = Date.now();
+        await recorder.caption('The assistant writes the automation in Home Assistant.', 200, page);
+      },
+    });
+    if (automationApprovalClickedAt) {
+      recorder.addFastSegment(automationApprovalClickedAt, automationTurn.endedAt, AUTOMATION_WAIT_MS);
+    }
+    await recorder.sync(page);
+    await recorder.caption('The automation is ready.', 1_100, page);
+
+    // Scene 5: open Home Assistant, sign in through Bloud, and show it.
+    recorder.usePage(page);
+    const homeReloadAt = Date.now();
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    const haTile = page
+      .locator('.launcher .app-tile')
+      .filter({ has: page.locator('.tname', { hasText: exactLabel(HA_NAME) }) })
+      .first();
+    await haTile.waitFor({ state: 'visible', timeout: 30_000 });
+    recorder.addFastSegment(homeReloadAt, Date.now(), 500);
+    await recorder.sync(page);
+    await recorder.caption('Open Home Assistant from Bloud.', 300, page);
     const haPromise = page.waitForEvent('popup', { timeout: 30_000 });
-    await recorder.click(bloud.tile(HA_NAME));
+    await recorder.click(haTile);
     const haPage = await haPromise;
+    await haPage.emulateMedia({ colorScheme: 'dark' });
     recorder.usePage(haPage);
     await haPage.waitForLoadState('domcontentloaded').catch(() => {});
     const ha = new harness.HomeAssistantPage(haPage);
     await ha.loginWithBloudLink.first().waitFor({ state: 'visible', timeout: 60_000 });
     await recorder.sync(haPage);
-    await recorder.caption('Home Assistant signs you in through Bloud.', 350, haPage);
+    await recorder.caption('Sign in with your Bloud account.', 350, haPage);
+    ssoLinkClickedAt = Date.now();
     await recorder.click(ha.loginWithBloudLink.first(), { target: haPage });
     await finishSignIn(haPage, ha);
     await ha.userBadge.first().waitFor({ state: 'visible', timeout: 30_000 }).catch(() => {});
     if (ssoSubmittedAt) {
-      recorder.addFastSegment(ssoSubmittedAt, Date.now(), 800);
+      recorder.addFastSegment(ssoSubmittedAt, Date.now(), SSO_WAIT_MS);
       ssoSubmittedAt = null;
     }
     await recorder.sync(haPage);
-    await recorder.caption('Signed in. One account reaches every app.', 1_500, haPage);
-
-    // Scene 5: install AFFiNE.
-    recorder.usePage(page);
-    await recorder.sync(page);
-    await openCatalog('Now add another app.');
-    await searchCatalog(AFFINE_NAME, AFFINE_NAME);
-    await recorder.caption('Bloud gives it a route and sign-in too.', 300, page);
-    await hoverBrief(350);
-    await installWithTimeline(AFFINE_NAME, AFFINE_APP, 'Each install arrives already wired.', AFFINE_WAIT_MS);
-
-    // Scene 6: set an inference endpoint so Bloud derives Hermes and its tools.
-    await recorder.sync(page);
-    await recorder.caption('Connect a model once.', 350, page);
-    const demoEndpoint = await api.addAIEndpoint({
-      name: 'Demo model',
-      baseUrl: 'http://127.0.0.1:1/v1',
-    });
-    demoEndpointId = demoEndpoint.id;
-    const derivedStart = Date.now();
-    await api.setAICapability('inference', {
-      endpointId: demoEndpoint.id,
-      model: 'demo-model',
-    });
-    await Promise.all(DERIVED_APPS.map((app) => api.waitForApp(app, 'running', 20 * 60_000)));
-    recorder.addFastSegment(derivedStart, Date.now(), DERIVED_WAIT_MS);
-    await harness.assertRunningTile(page, AGENT_NAME);
-    await recorder.sync(page);
-    await recorder.caption('Hermes and both MCP servers arrive on their own.', 1_500, page);
-
-    // Scene 7: the Hermes MCP page, already signed in through Bloud.
-    await recorder.sync(page);
-    await recorder.caption('Hermes opens with your Bloud sign-in.', 200, page);
-    const hermesPromise = page.waitForEvent('popup', { timeout: 30_000 });
-    await recorder.click(bloud.tile(AGENT_NAME));
-    const hermes = await hermesPromise;
-    recorder.usePage(hermes);
-    await hermes.waitForLoadState('domcontentloaded').catch(() => {});
-    await hermes.waitForURL(
-      (url) => url.hostname.startsWith('hermes.') && !url.pathname.includes('login'),
-      { timeout: 90_000 },
-    );
-    await hermes.getByText('Gateway Status').first().waitFor({ state: 'visible', timeout: 60_000 });
-    await recorder.sync(hermes);
-    await recorder.caption('Hermes opens with your Bloud sign-in.', 700, hermes);
-    await recorder.click(hermes.getByText('MCP', { exact: true }).first());
-    await hermes
-      .getByText(/Your MCP servers/i)
-      .first()
-      .waitFor({ state: 'visible', timeout: 30_000 });
-    await recorder.sync(hermes);
-    await recorder.caption('Both MCP servers are ready as agent tools.', 1_600, hermes);
-
-    // Scene 8: the developer graph with every app and connection.
-    recorder.usePage(page);
-    await recorder.sync(page);
-    await recorder.caption('Every app, container, and connection, in one graph.', 200, page);
-    await recorder.click(bloud.sidebarLink('Developer'));
-    await page.waitForURL((url) => url.pathname === '/developer', { timeout: 15_000 });
-    const agentNode = bloud.developerNode(AGENT_NAME);
-    await agentNode.waitFor({ state: 'visible', timeout: 30_000 });
-    await recorder.sync(page);
-    // Zoom out one step so every app is in frame, then let the viewer read it.
-    await recorder.click(bloud.developerControl('Zoom Out'));
     await sleep(500);
-    await recorder.moveTo(agentNode, { fx: 0.5, fy: 0.35 });
-    await sleep(2_400);
-    await recorder.moveTo(bloud.developerNode(AFFINE_MCP_NAME), { fx: 0.5, fy: 0.4 });
-    await sleep(2_000);
-    await recorder.moveTo(bloud.developerNode(HA_MCP_NAME), { fx: 0.5, fy: 0.4 });
+
+    const origin = new URL(haPage.url()).origin;
+    await haPage.goto(`${origin}/config/automation/dashboard`, { waitUntil: 'domcontentloaded' });
+    const automationRow = haPage.getByText(/Good Morning/i).first();
+    await automationRow.waitFor({ state: 'visible', timeout: 45_000 });
+    await recorder.sync(haPage);
+    await recorder.caption('The automation from the chat is here.', 350, haPage);
+    await recorder.moveTo(automationRow, { fx: 0.5, fy: 0.5 });
+    await sleep(1_500);
+    await recorder.click(automationRow);
+    await haPage.waitForURL((url) => url.pathname.startsWith('/config/automation/edit/'), {
+      timeout: 20_000,
+    });
+    await haPage.getByText(/Persistent notification/i).first().waitFor({
+      state: 'visible',
+      timeout: 30_000,
+    });
+    await recorder.sync(haPage);
+    await recorder.caption('It runs at sunrise and sends a notification.', 350, haPage);
     await sleep(2_200);
   } catch (err) {
     recordedError = err;
     note(err?.stack ?? String(err));
   } finally {
     await recorder.stop().catch(() => {});
-    await cleanup(api, note, check, demoEndpointId);
+    await cleanup(api, note, check, endpointUrl);
   }
 
   if (recordedError) {
@@ -320,10 +413,10 @@ export default async function ({ check, page, api, note, harness, bloud }) {
 }
 
 /**
- * Clear inference so Bloud removes the derived apps, then remove the manual apps
- * with their data and wait until the instance drops them.
+ * Clear inference so Bloud removes the derived apps, remove the demo endpoint,
+ * disable agent changes, and remove Home Assistant with its data.
  */
-async function cleanup(api, note, check, endpointId) {
+async function cleanup(api, note, check, endpointUrl) {
   await api
     .setAICapability('inference', { endpointId: '', model: '' })
     .catch((err) => note(`clear inference: ${err.message}`));
@@ -338,25 +431,30 @@ async function cleanup(api, note, check, endpointId) {
       check.fail(`clearing inference removes ${app}`, err.message);
     }
   }
-  if (endpointId) {
-    await api.deleteAIEndpoint(endpointId).catch((err) => note(`delete endpoint: ${err.message}`));
-  }
-  for (const app of DEMO_APPS) {
-    const status = await api.getAppStatus(app).catch(() => null);
-    if (status === null) continue;
+  const ai = await api.getAISettings().catch(() => ({ endpoints: [] }));
+  for (const endpoint of ai.endpoints) {
+    if (endpoint.baseUrl !== endpointUrl) continue;
     await api
-      .request('POST', `/api/apps/${app}/uninstall`, JSON.stringify({ clearData: true }))
-      .catch((err) => note(`uninstall ${app}: ${err.message}`));
+      .deleteAIEndpoint(endpoint.id)
+      .catch((err) => note(`delete endpoint: ${err.message}`));
+  }
+  await setMcpWrites(api, false).catch((err) => note(`disable agent changes: ${err.message}`));
+
+  const status = await api.getAppStatus(HA_APP).catch(() => null);
+  if (status !== null) {
+    await api
+      .request('POST', `/api/apps/${HA_APP}/uninstall`, JSON.stringify({ clearData: true }))
+      .catch((err) => note(`uninstall ${HA_APP}: ${err.message}`));
     try {
       await waitUntil(
-        `${app} to be removed`,
-        async () => (await api.getAppStatus(app)) === null,
+        `${HA_APP} to be removed`,
+        async () => (await api.getAppStatus(HA_APP)) === null,
         4 * 60_000,
       );
     } catch (err) {
-      check.fail(`the demo removes ${app}`, err.message);
+      check.fail('the demo removes Home Assistant', err.message);
       return;
     }
   }
-  check.ok(true, 'the demo clears inference and removes its apps after recording');
+  check.ok(true, 'the demo clears inference, removes its apps, and disables agent changes');
 }

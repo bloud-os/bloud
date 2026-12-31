@@ -42,7 +42,10 @@ The configurator's **PreStart** (runs before every container start):
   1. creates `<appDataDir>/config`;
   2. fetches the pinned `hass-oidc-auth` release zip, verifies sha256, extracts
      into `<appDataDir>/config/custom_components/auth_oidc/` (see constants);
-  3. writes/merges Bloud's `auth_oidc:` provider block in `configuration.yaml`
+  3. writes Home Assistant's default `configuration.yaml` and empty
+     `automations.yaml`, `scripts.yaml`, and `scenes.yaml` when the file is
+     absent or holds only Bloud's managed block, so automations stay enabled;
+  4. writes/merges Bloud's `auth_oidc:` provider block in `configuration.yaml`
      (markers, idempotent, no churn on unchanged values).
   Returns `changed=true` when anything was written → the orchestrator restarts
   the node so HA picks up the new configuration (HA loads its HTTP/auth config at

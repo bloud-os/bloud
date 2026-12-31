@@ -215,6 +215,10 @@ func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppStat
 	if err != nil {
 		return configurator.NoRestart(), fmt.Errorf("failed to provision hass-oidc-auth: %w", err)
 	}
+	baseChanged, err := ensureBaseConfig(cfgPath)
+	if err != nil {
+		return configurator.NoRestart(), err
+	}
 	block := managedBlock(state.OIDC)
 	ok, err := managedfile.Block(cfgPath, marker, managedfile.ModeHostOnly, func() string { return block })
 	if err != nil {
@@ -222,6 +226,7 @@ func (c *Configurator) PreStart(ctx context.Context, state *configurator.AppStat
 	}
 	return configurator.RestartIf(rpChanged, "reverse-proxy trust entry rewritten").
 		Or(configurator.RestartIf(changed, "hass-oidc-auth component provisioned")).
+		Or(configurator.RestartIf(baseChanged, "default configuration written")).
 		Or(configurator.RestartIf(ok, "auth_oidc block rewritten")).
 		Or(configurator.RestartIf(staleForce, "stored proxy trust not live in the running instance")), nil
 }
@@ -347,6 +352,93 @@ func (c *Configurator) ensureOIDCComponent(ctx context.Context, configDir string
 		Verify:   appasset.ManifestFieldEq("manifest.json", "domain", componentDomain),
 		Sentinel: "manifest.json",
 	})
+}
+
+// defaultConfig is the configuration Home Assistant writes when no file exists.
+// Bloud creates configuration.yaml before the container starts so it can add the
+// auth_oidc block, which would otherwise prevent Home Assistant from writing its
+// default. Copy the base so automations, scripts, scenes, and default_config stay
+// enabled.
+const defaultConfig = `# Loads default set of integrations. Do not remove.
+default_config:
+
+# Load frontend themes from the themes folder
+frontend:
+  themes: !include_dir_merge_named themes
+
+automation: !include automations.yaml
+script: !include scripts.yaml
+scene: !include scenes.yaml
+`
+
+// ensureBaseConfig writes Home Assistant's default configuration and auxiliary
+// files when the file is absent or holds only Bloud's managed block. A file with
+// user content is left unchanged.
+func ensureBaseConfig(cfgPath string) (bool, error) {
+	existing, err := os.ReadFile(cfgPath)
+	if err != nil && !os.IsNotExist(err) {
+		return false, err
+	}
+	changed := false
+	if os.IsNotExist(err) || strings.TrimSpace(string(existing)) == "" {
+		wrote, err := managedfile.Write(cfgPath, []byte(defaultConfig), managedfile.ModeHostOnly)
+		if err != nil {
+			return false, err
+		}
+		changed = wrote
+	} else if isBareManagedConfig(string(existing)) {
+		wrote, err := managedfile.Write(cfgPath, []byte(defaultConfig+"\n"+string(existing)), managedfile.ModeHostOnly)
+		if err != nil {
+			return false, err
+		}
+		changed = wrote
+	}
+	for _, aux := range []struct{ name, content string }{
+		{"automations.yaml", "[]\n"},
+		{"scripts.yaml", ""},
+		{"scenes.yaml", ""},
+	} {
+		path := filepath.Join(filepath.Dir(cfgPath), aux.name)
+		if _, err := os.Stat(path); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return false, err
+		}
+		wrote, err := managedfile.Write(path, []byte(aux.content), managedfile.ModeHostOnly)
+		if err != nil {
+			return false, err
+		}
+		changed = changed || wrote
+	}
+	return changed, nil
+}
+
+// isBareManagedConfig reports whether a configuration file contains only
+// comments, whitespace, and Bloud's managed block. Older Bloud installs wrote
+// such a file.
+func isBareManagedConfig(content string) bool {
+	if !strings.Contains(content, managedBegin) {
+		return false
+	}
+	inBlock := false
+	for _, line := range strings.Split(content, "\n") {
+		if strings.HasPrefix(line, managedBegin) {
+			inBlock = true
+			continue
+		}
+		if inBlock {
+			if strings.HasPrefix(line, managedEnd) {
+				inBlock = false
+			}
+			continue
+		}
+		trimmed := strings.TrimSpace(line)
+		if trimmed == "" || strings.HasPrefix(trimmed, "#") {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 // managedBlock renders the desired auth_oidc block. Fixed key order and always
