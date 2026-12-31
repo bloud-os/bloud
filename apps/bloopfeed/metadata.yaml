@@ -48,10 +48,21 @@ sso:
   callbackPath: /api/auth/oidc/callback
   userCreation: true
 
+# Bloopfeed serves an MCP endpoint on its own listener at /mcp, guarded by the
+# bearer the configurator mints and writes as BLOOPFEED_MCP_TOKEN. A harness
+# consumes it under its own `bloopfeed` namespace.
+provides:
+  mcp:
+    secrets: [httpToken]
+    values:
+      serverName: bloopfeed
+      path: /mcp
+
 containers:
   - name: apps-bloopfeed
-    # Built from this repository by .github/workflows/publish.yml.
-    image: ghcr.io/d-buckner/bloopfeed:0.1.2
+    # Built from this repository by .github/workflows/publish.yml. Multi-arch
+    # (amd64 and arm64); pinned by digest as well as by tag.
+    image: ghcr.io/d-buckner/bloopfeed:sha-3714b2c@sha256:8ac6c2a471d8781925b1311c626b4a8e466fb32e8bee40d3e83bd5aee59225b5
     network: apps-net
     restartPolicy: always
     envFile: "{{appDataDir}}/config/env"

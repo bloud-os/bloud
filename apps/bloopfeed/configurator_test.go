@@ -15,7 +15,7 @@ import (
 
 func TestPreStart_WritesTheEnvFileAndAsksForARecreate(t *testing.T) {
 	dir := t.TempDir()
-	c := NewConfigurator(0)
+	c := NewConfigurator(0, configurator.Deps{})
 	state := &configurator.AppState{DataPath: dir}
 
 	got, err := c.PreStart(t.Context(), state)
@@ -31,7 +31,7 @@ func TestPreStart_WritesTheEnvFileAndAsksForARecreate(t *testing.T) {
 
 func TestPreStart_IsAReadOnceTheFileMatches(t *testing.T) {
 	dir := t.TempDir()
-	c := NewConfigurator(0)
+	c := NewConfigurator(0, configurator.Deps{})
 	state := &configurator.AppState{DataPath: dir}
 
 	_, err := c.PreStart(t.Context(), state)
@@ -44,7 +44,7 @@ func TestPreStart_IsAReadOnceTheFileMatches(t *testing.T) {
 
 func TestPreStart_RecreatesWhenTheOIDCClientArrivesLate(t *testing.T) {
 	dir := t.TempDir()
-	c := NewConfigurator(0)
+	c := NewConfigurator(0, configurator.Deps{})
 	state := &configurator.AppState{DataPath: dir}
 
 	_, err := c.PreStart(t.Context(), state)
@@ -86,11 +86,56 @@ func TestRenderEnvFile_WiresTranscriptionAndInference(t *testing.T) {
 			}},
 		},
 	}
-	env := renderEnvFile(state)
+	env := renderEnvFile(state, "")
 	assert.Contains(t, env, "BLOOPFEED_TRANSCRIBE_BASE_URL=http://apps-gateway:4000/v1\n")
 	assert.Contains(t, env, "BLOOPFEED_TRANSCRIBE_API_KEY=stt-key\n")
 	assert.Contains(t, env, "BLOOPFEED_TRANSCRIBE_MODEL=whisper-large-v3-turbo\n")
 	assert.Contains(t, env, "BLOOPFEED_LLM_BASE_URL=http://apps-gateway:4000/v1\n")
 	assert.Contains(t, env, "BLOOPFEED_LLM_API_KEY=llm-key\n")
 	assert.Contains(t, env, "BLOOPFEED_LLM_MODEL=qwen4-35b-a3b\n")
+}
+
+// fakeSecrets implements configurator.AppSecretsProvider with an in-memory map.
+type fakeSecrets struct {
+	values map[string]string
+	writes int
+}
+
+func newFakeSecrets() *fakeSecrets { return &fakeSecrets{values: map[string]string{}} }
+
+func (f *fakeSecrets) GenerateAppAdminPassword(string) (string, error) { return "", nil }
+func (f *fakeSecrets) GetAppSecret(_, key string) string               { return f.values[key] }
+func (f *fakeSecrets) SetAppSecret(_, key, value string) error {
+	f.values[key] = value
+	f.writes++
+	return nil
+}
+func (f *fakeSecrets) SetAppContractValue(_, _, _, _ string) error { return nil }
+func (f *fakeSecrets) GetAppContractValue(_, _, _ string) string   { return "" }
+func (f *fakeSecrets) DeleteAppSecrets(string) error               { return nil }
+
+// TestPreStart_PublishesTheMCPBearerOnce proves the token written to the env
+// file is the same one published under the mcp contract, and that a resync
+// reads it back rather than minting a new one.
+func TestPreStart_PublishesTheMCPBearerOnce(t *testing.T) {
+	secrets := newFakeSecrets()
+	c := NewConfigurator(0, configurator.Deps{Secrets: secrets})
+	dir := t.TempDir()
+	state := &configurator.AppState{DataPath: dir}
+
+	_, err := c.PreStart(t.Context(), state)
+	require.NoError(t, err)
+	token := secrets.values[httpTokenKey]
+	require.NotEmpty(t, token)
+	assert.Equal(t, 1, secrets.writes)
+
+	body, err := os.ReadFile(filepath.Join(dir, configDirName, envFileName))
+	require.NoError(t, err)
+	assert.Contains(t, string(body), "BLOOPFEED_MCP_TOKEN="+token+"\n")
+
+	got, err := c.PreStart(t.Context(), state)
+	require.NoError(t, err)
+	assert.False(t, got.RestartNeeded)
+	assert.Equal(t, token, secrets.values[httpTokenKey])
+	assert.Equal(t, 1, secrets.writes, "the bearer is minted once")
 }
