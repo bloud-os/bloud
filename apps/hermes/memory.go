@@ -3,6 +3,7 @@
 package hermes
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -245,7 +246,13 @@ func (c *Configurator) writeMemoryConfig(ctx context.Context, state *configurato
 		return false, fmt.Errorf("serializing %s: %w", path, err)
 	}
 	want = append(want, '\n')
-	return c.writeFile(ctx, path, containerPath, want)
+	if raw != nil && bytes.Equal(raw, want) {
+		return false, nil
+	}
+	if err := c.writeFile(ctx, path, containerPath, want); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // pluginConfigRelPath resolves the provider-declared config location.

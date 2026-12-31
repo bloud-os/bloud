@@ -106,6 +106,50 @@ func TestPreStartMemoryIdempotent(t *testing.T) {
 	assert.False(t, second.RestartNeeded, "a steady-state pass must touch nothing")
 }
 
+// TestPreStartMemoryNoChurnThroughContainerWrite: when the container owns the
+// data directory, an unchanged memory config must still report no change. The
+// container write path cannot compare the host file, so a pass that rewrote the
+// same bytes would restart the app every cycle.
+func TestPreStartMemoryNoChurnThroughContainerWrite(t *testing.T) {
+	dir := t.TempDir()
+	dataDir := filepath.Join(dir, "data")
+	require.NoError(t, os.MkdirAll(dataDir, 0o755))
+	state := memoryState(dir, hindsightBinding())
+
+	first, err := memoryHermes().PreStart(context.Background(), state)
+	require.NoError(t, err)
+	require.True(t, first.RestartNeeded)
+
+	containerRoot := t.TempDir()
+	cfgRaw, err := os.ReadFile(filepath.Join(dataDir, configFileName))
+	require.NoError(t, err)
+	writeContainerFile(t, containerRoot, configFileName, string(cfgRaw))
+	memRaw, err := os.ReadFile(filepath.Join(dataDir, "hindsight", "config.json"))
+	require.NoError(t, err)
+	writeContainerFile(t, containerRoot, "hindsight/config.json", string(memRaw))
+
+	if os.Geteuid() == 0 {
+		t.Skip("running as root: directory modes do not deny the read")
+	}
+	require.NoError(t, os.Chmod(dataDir, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(dataDir, 0o755) })
+
+	fx := &containerFsExec{root: containerRoot}
+	c := NewConfigurator(0, configurator.Deps{
+		Logger: quietLogger(),
+		Address: configurator.AddressDeps{
+			PrimaryBaseURL: func() string { return "http://localhost:8080" },
+		},
+		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+	})
+	second, err := c.PreStart(context.Background(), state)
+	require.NoError(t, err)
+	assert.False(t, second.RestartNeeded, "a steady-state pass must touch nothing")
+	for _, call := range fx.calls {
+		assert.NotContains(t, call, "mktemp", "no container write is expected for unchanged files")
+	}
+}
+
 // TestPreStartMemoryKeepsOperatorChoices covers the adopt-once rule for the two
 // keys the operator owns. A bank and a mode that were typed by hand are statements
 // about where the agent's memory lives, and Bloud rewrites only the connection.
