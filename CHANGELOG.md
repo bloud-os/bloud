@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.2.20] - 2026-12-31
+
+### Changed
+
+- Bloopfeed no longer uses a whitelist. You can choose to backfill existing episodes instead. (#357)
+
+### Fixed
+
+- The Bloopfeed RSS feed now includes episodes that were already processed. (#357)
+- Hermes no longer restarts every minute when its memory configuration has not changed. (#356)
+- The Settings overview now shows the number of accounts and configured AI endpoints instead of a fixed placeholder. (#355)
+
 ## [v0.2.19] - 2026-12-31
 
 ### Added
