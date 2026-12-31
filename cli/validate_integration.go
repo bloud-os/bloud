@@ -5,6 +5,7 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"errors"
 	"fmt"
 	"github.com/bloud-os/bloud/cli/backend"
@@ -289,7 +290,39 @@ func integrationPrepareGuest(ctx context.Context, ex executor.Executor, out io.W
 const (
 	integrationHostAgentBinaryName = "host-agent"
 	integrationTestBinaryName      = "bloud-integration.test"
+	// integrationArtifactsDirEnv names a directory of binaries built earlier
+	// in the same workflow run. CI builds them once in a prep job and points
+	// every matrix leg at that directory instead of rebuilding per leg.
+	integrationArtifactsDirEnv = "BLOUD_INTEGRATION_ARTIFACTS_DIR"
 )
+
+// verifyIntegrationPrebuiltArtifacts checks that the prebuilt directory holds
+// both binaries and reports their hashes so the run log can be matched with
+// the build job.
+func verifyIntegrationPrebuiltArtifacts(dir string, out io.Writer) error {
+	for _, name := range []string{integrationHostAgentBinaryName, integrationTestBinaryName} {
+		path := filepath.Join(dir, name)
+		info, err := os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("prebuilt %s missing: %w", name, err)
+		}
+		if info.IsDir() {
+			return fmt.Errorf("prebuilt %s is a directory", name)
+		}
+		f, err := os.Open(path)
+		if err != nil {
+			return fmt.Errorf("prebuilt %s unreadable: %w", name, err)
+		}
+		h := sha256.New()
+		_, copyErr := io.Copy(h, f)
+		_ = f.Close()
+		if copyErr != nil {
+			return fmt.Errorf("prebuilt %s unreadable: %w", name, copyErr)
+		}
+		note(out, "%s %x", name, h.Sum(nil))
+	}
+	return nil
+}
 
 // integrationBuildArtifacts builds the host-agent binary and the
 // integration test binary locally into tmpDir, writing the toolchain's own
@@ -450,7 +483,7 @@ func runIntegrationRuntime(root string, tier manifestTier, result *ValidateResul
 		fmt.Printf("%s==>%s Integration tier\n", colorGreen, colorReset)
 	}
 
-	exitCode, reason := bringUpAndTest(ctx, root, tier, result, t)
+	exitCode, reason := bringUpAndTest(ctx, root, os.Getenv(integrationArtifactsDirEnv), tier, result, t)
 	t.finish()
 	if reason != "" {
 		return 1, reason
@@ -470,7 +503,7 @@ func runIntegrationRuntime(root string, tier manifestTier, result *ValidateResul
 // reason the run could not complete. Every phase's output is already in the
 // transcript by the time it returns, so a bail is never a bail without the
 // evidence that caused it.
-func bringUpAndTest(ctx context.Context, root string, tier manifestTier, result *ValidateResult, t *integrationTranscript) (int, string) {
+func bringUpAndTest(ctx context.Context, root, prebuiltDir string, tier manifestTier, result *ValidateResult, t *integrationTranscript) (int, string) {
 	rt := integrationRuntimeDir
 	hostAgentSrc := filepath.Join(root, "services", "host-agent")
 
@@ -492,24 +525,33 @@ func bringUpAndTest(ctx context.Context, root string, tier manifestTier, result 
 		return 1, err.Error()
 	}
 
-	tmpDir, err := os.MkdirTemp("", "bloud-validate-build-*")
-	if err != nil {
-		return 1, "could not create build dir"
-	}
-	defer func() { _ = os.RemoveAll(tmpDir) }()
+	artifactDir := prebuiltDir
+	if artifactDir != "" {
+		if _, err := t.phase(bringUpPhase("prebuilt-artifacts", "verify prebuilt binaries in "+artifactDir),
+			onlyErr(func(out io.Writer) error { return verifyIntegrationPrebuiltArtifacts(artifactDir, out) })); err != nil {
+			return 1, err.Error()
+		}
+	} else {
+		tmpDir, err := os.MkdirTemp("", "bloud-validate-build-*")
+		if err != nil {
+			return 1, "could not create build dir"
+		}
+		defer func() { _ = os.RemoveAll(tmpDir) }()
+		artifactDir = tmpDir
 
-	if _, err := t.phase(bringUpPhase("build-host-agent", "go build ./cmd/host-agent and the integration test binary (linux/"+runtime.GOARCH+")"),
-		onlyErr(func(out io.Writer) error { return integrationBuildArtifacts(hostAgentSrc, tmpDir, out) })); err != nil {
-		return 1, err.Error()
+		if _, err := t.phase(bringUpPhase("build-host-agent", "go build ./cmd/host-agent and the integration test binary (linux/"+runtime.GOARCH+")"),
+			onlyErr(func(out io.Writer) error { return integrationBuildArtifacts(hostAgentSrc, artifactDir, out) })); err != nil {
+			return 1, err.Error()
+		}
 	}
 
 	if _, err := t.phase(bringUpPhase("deploy-runtime", "copy "+rt+": host-agent, the app catalog, the test binary, and init-secrets"),
-		onlyErr(func(io.Writer) error { return integrationDeploy(ctx, ex, root, tmpDir, rt) })); err != nil {
+		onlyErr(func(io.Writer) error { return integrationDeploy(ctx, ex, root, artifactDir, rt) })); err != nil {
 		return 1, err.Error()
 	}
 
 	if _, err := t.phase(bringUpPhase("start-host-agent", "install and start "+integrationHostAgentUnit),
-		onlyErr(func(io.Writer) error { return integrationInstallService(ctx, ex, rt, name, tmpDir) })); err != nil {
+		onlyErr(func(io.Writer) error { return integrationInstallService(ctx, ex, rt, name, artifactDir) })); err != nil {
 		return 1, err.Error()
 	}
 

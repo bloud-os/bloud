@@ -228,3 +228,27 @@ func TestIntegrationTierNeverBuildsTheFrontend(t *testing.T) {
 		}
 	}
 }
+
+func TestVerifyIntegrationPrebuiltArtifacts(t *testing.T) {
+	dir := t.TempDir()
+	var out bytes.Buffer
+	if err := verifyIntegrationPrebuiltArtifacts(dir, &out); err == nil {
+		t.Fatal("a directory with no binaries must fail")
+	}
+	if err := os.WriteFile(filepath.Join(dir, integrationHostAgentBinaryName), []byte("agent"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := verifyIntegrationPrebuiltArtifacts(dir, &out); err == nil {
+		t.Fatal("a directory missing the test binary must fail")
+	}
+	if err := os.WriteFile(filepath.Join(dir, integrationTestBinaryName), []byte("tests"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	out.Reset()
+	if err := verifyIntegrationPrebuiltArtifacts(dir, &out); err != nil {
+		t.Fatalf("both binaries present must pass: %v", err)
+	}
+	if !strings.Contains(out.String(), integrationHostAgentBinaryName) || !strings.Contains(out.String(), integrationTestBinaryName) {
+		t.Errorf("expected both binary hashes in the output, got:\n%s", out.String())
+	}
+}
