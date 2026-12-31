@@ -213,7 +213,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     }
   }
 
-  await recorder.start();
+  let started = false;
   try {
     // Configure the local model before the recording starts. The endpoint
     // address is private, so the video does not show the Settings form.
@@ -221,18 +221,26 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     if (!endpoint.models?.includes(MODEL)) {
       throw new Error(`the endpoint model list does not include ${MODEL}`);
     }
-    const derivedStart = Date.now();
     await api.setAICapability('inference', { endpointId: endpoint.id, model: MODEL });
 
-    // Scene 1: the assistant installs from the inference setting.
-    await page.goto('/chat?ui=next', { waitUntil: 'domcontentloaded' });
+    // Scene 1: start at the home screen, open Chat, and watch the install.
+    await page.goto('/', { waitUntil: 'domcontentloaded' });
+    await page.locator('.launcher').waitFor({ state: 'visible', timeout: 30_000 });
+    await recorder.start();
+    started = true;
+    recorder.skipBefore(Date.now() - 100);
+    await recorder.sync(page);
+    await recorder.caption('Start at your home server.', 700, page);
+    const chatLink = page.locator('nav.navpill').getByRole('link', { name: 'Chat' });
+    await recorder.click(chatLink);
+    await page.waitForURL((url) => url.pathname.startsWith('/chat'), { timeout: 15_000 });
     await page.locator('.composer-box textarea, .chat-state').first().waitFor({
       state: 'visible',
       timeout: 30_000,
     });
-    recorder.skipBefore(Date.now() - 150);
     await recorder.sync(page);
     await recorder.caption('Bloud installs the assistant and connects the model.', 200, page);
+    const derivedStart = Date.now();
     await page.locator('.composer-box textarea').waitFor({ state: 'visible', timeout: 15 * 60_000 });
     recorder.addFastSegment(derivedStart, Date.now(), AGENT_WAIT_MS);
     await recorder.sync(page);
@@ -384,7 +392,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     recordedError = err;
     note(err?.stack ?? String(err));
   } finally {
-    await recorder.stop().catch(() => {});
+    if (started) await recorder.stop().catch(() => {});
     await cleanup(api, note, check, endpointUrl);
   }
 
@@ -417,6 +425,14 @@ export default async function ({ check, page, api, note, harness, bloud }) {
  * disable agent changes, and remove Home Assistant with its data.
  */
 async function cleanup(api, note, check, endpointUrl) {
+  const sessions = await api.request('GET', '/api/chat/sessions').catch(() => null);
+  if (sessions?.ok) {
+    for (const session of JSON.parse(sessions.body)) {
+      await api
+        .request('DELETE', `/api/chat/sessions/${encodeURIComponent(session.id)}`)
+        .catch((err) => note(`delete chat session: ${err.message}`));
+    }
+  }
   await api
     .setAICapability('inference', { endpointId: '', model: '' })
     .catch((err) => note(`clear inference: ${err.message}`));
