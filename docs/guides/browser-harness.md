@@ -340,8 +340,8 @@ unknown screen name fails the run rather than being dropped.
 ### Record the demo
 
 `demo` produces the video at the top of the README. It starts signed in, in dark
-mode, with no user apps. It connects the local model in Settings -> AI, then
-asks the assistant to install Home Assistant through the Bloud MCP tools. It
+mode, with no user apps. It configures the local model endpoint before recording,
+then asks the assistant to install Home Assistant through the Bloud MCP tools. It
 asks the assistant to make an automation with the Home Assistant MCP tools, then
 opens Home Assistant, signs in through Bloud, and shows the automation. It draws
 a cursor and a caption over the page, speeds up the install waits, and clears
@@ -353,10 +353,10 @@ node harness/bin/browser.mjs run demo --out /tmp/demo
 ```
 
 The check needs a running instance with no user apps installed, an empty AI
-endpoint pool, agent changes off, and `ffmpeg` on the `PATH`. It configures and
-clears inference during the run. The
-recorder behind it lives in `harness/demo/recorder.mjs`; the page object in
-`harness/src/page-objects/bloud.ts` owns the controls the demo clicks.
+endpoint pool, agent changes off, `BLOUD_DEMO_AI_ENDPOINT` set to the model
+endpoint, and `ffmpeg` on the `PATH`. It configures and clears inference during
+the run. The recorder behind it lives in `harness/demo/recorder.mjs`; the page
+object in `harness/src/page-objects/bloud.ts` owns the controls the demo clicks.
 
 ### Rules a check follows
 

@@ -5,9 +5,9 @@
 //   npm run demo
 //   node harness/bin/browser.mjs run demo --out docs/assets
 //
-// The demo starts signed in, in dark mode, with no user apps. It connects the
-// local model in Settings -> AI, installs Home Assistant through the assistant,
-// builds an automation, shows it in Home Assistant, then cleans up.
+// The demo starts signed in, in dark mode, with no user apps. It configures the
+// local model endpoint before recording, installs Home Assistant through the
+// assistant, builds an automation, shows it in Home Assistant, then cleans up.
 
 import { existsSync } from 'node:fs';
 import { createRecorder } from '../demo/recorder.mjs';
@@ -17,7 +17,6 @@ export const description = 'record the integration demo into an MP4 and a GIF';
 export const options = { target: 'bloud', open: false, timeoutMs: 30 * 60_000 };
 
 const ENDPOINT_NAME = 'Local AI';
-const ENDPOINT_URL = 'https://inference.thebloud.org/v1';
 const MODEL = 'qwen4-35b-a3b';
 const HA_APP = 'homeassistant';
 const HA_NAME = 'Home Assistant';
@@ -76,6 +75,14 @@ async function setMcpWrites(api, enabled) {
 
 export default async function ({ check, page, api, note, harness, bloud }) {
   const outDir = process.env.BLOUD_HARNESS_OUT ?? '.bloud/screenshots';
+  const endpointUrl = process.env.BLOUD_DEMO_AI_ENDPOINT ?? '';
+  if (!endpointUrl) {
+    check.fail(
+      'the demo has an AI endpoint',
+      'set BLOUD_DEMO_AI_ENDPOINT to an OpenAI-compatible /v1 address',
+    );
+    return;
+  }
   const installed = (await api.listInstalledApps()).filter((app) => !app.is_system);
   if (installed.length > 0) {
     check.fail(
@@ -208,73 +215,22 @@ export default async function ({ check, page, api, note, harness, bloud }) {
 
   await recorder.start();
   try {
-    // Scene 1: connect the local model in Settings -> AI.
-    await page.goto('/settings/ai', { waitUntil: 'domcontentloaded' });
-    const endpoints = page.locator('[data-ai-endpoints]');
-    await endpoints.waitFor({ state: 'visible', timeout: 30_000 });
-    await recorder.sync(page);
-    recorder.skipBefore(Date.now() - 150);
-    await recorder.caption('Connect a local model.', 450, page);
-    await recorder.click(endpoints.getByRole('button', { name: 'Add endpoint' }));
-    const form = endpoints.locator('form');
-    await form.waitFor({ state: 'visible', timeout: 10_000 });
-    await recorder.sync(page);
-    await recorder.typeInto(form.getByLabel('Name'), ENDPOINT_NAME, { delay: 40 });
-    await recorder.typeInto(form.getByLabel('Address'), ENDPOINT_URL, { delay: 22 });
-    await recorder.caption('Bloud reads the model list from the server.', 250, page);
-    await recorder.click(form.getByRole('button', { name: /^Add$/ }));
-
-    let endpoint = null;
-    await waitUntil(
-      'the endpoint model list',
-      async () => {
-        const live = await api.getAISettings();
-        endpoint = live.endpoints.find((e) => e.baseUrl === ENDPOINT_URL) ?? null;
-        return Boolean(endpoint?.models?.includes(MODEL));
-      },
-      60_000,
-    );
-    const endpointRow = page.locator(`[data-endpoint="${endpoint.id}"]`);
-    await endpointRow.waitFor({ state: 'visible', timeout: 20_000 });
-    await sleep(400);
-    await recorder.sync(page);
-    await recorder.caption('Pick the model for chat.', 300, page);
-
-    const inferenceRow = page.locator('[data-capability="inference"]');
-    const endpointSelect = inferenceRow.locator('#endpoint-inference');
-    await recorder.moveTo(endpointSelect);
-    await endpointSelect.selectOption(endpoint.id);
-    await page.waitForFunction(
-      (model) => {
-        const select = document.querySelector('#model-inference');
-        return (
-          select instanceof HTMLSelectElement &&
-          [...select.options].some((option) => option.value === model)
-        );
-      },
-      MODEL,
-      { timeout: 30_000 },
-    );
-    const modelSelect = inferenceRow.locator('#model-inference');
+    // Configure the local model before the recording starts. The endpoint
+    // address is private, so the video does not show the Settings form.
+    const endpoint = await api.addAIEndpoint({ name: ENDPOINT_NAME, baseUrl: endpointUrl });
+    if (!endpoint.models?.includes(MODEL)) {
+      throw new Error(`the endpoint model list does not include ${MODEL}`);
+    }
     const derivedStart = Date.now();
-    await recorder.moveTo(modelSelect);
-    await modelSelect.selectOption(MODEL);
-    await waitUntil(
-      'the inference capability to save',
-      async () => {
-        const live = await api.getAISettings();
-        const inference = live.capabilities.inference ?? {};
-        return inference.endpointId === endpoint.id && inference.model === MODEL;
-      },
-      30_000,
-    );
+    await api.setAICapability('inference', { endpointId: endpoint.id, model: MODEL });
 
-    // Scene 2: the assistant installs from the inference setting.
+    // Scene 1: the assistant installs from the inference setting.
     await page.goto('/chat?ui=next', { waitUntil: 'domcontentloaded' });
     await page.locator('.composer-box textarea, .chat-state').first().waitFor({
       state: 'visible',
       timeout: 30_000,
     });
+    recorder.skipBefore(Date.now() - 150);
     await recorder.sync(page);
     await recorder.caption('Bloud installs the assistant and connects the model.', 200, page);
     await page.locator('.composer-box textarea').waitFor({ state: 'visible', timeout: 15 * 60_000 });
@@ -429,7 +385,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     note(err?.stack ?? String(err));
   } finally {
     await recorder.stop().catch(() => {});
-    await cleanup(api, note, check);
+    await cleanup(api, note, check, endpointUrl);
   }
 
   if (recordedError) {
@@ -460,7 +416,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
  * Clear inference so Bloud removes the derived apps, remove the demo endpoint,
  * disable agent changes, and remove Home Assistant with its data.
  */
-async function cleanup(api, note, check) {
+async function cleanup(api, note, check, endpointUrl) {
   await api
     .setAICapability('inference', { endpointId: '', model: '' })
     .catch((err) => note(`clear inference: ${err.message}`));
@@ -477,7 +433,7 @@ async function cleanup(api, note, check) {
   }
   const ai = await api.getAISettings().catch(() => ({ endpoints: [] }));
   for (const endpoint of ai.endpoints) {
-    if (endpoint.baseUrl !== ENDPOINT_URL) continue;
+    if (endpoint.baseUrl !== endpointUrl) continue;
     await api
       .deleteAIEndpoint(endpoint.id)
       .catch((err) => note(`delete endpoint: ${err.message}`));
