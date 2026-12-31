@@ -62,6 +62,7 @@ func (c *Configurator) applyManagedSections(doc map[string]any, state *configura
 	// this pass, so the two managed sections cannot disagree about what the
 	// agent actually has.
 	applyToolSearch(doc, state)
+	applyEnvironmentHint(doc, state)
 	applyMemoryProvider(doc, state)
 
 	matrixBot, err := wireMatrixBot(doc, state)

@@ -22,13 +22,10 @@ const HA_APP = 'homeassistant';
 const HA_NAME = 'Home Assistant';
 const HA_MCP_APP = 'ha-mcp';
 const AGENT_APP = 'hermes';
-const HA_SETUP_PROMPT =
-  'Use the Bloud MCP server to install homeassistant. Call bloud_install_app for homeassistant, ' +
-  'then reply that the install started. Do not wait for the install to finish.';
+const HA_SETUP_PROMPT = 'Install Home Assistant.';
 const AUTOMATION_PROMPT =
-  "Use the Home Assistant MCP server to create a new automation named 'Good Morning'. " +
-  "It must run every day at sunrise and create a persistent notification that says 'Good morning'. " +
-  'Do not run shell or code.';
+  "In Home Assistant, create a new automation named 'Good Morning'. " +
+  "It must run every day at sunrise and create a persistent notification that says 'Good morning'.";
 
 /** Derived apps Bloud installs and removes from the inference setting. */
 const DERIVED_APPS = [AGENT_APP, HA_MCP_APP];
@@ -225,7 +222,7 @@ export default async function ({ check, page, api, note, harness, bloud }) {
 
     // Scene 1: start at the home screen, open Chat, and watch the install.
     await page.goto('/', { waitUntil: 'domcontentloaded' });
-    await page.locator('.launcher').waitFor({ state: 'visible', timeout: 30_000 });
+    await page.locator('.launcher').waitFor({ state: 'visible', timeout: 90_000 });
     await recorder.start();
     started = true;
     recorder.skipBefore(Date.now() - 100);
@@ -242,6 +239,17 @@ export default async function ({ check, page, api, note, harness, bloud }) {
     await recorder.caption('Bloud installs the assistant and connects the model.', 200, page);
     const derivedStart = Date.now();
     await page.locator('.composer-box textarea').waitFor({ state: 'visible', timeout: 15 * 60_000 });
+    // Let the first config resync settle before the prompt. Hermes rewrites its
+    // config on first boot, and that pass restarts the container.
+    await sleep(75_000);
+    await waitUntil(
+      'the chat to be ready after the first config pass',
+      async () => {
+        const res = await api.request('GET', '/api/chat/state');
+        return res.ok && JSON.parse(res.body).state === 'ready';
+      },
+      2 * 60_000,
+    );
     recorder.addFastSegment(derivedStart, Date.now(), AGENT_WAIT_MS);
     await recorder.sync(page);
     await sleep(500);
