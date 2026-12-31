@@ -12,10 +12,33 @@ var excludedRelationContracts = map[string]bool{
 	"sso":   true,
 }
 
+// relationTargets returns the apps shown for a provider. An MCP wrapper is an
+// automatic tool, so its consumers link to the apps it serves instead. A
+// system app and an MCP wrapper with no served app have no target.
+func relationTargets(providerID string, apps map[string]*App) []string {
+	app, ok := apps[providerID]
+	if !ok || app.IsSystem {
+		return nil
+	}
+	if len(app.AgentToolsFor) == 0 {
+		return []string{providerID}
+	}
+	out := make([]string, 0, len(app.AgentToolsFor))
+	for _, served := range app.AgentToolsFor {
+		target, ok := apps[served]
+		if !ok || target.IsSystem {
+			continue
+		}
+		out = append(out, served)
+	}
+	return out
+}
+
 // resolveIntegrationRelations fills each app's UsedBy and WorksWith lists from
 // the integrations its metadata declares. A relationship is kept only when
-// both apps are in the catalog and neither is a system app. The setting source
-// never becomes an app id.
+// both apps are in the catalog and neither is a system app. An MCP wrapper
+// never appears: its own wiring is hidden, and a consumer of the wrapper links
+// to the apps the wrapper serves. The setting source never becomes an app id.
 func resolveIntegrationRelations(apps map[string]*App) {
 	usedBy := make(map[string]map[string]bool, len(apps))
 	worksWith := make(map[string]map[string]bool, len(apps))
@@ -25,7 +48,7 @@ func resolveIntegrationRelations(apps map[string]*App) {
 	}
 
 	for id, app := range apps {
-		if app.IsSystem {
+		if app.IsSystem || len(app.AgentToolsFor) > 0 {
 			continue
 		}
 		for contract, integration := range app.Integrations {
@@ -36,12 +59,13 @@ func resolveIntegrationRelations(apps map[string]*App) {
 				if provider.App == "" {
 					continue
 				}
-				target, ok := apps[provider.App]
-				if !ok || target.IsSystem {
-					continue
+				for _, target := range relationTargets(provider.App, apps) {
+					if target == id {
+						continue
+					}
+					worksWith[id][target] = true
+					usedBy[target][id] = true
 				}
-				worksWith[id][provider.App] = true
-				usedBy[provider.App][id] = true
 			}
 		}
 	}
