@@ -803,6 +803,22 @@ Sources: [Tool Search](https://hermes-agent.nousresearch.com/docs/user-guide/fea
 and `tools/tool_search.py`, `tools/mcp_tool_registration.py`, and
 `hermes_cli/config_defaults.py` in the pinned image.
 
+## The Bloud environment hint
+
+Tool Search keeps the Bloud MCP tools out of the model-facing array. Without a
+name for them in the prompt, a plain request such as "Install Home Assistant"
+can send the model into its own container, where it tries to run docker. So
+Bloud writes `agent.environment_hint` while the `bloud` namespace is wired:
+
+> This server runs Bloud. Use the bloud MCP tools to inspect the server, install
+> or remove apps, and change settings. Call tool_describe for a bloud MCP tool
+> before you call it.
+
+The hint is adopt-once, the same rule `tools.tool_search` follows: an operator
+hint stays, and removing the `bloud` namespace removes only the text Bloud
+wrote. A pass with no `bloud` provider clears the hint, so an empty section never
+stays behind.
+
 ## The memory provider contract (`integrations.memory`)
 
 Hermes can keep long-term memory. It does so through a **memory provider plugin**,
