@@ -21,13 +21,14 @@
 # install/reconcile journey serially in a single 15-minute pass; here each
 # group gets its own runner and its own runtime, so the wall clock is the
 # slowest group instead of the sum. Each leg pays the fixed first-boot cost
-# (build + system convergence), which is the trade for the parallel wall
+# (download + system convergence), which is the trade for the parallel wall
 # clock. The `--test-run` regex maps to the test functions in
 # services/host-agent/internal/e2e/*_test.go and is verified by
 # TestWithTestRunFilter in cli/validate_test.go.
 #
-# No Node.js here on purpose. The tier builds two Go binaries and copies them
-# in; it ships no dashboard, so it needs no frontend toolchain. The
+# No Node.js here on purpose. The build job compiles the CLI, host-agent, and
+# the integration test binary once; each matrix leg downloads them and copies
+# them in. The tier ships no dashboard, so it needs no frontend toolchain. The
 # production bundle is built and gated by the fast tier in ci.yml, and the
 # validation runtime serves host-agent's missing-build fallback page
 # instead (invariant 11).
@@ -48,7 +49,54 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  build:
+    # Pinned rather than `ubuntu-latest`, for the same reason as ci.yml: the
+    # runner image is part of this job's contract, and the label migrates in
+    # October 2026.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version: "1.25"
+          cache-dependency-path: |
+            services/host-agent/go.sum
+            apps/go.sum
+            cli/go.sum
+
+      - name: Purge stale Go build cache
+        run: |
+          # setup-go caches keyed on go.sum, which does not change when only
+          # .go source changes, so the build can link stale object files.
+          go clean -cache
+
+      - name: Build binaries
+        run: |
+          mkdir -p .bloud/integration-artifacts
+          (cd cli && go build -o ../.bloud/integration-artifacts/bloud .)
+          cd services/host-agent
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go build -tags containers_image_openpgp,exclude_graphdriver_btrfs \
+            -o ../../.bloud/integration-artifacts/host-agent ./cmd/host-agent
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 \
+            go test -tags integration,containers_image_openpgp,exclude_graphdriver_btrfs \
+            -c -o ../../.bloud/integration-artifacts/bloud-integration.test ./internal/e2e
+          sha256sum ../../.bloud/integration-artifacts/*
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v7
+        with:
+          name: integration-binaries
+          path: .bloud/integration-artifacts/
+          if-no-files-found: error
+          retention-days: 1
+
   integration:
+    needs: build
     # Pinned rather than `ubuntu-latest`, for the same reason as ci.yml: the
     # runner image is part of this job's contract, and the label migrates in
     # October 2026.
@@ -104,14 +152,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Set up Go
-        uses: actions/setup-go@v7
+      - name: Download prebuilt binaries
+        uses: actions/download-artifact@v7
         with:
-          go-version: "1.25"
-          cache-dependency-path: |
-            services/host-agent/go.sum
-            apps/go.sum
-            cli/go.sum
+          name: integration-binaries
+          path: .bloud/integration-artifacts
+
+      - name: Mark binaries executable
+        run: chmod 755 .bloud/integration-artifacts/bloud .bloud/integration-artifacts/host-agent .bloud/integration-artifacts/bloud-integration.test
 
       - name: Install ldap-utils and psmisc
         run: |
@@ -146,18 +194,6 @@ jobs:
           sleep 2
           test -S "$XDG_RUNTIME_DIR/systemd/private"
 
-      - name: Purge stale Go build cache
-        run: |
-          # Same hazard as the e2e jobs: setup-go caches keyed on go.sum,
-          # which does not change when only .go source changes, so the build
-          # can link stale object files. The integration tier compiles both
-          # host-agent and the test binary from this cache, so a stale object
-          # silently tests old code.
-          go clean -cache
-
-      - name: Build the bloud CLI
-        run: npm run cli:build
-
       - name: Wipe stale validation runtime
         run: |
           # A previous run's data dir surviving into this one would exercise
@@ -168,7 +204,8 @@ jobs:
       - name: Validate (integration tier, ${{ matrix.group }})
         env:
           BLOUD_BACKEND: native
-        run: ./bloud validate --tier integration --test-run "${{ matrix.test-run }}"
+          BLOUD_INTEGRATION_ARTIFACTS_DIR: ${{ github.workspace }}/.bloud/integration-artifacts
+        run: ./.bloud/integration-artifacts/bloud validate --tier integration --test-run "${{ matrix.test-run }}"
 
       - name: Show the validation ledger
         if: always()
