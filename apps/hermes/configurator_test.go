@@ -24,6 +24,7 @@ import (
 	"github.com/bloud-os/bloud/pkg/appclient"
 	"github.com/bloud-os/bloud/pkg/bindings"
 	"github.com/bloud-os/bloud/pkg/configurator"
+	"github.com/bloud-os/bloud/pkg/managedfile"
 )
 
 func quietLogger() *slog.Logger {
@@ -1536,6 +1537,164 @@ func TestReadPluginRecordThroughContainer(t *testing.T) {
 	if got != commit {
 		t.Errorf("record = %q, want %q from the container", got, commit)
 	}
+}
+
+// TestWriteFile_NonPermissionHostErrorDoesNotExec: a host failure that is not
+// a permission fault (for example a path whose parent is a file) is a real
+// error, not a cue to retry inside the container.
+func TestWriteFile_NonPermissionHostErrorDoesNotExec(t *testing.T) {
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, []byte("x"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	fx := &recordingExec{}
+	c := NewConfigurator(0, configurator.Deps{
+		Logger:  quietLogger(),
+		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+	})
+	_, err := c.writeFile(context.Background(), filepath.Join(blocker, configFileName),
+		containerHome+"/"+configFileName, []byte("x"), managedfile.ModeSharedConfig)
+	if err == nil {
+		t.Fatal("expected the host error to be returned")
+	}
+	if errors.Is(err, fs.ErrPermission) {
+		t.Fatalf("setup: expected a non-permission error, got %v", err)
+	}
+	if len(fx.calls) != 0 {
+		t.Errorf("expected no container exec for a non-permission error, got %q", fx.calls)
+	}
+}
+
+// TestWriteFile_RunningContainerExecFailureIsHard: when the host is refused
+// and the container exec fails while the container is running, the pass must
+// report the failure instead of treating it as a stopped container.
+func TestWriteFile_RunningContainerExecFailureIsHard(t *testing.T) {
+	dataDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dataDir, configFileName), []byte("old"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	readOnlyByHost(t, dataDir)
+
+	fx := &recordingExec{err: errors.New("exec boom")}
+	c := NewConfigurator(0, configurator.Deps{
+		Logger: quietLogger(),
+		Runtime: configurator.RuntimeDeps{
+			Exec:             fx.fn,
+			ContainerRunning: runningProbe{running: true}.fn,
+		},
+	})
+	_, err := c.writeFile(context.Background(), filepath.Join(dataDir, configFileName),
+		containerHome+"/"+configFileName, []byte("new"), managedfile.ModeSharedConfig)
+	if err == nil || !strings.Contains(err.Error(), "writing it inside") {
+		t.Fatalf("err = %v, want the container write failure", err)
+	}
+	if len(fx.calls) != 1 {
+		t.Errorf("exec calls = %q, want one container write", fx.calls)
+	}
+}
+
+// TestReadOptionalFile_NonPermissionHostError: like writeFile, a host error
+// that is not a permission fault is returned without consulting the container.
+func TestReadOptionalFile_NonPermissionHostError(t *testing.T) {
+	fx := &recordingExec{out: "ABSENT"}
+	c := NewConfigurator(0, configurator.Deps{
+		Logger:  quietLogger(),
+		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+	})
+	_, err := c.readOptionalFile(context.Background(), t.TempDir(), containerHome+"/optional.json", "optional.json")
+	if err == nil {
+		t.Fatal("expected the host error to be returned")
+	}
+	if len(fx.calls) != 0 {
+		t.Errorf("expected no container exec for a non-permission error, got %q", fx.calls)
+	}
+}
+
+// TestReadOptionalFile_ContainerFallbackBranches pins the answers a container
+// can give for an optional file the host cannot read: absent, present, corrupt,
+// unexpected, and an exec failure on a stopped or running container.
+func TestReadOptionalFile_ContainerFallbackBranches(t *testing.T) {
+	dir := t.TempDir()
+	hostPath := filepath.Join(dir, "optional.json")
+	if err := os.WriteFile(hostPath, []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	unreadableByHost(t, hostPath)
+	containerPath := containerHome + "/optional.json"
+
+	t.Run("no runtime", func(t *testing.T) {
+		c := NewConfigurator(0, configurator.Deps{Logger: quietLogger()})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err == nil || !strings.Contains(err.Error(), "through the running container") {
+			t.Fatalf("err = %v, want the unavailable-container explanation", err)
+		}
+	})
+
+	t.Run("absent", func(t *testing.T) {
+		fx := &recordingExec{out: "ABSENT"}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger:  quietLogger(),
+			Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+		})
+		raw, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err != nil || raw != nil {
+			t.Fatalf("raw = %q, err = %v, want nil, nil for an absent file", raw, err)
+		}
+	})
+
+	t.Run("corrupt base64", func(t *testing.T) {
+		fx := &recordingExec{out: "PRESENT\nnot-base64!!\n"}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger:  quietLogger(),
+			Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+		})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err == nil || !strings.Contains(err.Error(), "decoding") {
+			t.Fatalf("err = %v, want a decode error", err)
+		}
+	})
+
+	t.Run("unexpected answer", func(t *testing.T) {
+		fx := &recordingExec{out: "WHAT"}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger:  quietLogger(),
+			Runtime: configurator.RuntimeDeps{Exec: fx.fn},
+		})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err == nil || !strings.Contains(err.Error(), "unexpected answer") {
+			t.Fatalf("err = %v, want an unexpected-answer error", err)
+		}
+	})
+
+	t.Run("stopped container", func(t *testing.T) {
+		fx := &recordingExec{err: errors.New("not running")}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger: quietLogger(),
+			Runtime: configurator.RuntimeDeps{
+				Exec:             fx.fn,
+				ContainerRunning: runningProbe{running: false}.fn,
+			},
+		})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if !errors.Is(err, errContainerNotRunning) {
+			t.Fatalf("err = %v, want errContainerNotRunning", err)
+		}
+	})
+
+	t.Run("running container", func(t *testing.T) {
+		fx := &recordingExec{err: errors.New("exec boom")}
+		c := NewConfigurator(0, configurator.Deps{
+			Logger: quietLogger(),
+			Runtime: configurator.RuntimeDeps{
+				Exec:             fx.fn,
+				ContainerRunning: runningProbe{running: true}.fn,
+			},
+		})
+		_, err := c.readOptionalFile(context.Background(), hostPath, containerPath, "optional.json")
+		if err == nil || !strings.Contains(err.Error(), "reading it inside") {
+			t.Fatalf("err = %v, want the container read failure", err)
+		}
+	})
 }
 
 var _ configurator.NodeLifecycle = (*Configurator)(nil)
