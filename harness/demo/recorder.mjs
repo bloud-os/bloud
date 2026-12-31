@@ -66,7 +66,7 @@ function demoOverlay() {
         100% { opacity: 0; transform: scale(1.6); }
       }
       #__bloud_demo_caption {
-        position: fixed; left: 50%; bottom: 34px; transform: translate(-50%, 12px);
+        position: fixed; left: 50%; bottom: 100px; transform: translate(-50%, 12px);
         max-width: 86vw; padding: 11px 22px; border-radius: 999px;
         border: 1px solid rgba(255,255,255,.16);
         background: rgba(15,15,17,.88); color: #fff;
@@ -261,6 +261,7 @@ export function createRecorder(page, options = {}) {
       mkdirSync(join(dir, 'seq'));
       await page.setViewportSize(viewport);
       await page.context().addInitScript(demoOverlay);
+      await page.evaluate(demoOverlay).catch(() => {});
       capturing = true;
       capturePromise = captureLoop();
     },
