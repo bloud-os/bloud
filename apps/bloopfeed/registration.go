@@ -10,6 +10,6 @@ import (
 // of the node.
 func init() {
 	configurator.MustRegisterFactory(nodeName, func(deps configurator.Deps) configurator.NodeLifecycle {
-		return NewConfigurator(0)
+		return NewConfigurator(0, deps)
 	})
 }

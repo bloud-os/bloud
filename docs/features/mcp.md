@@ -1,10 +1,10 @@
 # Bloud MCP
 
-**Status:** Shipped. Seven providers today: `apps/affine-mcp`, `apps/dav-mcp`,
-`apps/arr-mcp`, `apps/ha-mcp`, `apps/navidrome-mcp`, `apps/immich-mcp`, and
-`apps/penpot` (the app's own server), all consumed by Hermes. AFFiNE's own MCP
-server is deliberately not exposed.
-**Last updated:** 2026-12-20
+**Status:** Shipped. Eight providers today: `apps/affine-mcp`, `apps/dav-mcp`,
+`apps/arr-mcp`, `apps/ha-mcp`, `apps/navidrome-mcp`, `apps/immich-mcp`,
+`apps/bloopfeed`, and `apps/penpot` (the app's own server), all consumed by
+Hermes. AFFiNE's own MCP server is deliberately not exposed.
+**Last updated:** 2026-12-31
 **Roadmap:** [plans/native-mcp-endpoint.md](../plans/native-mcp-endpoint.md) for the tools a
 wrapper cannot write
 
@@ -23,6 +23,7 @@ arr-mcp  (provides mcp)    <──┤
 ha-mcp   (provides mcp)    <──┤
 navidrome-mcp  (provides mcp) <──┤
 immich-mcp  (provides mcp) <──┤
+bloopfeed (provides mcp)   <──┤
 penpot   (provides mcp)    <──┘
 ```
 

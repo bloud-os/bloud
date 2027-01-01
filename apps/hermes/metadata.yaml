@@ -83,6 +83,10 @@ integrations:
       # declares no container or port, so the resolver addresses it on BLOUD_PORT.
       # Its change and destructive tools ask through approvals.tools.
       - app: bloud-mcp
+      # Podcast tooling. Bloopfeed serves its own MCP endpoint, and Bloud mints
+      # the bearer the endpoint requires, so the agent gains the namespace when
+      # the app is installed.
+      - app: bloopfeed
       # The wrapper is the only AFFiNE MCP provider. AFFiNE's own server is not
       # exposed: it is read-only and workspace-scoped, and `apps/affine-mcp`
       # offers a far wider read-write surface over the same workspace. Listing

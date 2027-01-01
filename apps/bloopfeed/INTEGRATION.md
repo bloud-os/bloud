@@ -4,7 +4,7 @@
 RSS feeds. It is the Rust rewrite of Podly Pure Podcasts, with the same job and
 a native OpenID Connect client.
 
-- Image: `ghcr.io/d-buckner/bloopfeed:0.1.0` (pinned). The bloopfeed repository
+- Image: `ghcr.io/d-buckner/bloopfeed:sha-3714b2c@sha256:8ac6c2a471d8781925b1311c626b4a8e466fb32e8bee40d3e83bd5aee59225b5` (pinned). The bloopfeed repository
   builds and publishes the image to GitHub Container Registry from its own
   workflow.
 - SSO strategy: `native-oidc` (callback `/api/auth/oidc/callback`).
@@ -14,6 +14,9 @@ a native OpenID Connect client.
 - Config: `{{appDataDir}}/config/env`, declared as the container's `envFile`.
 - Integrations: `transcription` and `inference`, both optional, served by
   Settings rather than by an app.
+- MCP: the app serves `/mcp` on its own listener. Bloud mints
+  `httpToken`, writes it as `BLOOPFEED_MCP_TOKEN`, and publishes the `mcp`
+  contract so a harness (Hermes) includes the `bloopfeed` namespace.
 
 ## What Bloud wires
 
@@ -39,6 +42,7 @@ file and asks for a container recreate when its bytes change.
 | `BLOOPFEED_LLM_BASE_URL` | The declared inference endpoint, when one is installed |
 | `BLOOPFEED_LLM_API_KEY` | The inference credential, when the endpoint needs one |
 | `BLOOPFEED_LLM_MODEL` | The declared inference model, when set |
+| `BLOOPFEED_MCP_TOKEN` | The bearer the `/mcp` endpoint requires |
 
 ## The sign-in
 
