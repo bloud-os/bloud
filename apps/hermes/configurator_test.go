@@ -1551,7 +1551,7 @@ func TestWriteFile_NonPermissionHostErrorDoesNotExec(t *testing.T) {
 		Logger:  quietLogger(),
 		Runtime: configurator.RuntimeDeps{Exec: fx.fn},
 	})
-	_, err := c.writeFile(context.Background(), filepath.Join(blocker, configFileName),
+	err := c.writeFile(context.Background(), filepath.Join(blocker, configFileName),
 		containerHome+"/"+configFileName, []byte("x"))
 	if err == nil {
 		t.Fatal("expected the host error to be returned")
@@ -1582,7 +1582,7 @@ func TestWriteFile_RunningContainerExecFailureIsHard(t *testing.T) {
 			ContainerRunning: runningProbe{running: true}.fn,
 		},
 	})
-	_, err := c.writeFile(context.Background(), filepath.Join(dataDir, configFileName),
+	err := c.writeFile(context.Background(), filepath.Join(dataDir, configFileName),
 		containerHome+"/"+configFileName, []byte("new"))
 	if err == nil || !strings.Contains(err.Error(), "writing it inside") {
 		t.Fatalf("err = %v, want the container write failure", err)

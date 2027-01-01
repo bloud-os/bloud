@@ -271,10 +271,10 @@ func (c *Configurator) writeManagedConfig(
 		return written, fmt.Errorf("serializing %s: %w", cfgPath, err)
 	}
 	if !bytes.Equal(base, want) {
-		written.config, err = c.writeFile(ctx, cfgPath, containerHome+"/"+configFileName, want)
-		if err != nil {
+		if err := c.writeFile(ctx, cfgPath, containerHome+"/"+configFileName, want); err != nil {
 			return written, fmt.Errorf("writing %s: %w", cfgPath, err)
 		}
+		written.config = true
 	}
 
 	if binding, ok := memoryBinding(state); ok {

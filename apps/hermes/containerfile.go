@@ -52,40 +52,40 @@ func (c *Configurator) readFileThroughContainer(ctx context.Context, hostPath, c
 }
 
 // writeFile atomically replaces hostPath with content, falling back to a write
-// through the running container when the host is refused.
+// through the running container when the host is refused. It does not report
+// whether the content changed: callers compare the bytes they read first.
 //
 // The container owns the data directory, and Hermes re-tightens it to 0700 on
 // every boot: a host-side temp-file-plus-rename into it fails with EACCES even
 // with HERMES_HOME_MODE=0777, because Hermes' credential writes call
 // secure_parent_dir, which ignores the mode hatch (see INTEGRATION.md). The
-// owner of the directory is the one process that can always write it, so the
-// fallback runs the same atomic write inside the container as its hermes user.
-// The host path is tried first: on first install the directory is host-owned,
-// before the container has ever run.
-func (c *Configurator) writeFile(ctx context.Context, hostPath, containerPath string, content []byte) (bool, error) {
-	changed, err := managedfile.Write(hostPath, content, managedfile.ModeSharedConfig)
+// owner can always write it, so the fallback runs the same atomic write inside
+// the container as its hermes user. The host path is tried first: on first
+// install the directory is host-owned, before the container has ever run.
+func (c *Configurator) writeFile(ctx context.Context, hostPath, containerPath string, content []byte) error {
+	_, err := managedfile.Write(hostPath, content, managedfile.ModeSharedConfig)
 	if err == nil {
-		return changed, nil
+		return nil
 	}
 	if !errors.Is(err, fs.ErrPermission) {
-		return false, err
+		return err
 	}
 	if c.exec == nil {
-		return false, fmt.Errorf("%w%s", err, containerWriteUnavailable)
+		return fmt.Errorf("%w%s", err, containerWriteUnavailable)
 	}
 
 	args := []string{"sh", "-c", containerWriteScript, "sh", containerPath, fmt.Sprintf("%04o", managedfile.ModeSharedConfig.Perm())}
 	args = append(args, base64Chunks(content)...)
 	if _, execErr := c.exec(ctx, nodeName, nil, args); execErr != nil {
 		if c.containerNotRunning(ctx) {
-			return false, fmt.Errorf("%w: %s", errContainerNotRunning, filepath.Base(hostPath))
+			return fmt.Errorf("%w: %s", errContainerNotRunning, filepath.Base(hostPath))
 		}
-		return false, fmt.Errorf("%w%s (writing it inside %s failed too: %v)",
+		return fmt.Errorf("%w%s (writing it inside %s failed too: %v)",
 			err, containerWriteUnavailable, nodeName, execErr)
 	}
 	c.logger.Info("wrote Hermes file through the container: the host agent cannot write a directory the container owns",
 		"path", hostPath)
-	return true, nil
+	return nil
 }
 
 // containerWriteChunkSize bounds one base64 argv entry in the container write
