@@ -2,12 +2,19 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 	import { resolve } from '$app/paths';
 	import type { Pathname } from '$app/types';
-	import { usePublicUrl, useTimezone } from '$lib/store';
-	import { hostAddressSummary, timeZoneSummary } from '$lib/utils/settingsSummary';
+	import { useAIPool, usePublicUrl, useTimezone, useUsers } from '$lib/store';
+	import {
+		accountsSummary,
+		aiEndpointsSummary,
+		hostAddressSummary,
+		timeZoneSummary
+	} from '$lib/utils/settingsSummary';
 	import Icon from './Icon.svelte';
 
 	const url = usePublicUrl();
 	const zone = useTimezone();
+	const users = useUsers();
+	const ai = useAIPool({ refreshModels: false });
 
 	interface SettingsRow {
 		href: Pathname;
@@ -46,7 +53,7 @@
 					href: '/settings/users',
 					icon: 'user-plus',
 					title: 'Accounts',
-					summary: '1 account · admin'
+					summary: accountsSummary(users.list)
 				}
 			]
 		},
@@ -57,7 +64,7 @@
 					href: '/settings/ai',
 					icon: 'sun',
 					title: 'AI endpoints',
-					summary: 'Not configured'
+					summary: aiEndpointsSummary(ai.endpoints)
 				}
 			]
 		},
