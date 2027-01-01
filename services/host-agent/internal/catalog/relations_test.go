@@ -133,3 +133,55 @@ func TestCatalogPayload_RelationListsAreAlwaysPresent(t *testing.T) {
 		assert.NotNil(t, app["worksWith"])
 	}
 }
+
+func TestLoadAll_HidesMCPWrapperBehindServedApps(t *testing.T) {
+	root := t.TempDir()
+	writeRelationApp(t, root, "homeassistant", "")
+	writeRelationApp(t, root, "radarr", "")
+	writeRelationApp(t, root, "ha-mcp", `agentToolsFor: [homeassistant]
+integrations:
+  appApi:
+    required: true
+    compatible:
+      - app: homeassistant
+        default: true
+`)
+	writeRelationApp(t, root, "arr-mcp", `agentToolsFor: [radarr, homeassistant]
+integrations:
+  appApi:
+    required: true
+    compatible:
+      - app: homeassistant
+        default: true
+  pvr:
+    required: true
+    compatible:
+      - app: radarr
+        default: true
+`)
+	writeRelationApp(t, root, "hermes", `integrations:
+  mcp:
+    required: false
+    compatible:
+      - app: ha-mcp
+      - app: arr-mcp
+`)
+
+	apps, err := NewLoader(root).LoadAll()
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"hermes"}, apps["homeassistant"].UsedBy)
+	assert.Equal(t, []string{"hermes"}, apps["radarr"].UsedBy)
+	assert.Equal(t, []string{"homeassistant", "radarr"}, apps["hermes"].WorksWith)
+
+	for _, wrapper := range []string{"ha-mcp", "arr-mcp"} {
+		assert.Empty(t, apps[wrapper].UsedBy)
+		assert.Empty(t, apps[wrapper].WorksWith)
+	}
+	for _, app := range apps {
+		assert.NotContains(t, app.UsedBy, "ha-mcp")
+		assert.NotContains(t, app.UsedBy, "arr-mcp")
+		assert.NotContains(t, app.WorksWith, "ha-mcp")
+		assert.NotContains(t, app.WorksWith, "arr-mcp")
+	}
+}
