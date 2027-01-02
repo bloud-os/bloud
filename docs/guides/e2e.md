@@ -69,3 +69,49 @@
   diffed from the merge base), not just the latest push; on `main` it is the
   pushed range (`--since`).
 
+## Property-based exploration with Bombadil
+
+The Playwright suite checks fixed journeys. Bombadil checks invariants over
+random paths through the dashboard, catalog, and settings. It finds state
+sequences that a scripted test does not think to try.
+
+The specification is `e2e/bombadil/specification.ts`. It exports these
+properties:
+
+- Every known Bloud route shows the main navigation once it is not loading.
+- No route shows a raw proxy error, `Internal Error`, or a 404.
+- The public address form enables Save only after the restart warning shows and
+  its checkbox is checked.
+- The default browser properties pass: no console errors, no uncaught
+  exceptions, no unhandled promise rejections, and no HTTP error response.
+
+It also exports these action generators:
+
+- safe clicks, with install, uninstall, save, delete, and sign-out controls
+  removed
+- links between the supported routes
+- edits to the public address field that do not save
+- reload and a short settle action
+
+Run it against a running instance:
+
+```bash
+cd e2e
+npm run bombadil
+```
+
+`BLOUD_BOMBADIL_TIME_LIMIT` sets the time budget (default `5m`). `BLOUD_URL`
+sets the origin (default `http://localhost:8080`). `BLOUD_E2E_USERNAME` and
+`BLOUD_E2E_PASSWORD` set the sign-in (defaults `admin` and `password`).
+
+The runner signs in through Playwright with the same selectors as the harness,
+passes the session cookie to Bombadil, and sets `CHROME` to the Playwright
+Chromium binary that `e2e` already installs. It overrides the default
+`--chrome-grant-permissions` value because Playwright's Chromium rejects the
+`local-network` permission descriptor.
+
+Bombadil is not part of the validation tiers and does not run in CI yet. Treat
+it as an explorer. When it finds a violation, copy the reduced action sequence
+into a Playwright spec in `e2e/tests/` so the gate checks it forever. Inspect a
+stored trace with `bombadil browser inspect <trace-file>`.
+

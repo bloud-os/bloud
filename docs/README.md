@@ -22,7 +22,7 @@ guide stale.
 | Run Bloud locally, hot-reload the engine and the dashboard | [guides/dev-loop.md](guides/dev-loop.md) |
 | Look at a change you can see: drive the running stack in a browser | [guides/browser-harness.md](guides/browser-harness.md) |
 | Which validation to run, and what each tier covers | [guides/validation.md](guides/validation.md) |
-| The Playwright browser suite | [guides/e2e.md](guides/e2e.md) |
+| The Playwright browser suite and the Bombadil property spec | [guides/e2e.md](guides/e2e.md) |
 | Every `./bloud` subcommand | [guides/cli.md](guides/cli.md) |
 | How prose is written and checked here | [guides/writing.md](guides/writing.md) |
 | Backend debt + repayment plan | [operations/tech-debt.md](operations/tech-debt.md), the per-slice plan [plans/tech-debt-repayment.md](plans/tech-debt-repayment.md), and the closed-item record [operations/archive/tech-debt-history.md](operations/archive/tech-debt-history.md) |

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-only
 import type { Page } from '@playwright/test';
 import { CREDENTIALS } from './config';
+import { LOGIN_SELECTORS } from './login-selectors.js';
 
 /**
  * Page Object Model for the Authentik login flow.
@@ -27,19 +28,19 @@ export class LoginPage {
   constructor(private page: Page) {}
 
   get usernameField() {
-    return this.page.locator('input[name="uidField"]');
+    return this.page.locator(LOGIN_SELECTORS.username);
   }
 
   get passwordField() {
-    return this.page.locator('input[name="password"]');
+    return this.page.locator(LOGIN_SELECTORS.password);
   }
 
   get loginButton() {
-    return this.page.getByRole('button', { name: 'Log in' });
+    return this.page.getByRole('button', { name: LOGIN_SELECTORS.loginButton });
   }
 
   get continueButton() {
-    return this.page.getByRole('button', { name: 'Continue' });
+    return this.page.getByRole('button', { name: LOGIN_SELECTORS.continueButton });
   }
 
   /**

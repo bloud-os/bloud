@@ -6,6 +6,7 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
+    "bombadil": "node bombadil/run.mjs",
     "test:update": "playwright test --update-snapshots",
     "install-browsers": "npx playwright install chromium"
   },
@@ -13,6 +14,7 @@
     "@bloud/browser-harness": "file:../harness"
   },
   "devDependencies": {
+    "@antithesishq/bombadil": "0.9.0",
     "@axe-core/playwright": "^4.13.0",
     "@playwright/test": "1.56.1",
     "@types/node": "^22.0.0",
