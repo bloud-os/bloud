@@ -4,7 +4,7 @@
 RSS feeds. It is the Rust rewrite of Podly Pure Podcasts, with the same job and
 a native OpenID Connect client.
 
-- Image: `ghcr.io/d-buckner/bloopfeed:sha-64b4e33@sha256:5cd3b5f71ff6b23840f1cc016bdb26217111313b83612dded8a37b37fe7fc081` (pinned). The bloopfeed repository
+- Image: `ghcr.io/d-buckner/bloopfeed:sha-8d9249f@sha256:792d89d79e872c68482087b8ec42ef745dbf0dcc45aed08e8ac6d7cf6c99fdaf` (pinned). The bloopfeed repository
   builds and publishes the image to GitHub Container Registry from its own
   workflow.
 - SSO strategy: `native-oidc` (callback `/api/auth/oidc/callback`).
