@@ -82,9 +82,10 @@ package backs an ad-hoc entry,
 
 ## Property-based exploration
 
-`npm run bombadil` runs the Bombadil specification in `bombadil/` against an
-already-provisioned instance. It explores the dashboard, catalog, and settings
-and checks invariants over random action sequences. The full guide is in
+`npm run bombadil` runs the Bombadil specification in `bombadil/` against a
+disposable, already-provisioned instance. It explores the dashboard, catalog,
+and settings, installs and removes Bloopfeed, and checks invariants over random
+action sequences. The full guide is in
 [`../docs/guides/e2e.md`](../docs/guides/e2e.md#property-based-exploration-with-bombadil).
 
 ## Running

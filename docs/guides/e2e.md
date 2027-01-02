@@ -82,16 +82,24 @@ properties:
 - No route shows a raw proxy error, `Internal Error`, or a 404.
 - The public address form enables Save only after the restart warning shows and
   its checkbox is checked.
+- The app sheet never shows Install beside Remove or Open, and its actions match
+  its lifecycle state.
+- The home header count, server count, and grid tile count agree.
 - The default browser properties pass: no console errors, no uncaught
   exceptions, no unhandled promise rejections, and no HTTP error response.
 
 It also exports these action generators:
 
 - safe clicks, with install, uninstall, save, delete, and sign-out controls
-  removed
+  removed from random clicks
 - links between the supported routes
-- edits to the public address field that do not save
-- reload and a short settle action
+- edits to the public address field, a case-only save that keeps the stored
+  origin, reload, viewports, and a short settle action
+- an install and remove cycle for Bloopfeed through its app sheet
+
+The run changes the instance: it installs and removes Bloopfeed and saves the
+public address with a case-only change. Run it only on a disposable or
+resettable instance.
 
 Run it against a running instance:
 
