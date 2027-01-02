@@ -93,16 +93,35 @@ func cmdStatus() int {
 	return 0
 }
 
+// logsSource names the stream and the shell command that follows it. Native
+// runs are not a systemd unit: the dev loop mirrors every subprocess, including
+// host-agent, into the dev log, so that is the only place with its output.
+func logsSource(name, root string) (string, string) {
+	if name == "native" {
+		path := devLogPath(root)
+		return "Streaming dev loop logs from " + path + " (Ctrl-C to stop)...",
+			"tail -n 200 -F " + shellQuote(path)
+	}
+	inst := vmInstance(name)
+	return "Streaming host-agent logs from " + inst + " (Ctrl-C to stop)...",
+		`journalctl --user -u host-agent -f 2>/dev/null || journalctl -f 2>/dev/null`
+}
+
 func cmdLogs() int {
 	bk, name, err := devBackend()
 	if err != nil {
 		errorf("Could not set up backend: %v", err)
 		return 1
 	}
-	inst := vmInstance(name)
-	log("Streaming host-agent logs from " + inst + " (Ctrl-C to stop)...")
+	root, err := getProjectRoot()
+	if err != nil {
+		errorf("Could not find project root: %v", err)
+		return 1
+	}
+	message, command := logsSource(name, root)
+	log(message)
 	err = bk.Host().Executor().RunStream(context.Background(), executor.RunSpec{
-		Command: `journalctl --user -u host-agent -f 2>/dev/null || journalctl -f 2>/dev/null`,
+		Command: command,
 	}, os.Stdout, os.Stderr)
 	if err != nil && !isSignalExit(err) {
 		errorf("Failed to stream logs: %v", err)

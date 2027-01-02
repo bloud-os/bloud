@@ -263,7 +263,7 @@ host-agent; Lima forwards to loopback and needs none.
 ./bloud dev               # build + deploy + run host-agent (Ctrl-C to stop)
 ./bloud status            # VM + host-agent health (GET :3000/api/health)
 ./bloud services          # app container status (systemd units apps-*)
-./bloud logs              # stream host-agent logs (journalctl)
+./bloud logs              # stream host-agent logs (journalctl, or .bloud/logs/dev.log natively)
 ./bloud install <app>     # POST :3000/api/apps/<app>/install (needs running agent)
 ./bloud uninstall <app>   # POST :3000/api/apps/<app>/uninstall
 ./bloud attach            # shell on the VM
