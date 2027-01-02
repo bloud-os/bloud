@@ -66,12 +66,14 @@ describeApp('bloopfeed', (app) => {
       // The callback exchanges the code, sets the session cookie, and
       // redirects back to the app root. The signed-in workspace shows the
       // feed list; a failed sign-in lands back on /login with an error alert.
+      // A fresh install has no feeds, so the library shows its onboarding
+      // link instead of the "Add podcast" control a populated library shows.
       await expect(bloopfeed).toHaveURL(signedInRoot, { timeout: 120_000 });
       await expect(
         bloopfeed.getByRole('heading', { name: /^podcasts$/i }),
       ).toBeVisible({ timeout: 30_000 });
       await expect(
-        bloopfeed.getByRole('button', { name: /add podcast/i }),
+        bloopfeed.getByRole('link', { name: /find a podcast/i }),
       ).toBeVisible({ timeout: 30_000 });
     } finally {
       await bloopfeed.close();

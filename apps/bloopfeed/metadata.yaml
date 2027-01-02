@@ -62,7 +62,7 @@ containers:
   - name: apps-bloopfeed
     # Built from this repository by .github/workflows/publish.yml. Multi-arch
     # (amd64 and arm64); pinned by digest as well as by tag.
-    image: ghcr.io/d-buckner/bloopfeed:sha-557a719@sha256:6ebd1f364eb934a66cf4e5675012f96ac61764ba334cb1be60a2d7c2c2dba65b
+    image: ghcr.io/d-buckner/bloopfeed:sha-8d9249f@sha256:792d89d79e872c68482087b8ec42ef745dbf0dcc45aed08e8ac6d7cf6c99fdaf
     network: apps-net
     restartPolicy: always
     envFile: "{{appDataDir}}/config/env"
