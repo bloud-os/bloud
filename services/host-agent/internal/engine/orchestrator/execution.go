@@ -350,10 +350,12 @@ func (o *Orchestrator) computeContainerSpec(def *catalog.ContainerDef, appCatalo
 	if err != nil {
 		return containerruntime.Spec{}, fmt.Errorf("build container spec: %w", err)
 	}
-	// Every managed container carries a log cap, the same way every container
-	// carries the instance clock: a platform guarantee, not an app choice. It
-	// lands in the spec, so the revision carries it and a container created
-	// before the cap existed is recreated once to pick it up.
+	// Every managed container carries the pinned log driver and cap, the same
+	// way every container carries the instance clock: a platform guarantee,
+	// not an app choice. They land in the spec, so the revision carries them
+	// and a container created before the driver was pinned is recreated once
+	// to pick them up.
+	spec.LogDriver = containerruntime.DefaultLogDriver
 	spec.LogSize = containerruntime.DefaultLogSize
 	o.applyTimezone(&spec, appCatalogID)
 	o.applyIssuerExtraHost(&spec, appCatalogID)

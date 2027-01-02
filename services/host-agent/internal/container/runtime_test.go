@@ -572,10 +572,11 @@ func TestPodmanRuntimeEnsureCarriesLogSize(t *testing.T) {
 	runtime := newPodmanRuntime(client)
 
 	_, err := runtime.Ensure(context.Background(), Spec{
-		Name: "apps-x", Image: "img", LogSize: 10 << 20,
+		Name: "apps-x", Image: "img", LogDriver: DefaultLogDriver, LogSize: 10 << 20,
 	})
 	require.NoError(t, err)
 	require.Len(t, client.created, 1)
+	assert.Equal(t, DefaultLogDriver, client.created[0].LogDriver)
 	assert.Equal(t, int64(10<<20), client.created[0].LogSize)
 }
 
@@ -594,6 +595,22 @@ func TestLogSizeMovesTheSpecRevision(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.NotEqual(t, before, after, "the log cap is part of desired state")
+}
+
+// TestLogDriverMovesTheSpecRevision pins that pinning the driver rolls an
+// existing container. The driver is fixed at create time, so a field left out
+// of the hash would leave journald containers on the host default forever.
+func TestLogDriverMovesTheSpecRevision(t *testing.T) {
+	base := Spec{Name: "apps-x", Image: "img", LogSize: 10 << 20}
+	before, err := base.Revision()
+	require.NoError(t, err)
+
+	pinned := base
+	pinned.LogDriver = DefaultLogDriver
+	after, err := pinned.Revision()
+	require.NoError(t, err)
+
+	assert.NotEqual(t, before, after, "the log driver is part of desired state")
 }
 
 // TestStopTimeoutMovesTheSpecRevision pins that a grace change reaches an install
