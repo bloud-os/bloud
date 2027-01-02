@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.2.22] - 2027-01-02
+
+### Fixed
+
+- The assistant can now search, add, and manage your Bloopfeed podcasts. (#366)
+- The Logs page now shows app logs on hosts where Podman defaults to the journald log driver. (#364)
+- `./bloud logs` shows the dev loop logs on the native backend. (#364)
+
 ## [v0.2.21] - 2027-01-02
 
 ### Added
