@@ -60,6 +60,12 @@ type Spec struct {
 	// hashes, so canonicalising here makes "256m" and "268435456" the same
 	// desired state instead of a spurious recreate.
 	ShmSize int64
+	// LogDriver is the log driver the container is created with. It is fixed
+	// when the container is created, so it belongs to the spec revision like
+	// StopTimeout: a change has to recreate the container to take effect.
+	// Every managed container carries DefaultLogDriver, set where the spec is
+	// built.
+	LogDriver string
 	// LogSize is the maximum size in bytes of the container's log. Zero
 	// leaves the host default. The cap is fixed when the container is
 	// created, so it belongs to the spec revision like StopTimeout: a change
@@ -68,12 +74,18 @@ type Spec struct {
 	LogSize int64
 }
 
+// DefaultLogDriver is the log driver every managed container uses. The logs
+// page reads container logs through the Podman logs endpoint, which reads
+// file-based logs. Pinning k8s-file keeps that path working on a host whose
+// podman defaults to journald, and gives DefaultLogSize the truncation it
+// configures.
+const DefaultLogDriver = podman.DefaultLogDriver
+
 // DefaultLogSize is the log cap every managed container carries. It is 10 MiB:
 // small enough that a chatty app cannot fill a home server's disk, and large
 // enough to hold a debuggable window of recent logs. Podman enforces the cap
-// by truncating the log file when it is exceeded, on the k8s-file and
-// json-file drivers; on a journald host the journal stays under systemd's own
-// retention, which Bloud neither sets nor reads.
+// by truncating the log file when it is exceeded, on the pinned k8s-file
+// driver.
 const DefaultLogSize int64 = 10 << 20
 
 type Port struct {
@@ -502,6 +514,7 @@ func toPodmanConfig(spec Spec, revision string) podman.ContainerConfig {
 		RestartPolicy: spec.RestartPolicy,
 		StopTimeout:   spec.StopTimeout,
 		ShmSize:       spec.ShmSize,
+		LogDriver:     spec.LogDriver,
 		LogSize:       spec.LogSize,
 	}
 	for _, port := range spec.Ports {
