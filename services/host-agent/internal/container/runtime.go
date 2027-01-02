@@ -79,7 +79,7 @@ type Spec struct {
 // file-based logs. Pinning k8s-file keeps that path working on a host whose
 // podman defaults to journald, and gives DefaultLogSize the truncation it
 // configures.
-const DefaultLogDriver = "k8s-file"
+const DefaultLogDriver = podman.DefaultLogDriver
 
 // DefaultLogSize is the log cap every managed container carries. It is 10 MiB:
 // small enough that a chatty app cannot fill a home server's disk, and large

@@ -31,6 +31,11 @@ type Client struct {
 	conn context.Context // bindings connection, nil until the first API call
 }
 
+// DefaultLogDriver is the log driver Bloud pins on managed containers. The
+// logs endpoint reads file-backed logs, and the size cap truncates them only
+// on a file-backed driver.
+const DefaultLogDriver = "k8s-file"
+
 // ContainerConfig specifies how to create a container
 type ContainerConfig struct {
 	Name          string
@@ -452,7 +457,7 @@ func buildContainerSpec(config ContainerConfig) *specgen.SpecGenerator {
 	if config.LogSize > 0 {
 		driver := config.LogDriver
 		if driver == "" {
-			driver = "k8s-file"
+			driver = DefaultLogDriver
 		}
 		s.LogConfiguration = &specgen.LogConfig{Driver: driver, Size: config.LogSize}
 	}
