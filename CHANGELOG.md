@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.2.21] - 2027-01-02
+
+### Added
+
+- An end-to-end test covers the Bloopfeed install and sign-in journey. (#359)
+
+### Fixed
+
+- Bloopfeed keeps season and episode numbers for podcasts that were already ingested, and its feeds now carry them. (#359)
+
 ## [v0.2.20] - 2026-12-31
 
 ### Changed
