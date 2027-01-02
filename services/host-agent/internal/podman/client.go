@@ -50,6 +50,9 @@ type ContainerConfig struct {
 	// ShmSize is the size in bytes of the container's /dev/shm tmpfs. Zero
 	// leaves podman's 64MB default.
 	ShmSize int64
+	// LogDriver is the container's log driver. Empty uses k8s-file when
+	// LogSize is set, so the logs endpoint always has a file to read.
+	LogDriver string
 	// LogSize is the maximum size in bytes of the container's log. Zero leaves
 	// the host default, which carries no cap of its own.
 	LogSize int64
@@ -440,12 +443,18 @@ func buildContainerSpec(config ContainerConfig) *specgen.SpecGenerator {
 		size := config.ShmSize
 		s.ShmSize = &size
 	}
-	// Log size cap. Without it a chatty app fills the disk it writes to, and
-	// the symptom is a container that cannot write, far from any cause. Podman
-	// enforces the cap by truncating the log file when it is exceeded, on the
-	// k8s-file and json-file drivers. See container.DefaultLogSize.
+	// Log driver and size cap. Without the cap a chatty app fills the disk it
+	// writes to, and the symptom is a container that cannot write, far from
+	// any cause. The cap only applies to a file-backed driver, and the logs
+	// endpoint only reads file-backed logs, so pin k8s-file instead of
+	// inheriting a host default that may be journald. See
+	// container.DefaultLogDriver and container.DefaultLogSize.
 	if config.LogSize > 0 {
-		s.LogConfiguration = &specgen.LogConfig{Size: config.LogSize}
+		driver := config.LogDriver
+		if driver == "" {
+			driver = "k8s-file"
+		}
+		s.LogConfiguration = &specgen.LogConfig{Driver: driver, Size: config.LogSize}
 	}
 	addPortMappings(s, config)
 	addVolumeMounts(s, config)

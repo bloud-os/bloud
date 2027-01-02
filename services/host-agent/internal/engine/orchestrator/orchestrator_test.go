@@ -961,6 +961,7 @@ func TestComputeContainerSpec_SetsDefaultLogSize(t *testing.T) {
 
 	spec, err := orch.computeContainerSpec(&def, "demo")
 	require.NoError(t, err)
+	assert.Equal(t, containerruntime.DefaultLogDriver, spec.LogDriver)
 	assert.Equal(t, containerruntime.DefaultLogSize, spec.LogSize)
 }
 

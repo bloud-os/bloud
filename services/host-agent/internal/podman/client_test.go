@@ -562,6 +562,19 @@ func TestBuildContainerSpec_LogSize(t *testing.T) {
 	})
 	require.NotNil(t, spec.LogConfiguration)
 	assert.Equal(t, int64(10<<20), spec.LogConfiguration.Size)
+	assert.Equal(t, "k8s-file", spec.LogConfiguration.Driver)
+}
+
+// TestBuildContainerSpec_LogDriver pins an explicit driver from the config.
+func TestBuildContainerSpec_LogDriver(t *testing.T) {
+	spec := buildContainerSpec(ContainerConfig{
+		Name:      "apps-x",
+		Image:     "img",
+		LogDriver: "json-file",
+		LogSize:   10 << 20,
+	})
+	require.NotNil(t, spec.LogConfiguration)
+	assert.Equal(t, "json-file", spec.LogConfiguration.Driver)
 }
 
 // TestBuildContainerSpec_OmitsUnsetLogSize keeps an undeclared cap out of the
